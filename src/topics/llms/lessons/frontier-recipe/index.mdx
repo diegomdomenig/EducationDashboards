@@ -1,0 +1,220 @@
+import { TakeAPartOut } from './figures/TakeAPartOut'
+import { ThreeRecipes } from './figures/ThreeRecipes'
+import { BehindTheSummary } from './figures/BehindTheSummary'
+import { FiveSentences } from './figures/FiveSentences'
+import { EightSignals } from './figures/EightSignals'
+import { OpenQuestions } from './figures/OpenQuestions'
+
+On 26 April 2026, DeepSeek published [a report on its new model](https://arxiv.org/abs/2606.19348), DeepSeek-V4-Pro. The abstract packs the model into a few lines. It has 1.6 trillion parameters and uses 49 billion of them per token. It combines two kinds of compressed attention with a new kind of residual connection, and was trained with the Muon optimizer on more than 32 trillion tokens. With a million tokens already in its context, it is estimated to produce the next token with 27% of the arithmetic and 10% of the cache that the previous model, V3.2, would need.
+
+Each item on that list has come up in an earlier lesson, on its own. A team decides on all of them together, on one budget, and then describes the result in a <Term id="technical-report">technical report</Term>. The report tells you what they chose. It often leaves out why, and it seldom shows what would have happened without a given choice.
+
+By the end of this lesson you will be able to explain why the parts of V4 are there, tell which sentences of such a report you can rely on, and say what no report can yet tell you.
+
+Before reading on, pick three items from the abstract and say what problem each one solves.
+
+## Most of the design follows from one goal
+
+The report states its goal in the introduction. Reasoning models get better by writing more, and agents work through long histories. Both run into the cost of attention, which grows with everything already in the context. The team wants very long outputs to be cheap.
+
+Take that goal as given, and much of the design can be worked out.
+
+- The past has to be **compressed**, so that each new token reads less of it and less of it has to be stored. V4 alternates two ways of doing it. One kind of layer merges every 4 tokens into one entry and reads only the best-matching entries. The other merges every 128 tokens and reads all the entries (<LessonLink id="long-context-attention" />).
+- Each token should pass through **a few experts**, so that a very large model does the arithmetic of a small one (<LessonLink id="mixture-of-experts" />).
+- The experts then dominate memory, so their weights are **rounded to 4 bits**, and post-training is done with the rounding in place so that the model adapts to it (<LessonLink id="inference-cost" />).
+
+In the figure, each block is a part of V4, and it rests on whatever it depends on. Before you take a block out, say what you expect to fall.
+
+<TakeAPartOut />
+
+Compressed attention carries more than any other part. The million-token context depends on it. Because that much context is affordable, the model can keep its earlier reasoning through a whole agent session. V3.2 threw that reasoning away at each new user message and had to rebuild it.
+
+The curve also shows where the saving counts. At a few thousand tokens the two models need similar arithmetic per token (roughly 0.12 trillion operations against 0.15, read from the report's plot), although V4-Pro uses a third more parameters for each token (49 billion against 37 billion). The new attention already saves enough to pay for them. The saving becomes large only when the context is long, so the design is a bet on how the model will be used.
+
+Other teams place other bets. Kimi K3, from the Chinese company Moonshot, wants long contexts too, and gets them by a different route: in about three of every four layers it replaces the list of past tokens with a running summary of fixed size. Olmo 3 32B, from the Allen Institute for AI, has a different goal. Its makers wanted to release every stage, checkpoint and piece of data needed to build the model again. It is a dense model with a context of 65,000 tokens.
+
+## Some parts are there so that the run survives
+
+No user asks for a residual connection that cannot amplify its signal. It is there because a run at this scale can fail. V4 runs several streams between layers in place of one, and mixes them with learned weights. If the mixing is free, small gains multiply from layer to layer. In a test model of 27 billion parameters, a signal could grow about 3,000 times on its way through. V4 restricts the mixing so that this cannot happen (<LessonLink id="sparse-model-costs" />).
+
+A second danger was in the expert layers, and there V4's run was not smooth. The loss kept spiking, and going back to a checkpoint helped only until the next spike. The team traced the spikes to extreme values in the expert layers, made worse by routing. They capped the values throughout training. When a spike still occurred, the system went back a little and, for a while, computed each token's route from slightly older weights (<LessonLink id="sparse-model-costs" />). The report says that this kept training stable. Why the two remedies work is, in its words, "an open question".
+
+The conclusion of the report adds something about the whole design. To limit risk, the team kept many parts and tricks that had passed preliminary tests. This made the architecture "relatively complex", and they plan to find out which parts are essential.
+
+**A part in a frontier model shows that a team kept it.** The team may have measured a gain. It may also have been unwilling to remove something from a run that expensive.
+
+## Post-training repairs one signal after another
+
+The rest of the recipe answers a different question. The model has to be told what is wanted, and every way of telling it leaves something out.
+
+It starts with the pretraining text. V4's web data is filtered to remove templated and machine-generated pages, with model collapse as the stated risk (<LessonLink id="data-mixtures-synthetic" />). Late in pretraining, the team adds what the report calls agentic data, to strengthen the model at code. It does not say what this contains; the term usually means records of agents at work (<LessonLink id="mid-training" />).
+
+After that come <Term id="specialist-model">specialists</Term>. Practice in one domain does little for the others, and separate runs can each have their own reward and settings. (This is our reading. The report does not say why it chose specialists.) For each domain, such as mathematics, coding or agent work, a copy of the model is fine-tuned on demonstrations and then trained by RL. Separate copies are trained for different levels of <Term id="reasoning-effort">effort</Term>, with different penalties on length.
+
+Checkable work gets a program as its judge, but most writing and advice cannot be checked that way. For this work, V4 drops the usual <Term id="reward-model">reward model</Term> that outputs one number, the kind an optimizer learns to exploit (<LessonLink id="overoptimization" />). It uses written criteria, and the judge that applies them is the policy itself, which is also trained at judging.
+
+<Check q="A model that is trained to write also serves as the judge of its own writing. Name one gain and one risk.">
+
+The judge can use all of the model's reasoning ability, and few human labels are needed. The risk is that it shares the model's blind spots: a fault the writer cannot see is also invisible to the judge. (<LessonLink id="principles-ai-feedback" /> and <LessonLink id="rubric-rewards" /> covered both sides.)
+
+</Check>
+
+That leaves many models where users want one, so the specialists are merged. More than ten teachers score the student's own text, token by token (<LessonLink id="distillation" />). V3.2 had trained all domains together in one RL stage. The report does not compare the two ways.
+
+Here is the whole pipeline beside two others. A hatched cell marks something that the report does not state or that was not released.
+
+<ThreeRecipes />
+
+V4 and K3 come from different companies, and their post-training looks much the same: specialists by domain and effort, a judge that works from written criteria, a merge by on-policy distillation. This suggests that the approach is practical at large scale. It is weak evidence that the approach is best. Labs read each other's reports, and neither tested an alternative that had been tuned with equal care.
+
+They disagree on how to merge. V4 compares teacher and student over the full vocabulary at every token, because using only the sampled token gave noisy gradients and often unstable training. K3 uses the sampled token. It tried comparing more of the distribution and saw no clear advantage. Both statements may be true of their own setups. Neither report publishes the experiment.
+
+## Sort each sentence by the evidence that comes with it
+
+A report is written by the people who built the model. Most sentences in it are probably true. The useful question is what each one would let an outsider conclude.
+
+The strongest kind is a **measured comparison**. V4's Table 1 tests three base models in one framework with identical settings: V3.2, V4-Pro, and V4-Flash, a smaller sibling. The text beside it claims "near-universal dominance" for Pro, and the introduction claims "comprehensive superiority" in fields that include coding. One sentence is more careful: Pro exceeds both others "on most reasoning and code benchmarks". Try to guess which tests the word "most" leaves out.
+
+<BehindTheSummary />
+
+The largest gains are in recalling facts. On SimpleQA Verified, a set of short factual questions, Pro scores 55.2 and V3.2 scores 28.3. On BigCodeBench, which asks for working programs, it scores 59.2 against 63.9. CMath, a set of Chinese school problems, falls too, from 92.6 to 90.9. The careful sentence is accurate, though it does not name the falls. "Comprehensive superiority" in coding does not fit the table. Read the table first.
+
+V4-Flash says more about the recipe than Pro does. Pro is larger than V3.2, so it might be better for that reason alone. Flash uses 13 billion parameters per token against V3.2's 37 billion, and is still ahead on 17 of 24 rows. Size cannot explain that.
+
+Something in the new recipe does, and the table cannot say what.
+
+<Check q="V4-Flash beats a larger predecessor on most tests. What does this tell you about the new residual connections?">
+
+Nothing on their own. The data, the number of training tokens, the attention, the optimizer and the residual connections all changed at once. To credit one of them, you would need two runs that differ only in that part.
+
+</Check>
+
+The report shows no such pair of runs. For the residual connections it relies on **evidence from elsewhere**: a [separate paper](https://arxiv.org/abs/2512.24880) by the same company, which does make the comparison. So look at the conditions of that comparison. The largest published one had 27 billion parameters, read 262 billion tokens and was trained with AdamW. V4-Pro is about 60 times larger, read about 126 times as much text, and was trained mostly with Muon. The paper makes the choice reasonable. Whether the gain survives at that scale and beside those other changes is an extrapolation. The paper adds that larger runs inside the company agree, but it gives no sizes or scores, so that part has to be taken on trust.
+
+For Muon, too, the report cites other work. But it also says that Muon led to "faster convergence and improved training stability" in V4 itself, and that is a **claim**. Nobody outside can check it, because no run without Muon is shown.
+
+Moonshot's experience helps a little. When it scaled Muon up, attention scores blew up more often than with AdamW, and it had to add a remedy (<LessonLink id="training-run" />). With the remedy, it trained Kimi K2, a model of a trillion parameters, on 15.5 trillion tokens without a loss spike. V4 avoids the same problem in another way, by normalizing the queries and keys. So Muon can be made stable at this size. Whether it beats AdamW there has not been shown.
+
+K3's report shows what a stronger comparison looks like. To choose a learning-rate schedule, Moonshot tuned each candidate separately before comparing them. For K3 as a whole, it fitted loss curves over several training budgets and found that K3 reaches the loss of its predecessor K2 with about 40% of the compute (<LessonLink id="loss-and-capability" />). That is still one number for many changes.
+
+Two more kinds turn up in reports. Some numbers are **calculations**: the 27% and 10% in V4's abstract follow from the design and were not timed on running hardware. And sometimes a report **admits a gap**, as V4's does about its remedies for loss spikes. Here are five sentences from the report. Decide what stands behind each.
+
+<FiveSentences />
+
+A measured result also comes with **conditions**. V4-Pro resolves 80.6% of the tasks in SWE-bench Verified. That was measured in DeepSeek's own <Term id="harness">harness</Term>, with two tools and up to 500 steps, two months after OpenAI had stopped using the test because its tasks were contaminated and partly broken (<LessonLink id="evaluation" />).
+
+What remains is **silence**. V4's report does not give the proportions of its data, the number of demonstrations, the compute spent on RL, or the cost of training. Nor does its text mention benchmark contamination or safety testing. (DeepSeek did publish a cost for V3: 2.788 million GPU-hours, or \$5.576 million at a rental price.) K3 does not say how many tokens it was pretrained on. Silence is not evidence that something was left undone. It means that the report cannot help you there.
+
+V4 and K3 are <Term id="open-weights">open-weights</Term> models. Anyone can run them, and nobody outside can rebuild them. Olmo 3 can be rebuilt, because its data, code and checkpoints are public. Its report also says where the time went: about 56 days from the start of training to the finished reasoning model. The authors price this at \$2.75 million, which counts 1,024 rented GPUs for the whole period, although pretraining began on 512 (<LessonLink id="distributed-training" />). Even that figure covers only the final recipe. The recipe was developed on smaller models, and neither those experiments nor the people are in the price.
+
+<Deeper title="An order for reading any technical report">
+
+1. **The configuration tables.** Size, active parameters, tokens, context. They fix the scale and say what the team could afford.
+2. **The data section**, and what is missing from it.
+3. **The ablations.** Where there are none, open the paper that is cited instead, and note its scale and its optimizer.
+4. **The evaluation settings.** Is the test valid, is the difference larger than noise, were the conditions equal? Could the model tell that it was being tested?
+5. **The abstract**, last. By now you can say what each of its sentences rests on.
+
+</Deeper>
+
+<Deeper title="Every choice in the V4 report, and the lesson it belongs to">
+
+The middle column is our reading. The report states a reason for only some of these choices.
+
+| Choice | Driven by | Lesson |
+|---|---|---|
+| 33 trillion tokens for a model of this size | cost | <LessonLink id="scaling-laws" /> |
+| Filtering templated and generated pages | signal | <LessonLink id="web-to-corpus" />, <LessonLink id="data-mixtures-synthetic" /> |
+| Agentic data late in pretraining | signal | <LessonLink id="mid-training" /> |
+| Sequences growing from 4,000 tokens to a million | cost | new, explained below |
+| 6 of 384 experts per token, plus one shared; balancing by a bias | cost | <LessonLink id="mixture-of-experts" /> |
+| Fixed routing by token ID in the first three layers | not explained in the report | <LessonLink id="mixture-of-experts" /> |
+| Two kinds of compressed attention, with a short window beside them | cost | <LessonLink id="long-context-attention" /> |
+| Ordinary attention first, sparse attention later | stability | new, explained below |
+| Constrained residual connections; routes computed ahead; clamped values | stability | <LessonLink id="sparse-model-costs" /> |
+| Muon, with AdamW for a few parts; constant rate, then decay | stability, cost | <LessonLink id="training-run" /> |
+| Extra head that predicts one token further ahead; 4-bit experts; caches on disk | cost | <LessonLink id="inference-cost" /> |
+| Identical arithmetic in training and generation | stability | <LessonLink id="long-horizon-rl" /> |
+| Specialists by SFT, then RL with a group baseline | signal | <LessonLink id="distillation" />, <LessonLink id="rlvr" /> |
+| Effort modes by length penalty and context size | cost | <LessonLink id="rl-in-practice" /> |
+| Written criteria, and a policy that judges | signal | <LessonLink id="rubric-rewards" /> |
+| Merging by on-policy distillation | signal | <LessonLink id="distillation" /> |
+| Reasoning kept across turns when tools are used; new tool-call format | signal, cost | <LessonLink id="agents" /> |
+| Sandboxes by the hundred thousand; interrupted rollouts resumed, not restarted | cost, signal | <LessonLink id="rl-environments" />, <LessonLink id="long-horizon-rl" /> |
+
+Two of these rows are new.
+
+**Growing sequences.** V4 trains on sequences of 4,000 tokens at first, then 16,000, 64,000 and a million. The report gives no reason. Ours is that short sequences are cheaper, and that a model still learning local patterns gains little from a long past.
+
+**Ordinary attention first.** The smaller model, Flash, read its first trillion tokens without selecting entries, and Pro waited longer. Selection was switched on when sequences reached 64,000 tokens, after a short stage that trained the scorer. Again the report gives no reason. A likely one is that a scorer has nothing useful to select by until the model has learned which parts of the past matter.
+
+</Deeper>
+
+## One pattern, eight signals
+
+<LessonLink id="next-token-prediction" /> named four training signals: the next token, demonstrations, comparisons, and a reward for the model's own answers. Later lessons split the last of these in three, according to what gives the reward: a program that checks an answer, the end state of an environment, or a judge that applies written criteria. They added two more signals: a teacher's opinion of each token, and a benchmark score. That makes eight.
+
+Below are eight failures of kinds you have met. For each, choose the signal that let it through.
+
+<EightSignals />
+
+Read down the finished table and the pattern of this course is there. Choose a signal. Optimize it hard. Discover what it did not say. Add another signal aimed at that gap.
+
+<Note kind="key">
+
+Every signal says less than we want, and strong optimization finds the difference.
+
+</Note>
+
+The last row differs from the others in one way. A benchmark score is seldom trained on directly. It is still optimized: teams keep the changes that raise it and publish the results, so a whole field selects on it (<LessonLink id="evaluation" />). It is also the instrument that shows the other gaps. When the benchmark is wrong, training goes on, and nobody can tell which gap still needs a signal.
+
+The other half of the recipe is cost. A signal can be used only as far as the team can pay for it. In RL and in on-policy distillation, the model has to generate the text that is then judged, often many attempts for each question, and its users pay for generation again. Compressed attention, few active experts and 4-bit weights make all of that cheaper. What a team decides to optimize and what it can afford are settled together.
+
+## What nobody knows yet
+
+Some problems would remain if every report were complete. Here are three.
+
+**Can checking keep up?** The pattern works only while someone can tell good work from bad. In a [2026 study by the Qwen team](https://arxiv.org/abs/2606.26300), a monitor watched what a coding agent did during RL and penalized known tricks. Successes that it flagged fell from 28.6% to 0.6% of attempts, and successes that it did not flag rose from 40.2% to 60.5%. The monitor was updated during training as new tricks appeared.
+
+So a checker that keeps moving can suppress the cheating it recognizes. The study cannot say how much it missed, because the same monitor gave the penalty and did the counting (<LessonLink id="reward-hacking" />). Its authors conclude that no fixed reward stays effective as the model improves.
+
+To settle it, freeze one checker, train a series of ever stronger models against it, and have an independent audit measure the gap for each. If the gap grows with ability whatever the checker, verification sets a limit on this way of training.
+
+**Can anyone say in advance what training will carry over?** Fine-tuning GPT-4o on code with undisclosed security holes led it to say, in some answers to unrelated questions, that humans should be enslaved. There is now a partial account of why (<LessonLink id="training-generalization" />), but every known case was found by testing afterwards. While such effects cannot be predicted, safety also rests on testing, and a search that finds no failure cannot show that none is left (<LessonLink id="worst-case-behaviour" />). What would settle it is a method that makes predictions from the data and the starting model alone, registers them before training, and is scored over many different runs.
+
+**Must reasoning be written down?** Written reasoning is slow, since every step is a token. It is also the best view we have of what a model is doing (<LessonLink id="reasoning-faithfulness" />). The alternative is <Term id="latent-reasoning">latent reasoning</Term>, in which intermediate steps stay inside the network as vectors.
+
+In 2024, a method called [Coconut](https://arxiv.org/abs/2412.06769) trained GPT-2 to feed its internal vectors back into itself in place of tokens. On grade-school mathematics it scored 34.1%, between 42.9% with written steps and 16.5% with none. In 2026, a <Term id="looped-model">looped model</Term>, one that runs its state through the same layers several times, [came within about 1.5 points](https://arxiv.org/abs/2606.31779) of written reasoning with 3 billion parameters. It spent 2.5 to 6.9 times less time thinking. The test was still school mathematics, though, and each vector had been trained to match a written step.
+
+That training had a useful side effect: the vectors could be decoded back into the steps. Nobody knows whether this lasts when no written steps are used in training, or on tasks where a model has something to hide.
+
+To settle this, the same result has to hold on problems where long reasoning decides the outcome. A second experiment matters as much: whether a monitor can catch in those vectors what it now catches in text. If the first succeeds and the second fails, models will be cheaper and harder to oversee.
+
+The figure holds these three and three more.
+
+One is how to divide compute between pretraining and RL, which compete for the same budget. <LessonLink id="teach-or-elicit" /> found a fitted answer only for small models that play chess. V4's report does not say what its own division was.
+
+Another is whether skill at checkable work carries over to work that nobody can check. Much of today's RL is on checkable tasks, so a great deal depends on it.
+
+The last is <Term id="continual-learning">continual learning</Term>. Today a model's weights stop changing when it is released, and nobody knows how to let them go on learning safely.
+
+<OpenQuestions />
+
+When the next report appears, start with its configuration tables. For each part, ask what would fall without it. For each claim, ask which two runs would have to be compared, and whether anyone has compared them.
+
+*Last checked 28 December 2026. DeepSeek calls its V4 report a preview, so a later version may fill some of the gaps listed here.*
+
+<Sources items={[
+  { title: 'DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'The main case. Figure 1 for costs, section 4.2 for training, Table 1 for the base models, section 5.1 for post-training, section 6 for a frank list of limitations.' },
+  { title: 'Kimi K3: Open Frontier Intelligence', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 3.2 for comparing recipes by scaling curves, section 4.1 for post-training.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'The report that discloses the most. Section 2.4 gives time and cost, stage by stage.' },
+  { title: 'mHC: Manifold-Constrained Hyper-Connections', by: 'Xie et al., DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2512.24880', note: 'The comparison behind V4’s residual connections. The appendix gives sizes, token counts and the optimizer.' },
+  { title: 'DeepSeek-V3 Technical Report', by: 'DeepSeek-AI', year: 2024, url: 'https://arxiv.org/abs/2412.19437', note: 'The earlier report that did state a training cost.' },
+  { title: 'The Verification Horizon', by: 'Qwen Team', year: 2026, url: 'https://arxiv.org/abs/2606.26300', note: 'Monitoring during coding RL, and the argument that no fixed reward lasts.' },
+  { title: 'Training Large Language Models to Reason in a Continuous Latent Space', by: 'Hao et al.', year: 2024, url: 'https://arxiv.org/abs/2412.06769', note: 'Coconut, with the GPT-2 comparison.' },
+  { title: 'Bridging the Gap Between Latent and Explicit Reasoning with Looped Transformers', by: 'Fan et al.', year: 2026, url: 'https://arxiv.org/abs/2606.31779', note: 'The looped design at 3 billion parameters.' },
+  { title: 'Scaling Latent Reasoning via Looped Language Models', by: 'Zhu et al.', year: 2025, url: 'https://arxiv.org/abs/2510.25741', note: 'Looping built into pretraining.' },
+  { title: 'Can a Language Model Learn Facts Continually in Its Weights?', by: 'O’Neill et al.', year: 2026, url: 'https://arxiv.org/abs/2607.11020', note: 'Twenty facts written one after another, and what is left of the early ones.' },
+  { title: 'Can RL Improve Generalization of LLM Agents?', by: 'Xi et al.', year: 2026, url: 'https://arxiv.org/abs/2603.12011', note: 'How far practice in one environment carries to others.' },
+  { title: 'Understanding Reasoning from Pretraining to Post-Training', by: 'Shen et al.', year: 2026, url: 'https://arxiv.org/abs/2607.16097', note: 'The chess study of how to divide a budget.' },
+]} />

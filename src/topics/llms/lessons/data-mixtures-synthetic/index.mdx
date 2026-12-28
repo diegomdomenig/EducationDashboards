@@ -1,0 +1,190 @@
+import { NextPass } from './figures/NextPass'
+import { OnePage } from './figures/OnePage'
+import { FormatTrade } from './figures/FormatTrade'
+import { UltraMixture } from './figures/UltraMixture'
+import { Tanks } from './figures/Tanks'
+import { Generations } from './figures/Generations'
+
+<LessonLink id="web-to-corpus">The last lesson</LessonLink> ended with a gap. After filtering, Olmo 3's team had about 8 trillion tokens of web text. If the best tenth is the part worth having, that is 0.8 trillion, and the 32B model read 5.5 trillion. Nemotron 3 Ultra, released by NVIDIA in 2026, read 20 trillion. <LessonLink id="scaling-laws" /> showed why the demand keeps rising: a larger budget wants more tokens as well as more parameters.
+
+When the good text runs short, a lab can lower the bar and accept worse text, which is the filter threshold of the last lesson. It has three other options. It can read the good text more than once, have a model rewrite it, or have a model write new text with no page to work from.
+
+This lesson takes the three in turn: how much a repeated pass is worth, why a rewritten page can teach more than the same page read twice though it contains no new facts, and where the information in text written without a page comes from. Then it turns to how labs set the shares of code, maths and prose, and why training models on the output of models erodes the rare things first.
+
+## The second pass is nearly free, the fortieth nearly worthless
+
+One full pass over a set of training data is an <Term id="epoch">epoch</Term>. The cheapest way to stretch good text is to train for more than one.
+
+In 2023 Muennighoff and colleagues trained over 400 models, from 10 million to 9 billion parameters, some of them for hundreds of epochs, and [extended](https://arxiv.org/abs/2305.16264) the <LessonLink id="scaling-laws">scaling law for training loss</LessonLink> to cover repetition. The law's token count $D$ is replaced by an effective count:
+
+$$
+D' = U\left(1 + R^*\left(1 - e^{-R/R^*}\right)\right)
+$$
+
+Here $U$ is the number of unique tokens, $R$ the number of repeats (epochs minus one), and $R^*$ a constant fitted to the runs, 15.4. Read as a statement about passes, it says that the first repeat is worth 97% of fresh text, and each later one is worth $e^{-1/15.4} \approx 0.94$ of the one before it. The tenth pass is worth 58%, the fortieth 8%.
+
+A geometric series has a finite sum. However many times $U$ tokens are read, they are never worth more than $1 + R^* = 16.4$ times $U$ fresh tokens. Four passes are worth 3.7 fresh corpora, ten are worth 7.8, forty 15.2. The authors' summary: up to about four epochs, repeated data is almost as good as new, and at about forty more repetition adds almost nothing.
+
+<NextPass />
+
+The constant was fitted on models up to 9 billion parameters, trained on far less text than today's runs, and nobody has published a refit at frontier scale. What practice shows is that labs repeat, but cautiously and selectively. Olmo 3's team [upsamples by quality](https://arxiv.org/abs/2512.13961): in one example in their report, the bottom 40% of web text is discarded and the top 5% is read seven times. They capped any source at about four to seven passes.
+
+This makes filtering and repetition one decision. Suppose a lab has 6 trillion filtered tokens and wants to train on 6 trillion. Keeping the better half means two passes, and 98% of the tokens still count as fresh. Keeping the best tenth means ten passes, and 78% count. The stricter filter pays only if its text is better by more than that loss.
+
+## Rewriting keeps the facts and changes the tokens
+
+A second pass shows the model the same tokens in the same order. The next option keeps the content and changes the tokens. A model that follows instructions (how one is made is the subject of <LessonLink id="supervised-fine-tuning" />) is given a real page and asked to rewrite it: as questions and answers, as a table, as a tutorial, as a worked problem. This is <Term id="rephrasing">rephrasing</Term>, and its output is one kind of <Term id="synthetic-data">synthetic data</Term>.
+
+<Check q="Same source facts, same number of training tokens. Which teaches a model more facts it can recall later: ten passes over one text, or one pass over ten different rewrites of it?">
+The rewrites. In a test by Moonshot, an early checkpoint of its Kimi K2 model scored 28.94% on short factual questions after ten rewrites read once each, against 23.76% after ten passes of the original. One rewrite read ten times fell between, at 27.39%.
+</Check>
+
+The rewrites add no facts to the original, yet they teach more. There are two likely reasons.
+
+The first is directness. A rewrite can state a fact more plainly than the original page did.
+
+The second is variety. A fact is learned as a continuation: these tokens follow those. Read ten times in one wording, the fact is attached to one context, and the cheapest way for the model to lower its loss on that page is to store the page. Each rewrite puts the fact after a different context: a question, a row label, the line of a calculation. Predicting it from all of them rewards storing the fact itself, reachable from several directions. <LessonLink id="knowledge-memorization" /> returns to why some wordings make a fact easier to recall, and what goes wrong when only one is seen.
+
+Moonshot's test, run while [building Kimi K2](https://arxiv.org/abs/2507.20534) in 2025, gives a rough idea of the size of each. The questions came from SimpleQA, a set of short factual questions with one checkable answer each. One rewrite read ten times has no variety, and it already recovers 3.6 of the 5.2 points. Going from one wording to ten adds the remaining 1.5. In this test, then, the change of form counted for more than the variety. In the production run Moonshot rewrote each knowledge corpus at most twice.
+
+The figure follows one short page through each option. The page and its rewrites were written for this lesson. It opens on the worked problem.
+
+<OnePage />
+
+The worked problem drops the history and the comparison with smaller numbers. It gains a check against 240, which came from the writer and happens to be right. The restatement drops the counting rule, so it keeps the answer and loses the reasoning. The text written from a topic makes three claims that are not on the page, one unsupported and one false, and nothing in the text marks which.
+
+### The form of the rewrite matters
+
+Rewrites also improve scores on general tests, and how much depends on the form. Turning pages into problems, questions or tables gains about twice as much as restating them in other words.
+
+The clearest evidence is a 2026 study by [Niklaus and colleagues](https://arxiv.org/abs/2604.13977), who trained one small model for each kind of rewrite and changed one thing at a time. They started from FineWeb pages that a strict educational filter had rated highly. A model trained on those pages alone averaged 11.8 out of 100 on 12 small <Term id="benchmark">benchmarks</Term>. Then half of the pages were replaced with rewrites of such pages. Restatements in the style of an encyclopaedia brought the average to 13.1, and maths problems brought it to 15.3. Models this small score low on everything, so the differences are what to look at.
+
+The authors' explanation is that a question or a table spells out relations and steps of reasoning that ordinary prose leaves implicit. A restatement mostly leaves them implicit. One further recipe, which recast pages as textbook-style passages, gained nothing.
+
+<FormatTrade />
+
+**Part of the gain is practice with the format.** In every row with rewrites and real pages, reading gains most, and most of that comes from SQuAD v2, a test that asks for an answer found in a passage. An FAQ made from a page poses questions and answers them, which is close to the shape of a SQuAD item. A model that has read many FAQs may do better there without reading better in general. <LessonLink id="web-to-corpus" /> met the same problem: a filter that prefers school-like text was judged by school-like tests.
+
+**The real half has to stay.** In all four forms tested this way, models trained only on rewrites did worse than models that also read original pages. Tutorials lost 2.0 points without the real half, although maths problems lost only 0.1. What the rewrites lack is presumably the unstructured variety of ordinary writing.
+
+**Choosing better pages gains a similar amount.** The last row is DCLM, the web corpus that the DataComp-LM project built with its best filter (<LessonLink id="web-to-corpus" />). With no rewriting at all it scored 13.8, above the restated FineWeb pages. So a fair test of rewriting has to compare the rewrites with the pages they were made from. Against a different corpus, the difference between the corpora is mixed in.
+
+**The source page can be weak and the writer small.** In rewriting, the facts come from the page. The writer only has to follow instructions and change their form, and small models can do that. With maths problems, a writer of 1 billion parameters served at least as well as one of 12 billion. Weak pages become usable too, which matters most to a lab short of good text. FineWeb pages with the lowest educational ratings, which a filter would discard, scored 8.8 as written. Turned into tutorials and mixed half and half with the good pages, they gave 13.0, more than the good pages alone.
+
+<Deeper title="How far these scores can be trusted">
+
+Each test model had 1.2 billion parameters and read 21 billion tokens. Reruns with new random seeds moved the averages by 0.2 to 0.5 points. The gain from rewriting is therefore solid, and the order of forms a few tenths apart is not.
+
+Single tests swing more widely. Maths problems raised SQuAD v2 from 34.5 to 53.8 when a 1-billion-parameter model wrote them, and only to 43.4 when a 12-billion one did, with the same instructions.
+
+The choice of baseline can change the conclusion. The authors compared their rewrites with DCLM, found them behind on everyday common sense, and concluded that rewriting trades common sense for knowledge. But DCLM's pages were different to begin with. Against the pages the rewrites were made from, they lost nothing on common sense (the first five rows of the figure). Removing the real half is what costs it.
+
+A small writer has limits. With maths problems, one of 270 million parameters gave 13.8, against 15.3 from the 1-billion one. A more demanding set of instructions gained from a 4-billion writer, and a [study by DatologyAI](https://arxiv.org/abs/2508.10975) saw gains flatten only above 3 billion.
+
+</Deeper>
+
+### What a rewriter can damage
+
+A rewriter can change a fact. Moonshot therefore checked every rewrite for Kimi K2 against its source.
+
+A rewriter also brings its own habits, and sameness can cost more than errors. If thousands of rewrites open the same way and follow the same template, part of the variety that made rewriting useful is gone.
+
+Niklaus and colleagues saw this in two writers of the same size, 1.7 billion parameters. On maths problems Qwen3 was the more accurate: 79% of its equations were right, against 57% for SmolLM2. But among 1,000 of its outputs, 115 opened with the same introductory text, while SmolLM2's most common opening appeared three times. Over all four forms, models trained on SmolLM2's careless, varied text scored higher, 16.6 against 14.5. The authors credit that variety, and also SmolLM2's earlier training, which had included rewriting tasks.
+
+## Without a page, the content comes from the writer
+
+The last option drops the source page. A model is given a topic, such as "a textbook chapter on divisors for secondary-school students", and writes. Now the content, the style and the mistakes all come from the writer.
+
+In practice there is a range between rewriting and this. Hugging Face's [Cosmopedia](https://huggingface.co/blog/cosmopedia) (2024) holds over 39 million textbooks, blog posts and stories written by Mixtral 8x7B. Over 80% of its prompts were built from web pages: an extract was shown to steer the subject, and the model was asked for a textbook related to it. The extract sets the topic, and the writer supplies most of what is said.
+
+Text written this way moves knowledge from one model into the training data of another, which can be useful, since a textbook chapter is denser than the web pages it was learned from. It cannot move knowledge the writer does not have, and it cannot mark which of its claims are wrong.
+
+Generated textbooks do help a model that would otherwise reread web pages, but they have shown no clear advantage over rewriting. DatologyAI, a company that sells data curation, trained 1-billion-parameter models and averaged their accuracy over 14 benchmarks. Real web text read twice gave 45.5%. Replacing half of the reading with Cosmopedia gave 47.1%, and replacing it with plain summaries of the same web pages, written by an 8-billion-parameter model, [gave 46.7%](https://arxiv.org/abs/2508.10975).
+
+Niklaus and colleagues found rewriting ahead. They compared the two with no real text in either mixture. A model trained only on tutorials rewritten from real pages scored about two points higher than one trained only on Cosmopedia, although Cosmopedia's writer was far larger.
+
+Neither study tests text written from a bare topic. Most of Cosmopedia's prompts contained web extracts, and how much those extracts helped is not known.
+
+Generation adds information when something other than the writer checks the output. A program can be run against tests, an arithmetic result recomputed, a proof checked by a proof assistant. Then the writer proposes and the checker supplies the information. The same idea returns, at much larger scale, when models are trained with rewards from verifiable answers.
+
+<Note kind="key">
+Rewritten text holds the facts of its source, plus whatever the rewriter slips in. Generated text holds the knowledge of its writer. Neither holds anything about the world beyond those two, unless a check or a computation supplies it.
+</Note>
+
+## The mixture is chosen by experiment
+
+The proportions in which kinds of text are sampled during training are the <Term id="data-mixture">data mixture</Term>. A natural mixture, sampling everything in the proportions in which it was collected, would be mostly English web prose. Code, maths and most other languages are a small part of the web, and a much larger part of what a model is asked to do.
+
+No theory says which proportions are best, so they are set by <Term id="ablation">ablations</Term> on small models. Olmo 3's team trained a swarm of 30-million-parameter models, each on 3 billion tokens drawn from a random mixture near the natural one, about five models for every domain being weighed. For each evaluation task they fitted a regression from the mixture weights to the model's loss in bits per byte, then searched for the mixture with the lowest predicted average loss, subject to the cap on repeated passes described above. The search pushed weight toward science, maths, technology and software. Tested on 1-billion-parameter models, it lowered loss on average and made 13 of 54 tasks worse, none of them by much. Kimi K3's report says only that its sampling rates came from ablations on smaller models.
+
+NVIDIA disclosed the mixture that Nemotron 3 Ultra read for the first 15 of its 20 trillion tokens.
+
+<UltraMixture />
+
+Nearly half of this mixture is model-written or in the format of assistant training: 32.7% rewritten web pages, and 14.7% questions with worked answers. The web as people wrote it supplies about a sixth. Code and maths together take 22.5%, far above their share of the web, in the same direction as Olmo 3's search.
+
+Every share given to one domain is taken from another, and a small domain can fill a large share only by repetition. Suppose a lab has 0.12 trillion unique tokens of maths (an invented figure) and a budget of 15 trillion. A 6% share means reading them 7.5 times, and those 0.9 trillion tokens count as 0.76 trillion fresh ones. A 20% share means 25 passes, and 3 trillion tokens count as 1.6 trillion. The remaining 1.4 trillion bought nothing, and could have gone to a domain with text still unread.
+
+<Tanks />
+
+## Models trained on models lose the rare things first
+
+If model-written text works, the step can be repeated: train a model on text from a model that was trained on text from a model. As the web fills with machine-written pages, every lab's crawl does a little of this whether it intends to or not.
+
+<Check q="Each model in a chain is trained only on samples from the previous one. Which part of the original distribution disappears first?">
+The rare part. A finite sample can miss a pattern that occurs once in thousands of documents, and a model that never saw the pattern cannot produce it for the next generation.
+</Check>
+
+[Shumailov and colleagues](https://arxiv.org/abs/2305.17493) fine-tuned a small language model, OPT-125m, on Wikipedia text, then trained each later generation on the output of the one before. Asked to continue a passage about English church towers, the ninth generation wrote about "black-tailed jackrabbits, white-tailed jackrabbits, blue-tailed jackrabbits, red-tailed jackrabbits". The loss of rare patterns, then of quality, when models train repeatedly on earlier models' output is <Term id="model-collapse">model collapse</Term>.
+
+The mechanism needs no flaw in the model. Each generation trains on a finite sample of the last one's output. A pattern with probability 1 in 5,000 is absent from a sample of 1,000 draws more often than not ($e^{-0.2} \approx 0.82$). If the next model sees only that sample, it gives the pattern no probability, and it is gone for good. Repeat this and the tails of the distribution vanish first, while the common patterns look healthy throughout. Imperfect fitting makes it worse, but sampling alone is enough.
+
+The figure runs this process. Real text consists of 100 kinds, the most common 100 times as frequent as the rarest, which is about 1 text in 500. Each generation is a sample of 1,000 texts, and the next model reproduces exactly the frequencies in its sample. The only source of error is the sampling.
+
+<Generations />
+
+Averaged over many runs with no fresh data, about 96 of the 100 kinds survive the first sample, 72 the fifth and 39 the twentieth. A small share of real text in every generation changes that, because a lost kind can come back. With 1% real text, 48 kinds are present at the twentieth generation; with 5%, 68; with 20%, 88. The rarest kinds need the most.
+
+The other remedy is to keep the old data. In this toy, keeping the original sample in every training set guarantees that nothing in it is lost. The evidence that it works for trained models comes from [Gerstgrasser and colleagues](https://arxiv.org/abs/2404.01413), who trained chains of language models both ways. When each generation's data replaced the last, error grew. When data accumulated, real data plus every generation's output, error stayed bounded, and they proved the same for a linear model.
+
+<Note kind="contested" title="how much synthetic text is too much">
+
+[Dohmatob and colleagues](https://arxiv.org/abs/2410.04840) prove, for simplified regression models, that even 1% of synthetic data can stop larger training sets from helping. They also trained small GPT-2 models on simple children's stories, and moderate shares of synthetic stories slowed the gain from more data. They expect that to end in a plateau, but did not show one at 1%. The models were tiny, and the synthetic stories came from another small model with no real page behind them.
+
+Other evidence points the other way. In the rewriting study above, with SmolLM2 as the writer, the average score rose from 15.1 with 10% rewritten text to about 16.8 with 60%, and was still 16.7 with 90% (the good pages alone gave 11.8). That is one generation of rewrites of real pages, judged by short tests that would not notice the loss of rare knowledge. Nemotron 3 Ultra read about a third rewritten web pages in its first 15 trillion tokens, which shows that a strong model can be trained this way. Whether it would have been stronger with less is unknown. How a web increasingly written by models will affect future crawls is not known.
+
+</Note>
+
+The labs that publish their recipes keep real text in the mixture, filter it, and mostly rewrite real pages instead of generating without one, so that each synthetic page is tied to a real one. DeepSeek's V4 report says its web filters remove batches of automatically generated and templated pages, to mitigate the risk of collapse.
+
+<Deeper title="Collapse as genetic drift">
+
+The simulation is the Wright–Fisher model of population genetics, with kinds of text in place of gene variants. Under pure replacement, each kind's frequency is a martingale: on average it stays where it was, but it wanders, and zero is absorbing. Given enough generations every kind but one is lost, and the chance that a particular kind is the survivor equals its starting frequency.
+
+Mixing in fresh real data at rate $m$ plays the role of mutation or migration. It pulls each frequency back toward its original value, and the population settles into a balance between drift, which removes kinds, and inflow, which restores them. With $N$ draws per generation (1,000 in the figure), a kind with original probability $p$ is restored by about $m N p$ draws each time, so the rarest kinds are the last to be protected as $m$ rises. That is why the curve of surviving kinds keeps climbing long after the common kinds are safe.
+
+</Deeper>
+
+## What the labs do not say
+
+On this evidence, a lab short of good text would first read its best text a few times. It would then rewrite real pages in several forms, keeping real text in the mixture, and generate without a page mainly where the output can be checked.
+
+The numbers behind that order come from open models and published studies, mostly at small scale. DeepSeek-V4 reports more than 32 trillion tokens and names its categories, mathematics, code, web pages and long documents, without shares. Kimi K3 names four text domains and no proportions. Closed labs disclose less. Whether the rewriting results from 1-billion-parameter models hold at frontier scale, and how much model-written text the largest models are trained on, are both unknown outside those labs.
+
+The lessons so far have treated a mixture as fixed for the whole run. Nemotron 3 Ultra did not: after 15 trillion tokens, three quarters of the way through, it switched from a mixture chosen for diversity to one chosen for quality. (The moment was set at least partly by trouble: it is the point the team went back to after the second failure in <LessonLink id="training-run" />.) Since the learning rate falls toward the end of a run, the last tokens may not count the same as the first. <LessonLink id="mid-training" /> is about the order of the data, and what a short change at the end can do.
+
+<Sources items={[
+  { title: 'Scaling Data-Constrained Language Models', by: 'Muennighoff et al.', year: 2023, url: 'https://arxiv.org/abs/2305.16264', note: 'The value of repeated epochs, and the fitted constant 15.4.' },
+  { title: 'Kimi K2: Open Agentic Intelligence', by: 'Kimi Team', year: 2025, url: 'https://arxiv.org/abs/2507.20534', note: 'Table 1: rewrites against repeated passes on SimpleQA, and the rephrasing pipeline with fidelity checks.' },
+  { title: 'How Can We Synthesize High-Quality Pretraining Data?', by: 'Niklaus et al.', year: 2026, url: 'https://arxiv.org/abs/2604.13977', note: 'Forms, writers, sources and mixing compared one at a time, in over a trillion generated tokens. The full scores are in appendix D, and the seed, mixing-share and template audits in appendix E.' },
+  { title: 'BeyondWeb: Lessons from Scaling Synthetic Data for Trillion-scale Pretraining', by: 'DatologyAI', year: 2025, url: 'https://arxiv.org/abs/2508.10975', note: 'Summaries against generated textbooks, and the size of the rewriter. The authors sell data curation.' },
+  { title: 'Cosmopedia', by: 'Ben Allal et al., Hugging Face', year: 2024, url: 'https://huggingface.co/blog/cosmopedia', note: 'How the prompts for 39 million generated texts were built, mostly from web extracts.' },
+  { title: 'Rephrasing the Web', by: 'Maini et al.', year: 2024, url: 'https://arxiv.org/abs/2401.16380', note: 'An early study, on the C4 web corpus. Models trained on rewrites mixed with the originals reached the same loss about three times faster.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Section 3.4.4: swarm-based mixing and quality-aware upsampling.' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Section 2.3.6 and Figure 4: the two pretraining mixtures.' },
+  { title: 'The Curse of Recursion', by: 'Shumailov et al.', year: 2023, url: 'https://arxiv.org/abs/2305.17493', note: 'Model collapse, including the jackrabbit example.' },
+  { title: 'Is Model Collapse Inevitable?', by: 'Gerstgrasser et al.', year: 2024, url: 'https://arxiv.org/abs/2404.01413', note: 'Replacing data against accumulating it, in experiments and in theory.' },
+  { title: 'Strong Model Collapse', by: 'Dohmatob et al.', year: 2024, url: 'https://arxiv.org/abs/2410.04840', note: 'A proof for simplified regression that small fractions of synthetic data can stall scaling, with experiments on small GPT-2 models.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 4.1: the data categories and the filtering of templated pages.' },
+  { title: 'Kimi K3 technical report', by: 'Moonshot AI', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 3.1: domains and sampling rates.' },
+]} />

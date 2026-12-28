@@ -1,0 +1,128 @@
+import { TwoShapes } from './figures/TwoShapes'
+import { FoldedTower } from './figures/FoldedTower'
+import { WhereItHelps } from './figures/WhereItHelps'
+import { BreakingThreads } from './figures/BreakingThreads'
+import { DotsAndSteps } from './figures/DotsAndSteps'
+
+Ask a model how many positive divisors 7,560 has, and require the number alone. It has to factor 7,560, add one to each exponent and multiply the results before it writes anything. Now let it write first. It puts down `7,560 = 2³ · 3³ · 5 · 7`, then `4 · 4 · 2 · 2`, then `64`. The weights are the same in both cases, yet the second way is usually the more reliable one.
+
+Why does writing help, when nothing about the model has changed? The answer matters for training. The judges in <LessonLink id="principles-ai-feedback" /> gave opinions, and opinions can be fooled. A program can check the answer to a question like this one, so the check could serve as a reward. Most such questions take several dependent steps, so we first need to know what writing the steps buys: where the gain comes from, which problems have little of it, and why a long chain fails in its own way.
+
+## The steps have to come before the answer
+
+Intermediate steps written out before an answer are called a <Term id="chain-of-thought">chain of thought</Term>. In 2022, Wei and colleagues at Google [measured what they are worth](https://arxiv.org/abs/2201.11903) on GSM8K, a set of school word problems. They gave PaLM, a 540-billion-parameter model, eight solved examples in the prompt. When the examples showed only answers, it solved 17.9% of the problems. When the same examples showed their working, it solved 56.9%. Nothing was trained. The examples changed the form of the reply, which is ordinary <LessonLink id="in-context-learning">learning from the prompt</LessonLink>.
+
+Two controls in the paper rule out easy explanations. One is that worked examples only remind the model of relevant knowledge. In that case the order should not matter. But when the working came *after* the answer, the score was about the same as with no working. Another is that any extra tokens help, because each one gives the model more computation. In that case a row of dots in place of the working should help too. It did not. So the gain needed two things: steps with content, and an answer that comes after them.
+
+These were 2022 models, prompted and not trained to reason. In that study the gain appeared only at around 100 billion parameters. Smaller models wrote fluent chains that made no sense. Much smaller models now do well after training on reasoning, so the threshold belongs to those models and not to the method.
+
+## One pass has a fixed number of steps in sequence
+
+To produce one token, a model runs its layers once, in order. Each layer reads what earlier layers wrote (<LessonLink id="attention-residual-stream" />). If one operation needs the result of another, it has to happen in a later layer. The longest such chain in a computation is its <Term id="serial-depth">serial depth</Term>, and within one pass it can be no longer than the stack of layers allows. Olmo 3 32B has 64 layers. It has 64 for an easy token and 64 for a hard one.
+
+Making the model wider does not lengthen this chain. More attention heads and larger MLPs add operations side by side, in the same layer, where they cannot see each other's results. That is still useful, because many long computations are not deep. To add 32 numbers you need 31 additions, but you can add them in pairs, then add the pairs, and finish in five rounds. Each round needs the results of the round before, so it needs at least one later layer. Other problems offer no such rearrangement. If each lookup tells you where to look next, 32 lookups take 32 rounds, and so at least 32 layers.
+
+<TwoShapes />
+
+The second kind is called an <Term id="inherently-serial">inherently serial problem</Term>. The word "inherently" is a belief and not a theorem. Shortcuts sometimes exist (one is described below), and nobody has proved that they never do for the hard cases. The belief is strong enough to build on, though. In 1999 Ron Rivest published a puzzle meant to take about 35 years. It asks for a number to be squared some 80 trillion times, keeping the remainder after dividing by a fixed large number each time. No way to do the squarings in parallel is known. The puzzle was [solved in 2019](https://www.csail.mit.edu/news/programmers-solve-mits-20-year-old-cryptographic-puzzle), about 15 years early, only because each single squaring had become faster than he predicted.
+
+A bigger model usually has more layers, and it may pack more into each. That raises the limit without removing it. One [2026 study](https://arxiv.org/abs/2606.07157) asked frontier models to answer immediately on 43 benchmarks, and rated each task by how long it takes a person. GPT-5.5 succeeded half the time on tasks that take a person a little over three minutes. That figure has doubled about once a year.
+
+<Deeper title="A shortcut for some lookup chains">
+
+Suppose the table is small: ten items, each pointing to one item. In one round, look up every item's successor *of its successor*. That gives a new table that jumps two steps. Do the same to the new table and it jumps four, then eight. A chain of $k$ lookups now takes about $\log_2 k$ rounds, at the price of processing the whole table in every round. The trick fails when the table is too large to write down. In repeated squaring, the "table" has an entry for every possible remainder, which for Rivest's puzzle is a number with over 600 digits.
+
+</Deeper>
+
+## A written token carries a result to the next pass
+
+A later pass can read the internal vectors of earlier positions, but only layer by layer. What an earlier position computed in layer 40 can be used from layer 41 onward. Reading it that way saves no depth, and a result that is ready only near the top of the stack comes too late for most of the next pass.
+
+A token is different, because it enters at the bottom. If it states an intermediate result, the next pass has that result from its first layers and can build on it with the whole stack. The chain of dependent operations then continues through a second full set of layers, and a third. The limit was the number of layers. With writing, it is the number of layers *times the number of passes*.
+
+So the transcript serves as working memory. It sits outside the weights, every later pass can read it, and it can only be appended to.
+
+For 7,560 the chain is ten operations long if the model works by trial division: seven divisions to reach the last prime, then the exponents, then two rounds of multiplication. Suppose this model can manage four dependent operations in a pass. (A real one may do better, or remember the factorization outright.) The figure starts with nothing written, which leaves six of the ten with nowhere to go. Then it writes two results, and the overflow moves into later passes. It counts each written result as one pass. In practice a result is several tokens, and so several passes.
+
+<FoldedTower />
+
+The amount of work never falls. Only the longest stretch inside any one pass does. Writing only the factorization is not enough for this model, because finding it already takes seven divisions in a row. It also has to write a partial result on the way, such as `2³ · 945`.
+
+So a written step is worth having when it leaves the next pass a smaller job. The experiment in <LessonLink id="tokens-and-sampling" /> had a step that failed this test. Asked for the number of divisors of 360, the small model wrote "(3+1)(2+1)(1+1) =" and was right *less* often than with no working, 39 times in 200 against 61. The whole product still had to be produced in one pass. When "4 × 3 × 2 =" was put on the page for it, the right answer, 24, had a probability above 99.9%.
+
+There is a formal version. Li and colleagues (2024) [proved](https://arxiv.org/abs/2402.12875) that a transformer of fixed depth that answers at once is confined to a class of shallow, highly parallel computations. If the same transformer may write $T$ steps first, it can carry out any computation that a circuit with $T$ gates can. This is a statement about what some setting of the weights could do. It does not say that training finds those weights.
+
+The cost is time. Written tokens come one after another, each needing its own pass, and they are the expensive kind (<LessonLink id="inference-cost" />).
+
+<Check q="You can double a model's layers, or keep the model and let it write 20 intermediate results of one token each before its answer. Which extends the longest possible chain of dependent operations more, and by how much?">
+
+Doubling the layers doubles it. Twenty written results give 21 passes, so the chain can be up to 21 times as long.
+
+</Check>
+
+<Note kind="contested" title="a second reason steps might help">
+
+Training text puts related facts near each other. Passages about a small town often name its country, and passages about the country often name its currency, but few mention the town and the currency together. A model may know both links well and still answer badly when asked for the town's currency directly. Writing the country in between joins the two.
+
+Prystawski and colleagues (2023) [trained small models](https://arxiv.org/abs/2304.03843) on artificial data and found that intermediate steps helped only when the training data was local in this way. This explanation needs no shortage of layers. Both effects can act at once, and how the gain in a large model divides between them is not established.
+
+</Note>
+
+## Recall gains much less
+
+If steps help by extending serial computation, then questions that need little of it should gain little. "What is the capital of Australia?" is a lookup. There is no intermediate result to store.
+
+Sprague and colleagues [tested this broadly](https://arxiv.org/abs/2409.12183) in 2024, with a survey of over 100 papers and their own runs of 14 models on 20 datasets. In the survey, symbolic, mathematical and logical tasks gained clearly. Everything else, from commonsense questions to reading comprehension, went from 56.1% to 56.8%.
+
+<WhereItHelps />
+
+Their finest-grained result is on MMLU, a multiple-choice exam that spans school and professional subjects. As much as 95% of the total gain came from questions where an equals sign appeared in the question or the model's output.
+
+These models were prompted to reason, and most had not been trained for it. Models trained to reason do gain something on recall. In 2026, Gekhman and colleagues [switched reasoning on and off](https://arxiv.org/abs/2603.09906) in Gemini 2.5 and Qwen3-32B on simple factual questions. With reasoning on, a single answer was usually only a little better. Over many attempts at the same question, though, the models found correct answers that they rarely or never reached without it. Questions that needed several facts gained no more than questions that needed one, so breaking the question into steps was not the cause.
+
+The authors found two causes. Writing down related facts makes the wanted fact easier to retrieve, and extra tokens add some computation whatever they say. Neither depends on a chain of results. Serial depth explains the large gains on mathematics and symbols, but it is not the only thing that written tokens provide.
+
+## A long chain needs a way to recover
+
+Each step can now rely on earlier ones, so a mistake in one step is passed on to all that depend on it. This is <Term id="error-propagation">error propagation</Term>. If the model gets each step right with probability $q$ and never repairs a mistake, a chain of $L$ steps comes out right with probability $q^L$.
+
+<Check q="A model is right 98% of the time at each step and never notices a mistake. Estimate its accuracy on a 50-step problem.">
+
+About 36%, since $0.98^{50} \approx 0.36$. At 20 steps it is 67%.
+
+</Check>
+
+There are two ways to improve this. One is to make fewer mistakes. Halving the error rate, to 99% per step, brings 50 steps from 36% to 61%. The other is to catch mistakes after they are made. If the model notices and repairs a share $d$ of them, the error that survives each step is $(1-q)(1-d)$. Catching four in five leaves 0.4% per step, and 50 steps now succeed 82% of the time. Compare the two below.
+
+<BreakingThreads />
+
+This is why writing "wait, check that" can be worth the extra tokens, and why the habit pays most on long problems. The arithmetic is idealized. It assumes that errors are independent and equally likely at each step. Real errors gather at the hard steps, and a model that makes a mistake for a reason may repeat it when it checks.
+
+## Computation that the text does not show
+
+The dots in the 2022 experiment did nothing. That turned out to depend on the model and the task. Such meaningless tokens before an answer are called <Term id="filler-tokens">filler tokens</Term>, and Pfau and colleagues (2024) [built a case where they work](https://arxiv.org/abs/2404.15758). The task was a variant of this question: do any three numbers in a list add up to zero? A small transformer trained to answer at once was right 66% of the time on lists of 12. Trained to answer after a row of dots, it reached 100%.
+
+The dots say nothing, but every token is also a position where the layers run. In the solution the authors describe, each dot takes one pair of numbers and checks whether a third completes it. All the dots can work at the same time. The answer's position then reads their findings by attention, in its later layers, and looks for any that succeeded.
+
+<DotsAndSteps />
+
+Dots therefore make the computation wider and not longer. They help on a problem like this one, which splits into many independent checks. They cannot replace written results on a serial problem, because no result re-enters at the bottom of the stack for the next pass to build on. They were also hard to learn: the model needed training examples whose working was itself parallel, and with ordinary step-by-step examples it learned nothing useful from dots.
+
+For large models the evidence is recent and mixed. In December 2025, Greenblatt [reported](https://blog.redwoodresearch.org/p/recent-llms-can-use-filler-tokens) that Claude Opus 4.5, answering 907 fairly easy competition problems without working, rose from 45% to 51% when a count from 1 to 300 was placed before the answer. The 2026 study of immediate answers cited earlier (Gould and colleagues) found a negligible effect from filler on most benchmarks. In the recall experiments above, repeating "Let me think." did help, though less than real reasoning. How much current models use token positions for work their text does not mention is not known.
+
+The dots do settle one point of principle. A model can become more accurate because of its extra tokens while those tokens tell you nothing about how. So when a chain of thought improves an answer, that alone does not show that the chain describes how the answer was reached. <LessonLink id="reasoning-faithfulness" /> asks when it does.
+
+## One long chain, or many short ones?
+
+More tokens buy more computation in sequence. The same tokens could instead buy eight separate attempts at the problem, each too short to go as deep, but each with a fresh chance of avoiding a fatal mistake. With the weights fixed and a budget to spend, which is the better purchase? <LessonLink id="inference-time-compute" /> works that out.
+
+<Sources items={[
+  { title: 'Chain-of-Thought Prompting Elicits Reasoning in Large Language Models', by: 'Wei et al.', year: 2022, url: 'https://arxiv.org/abs/2201.11903', note: 'The GSM8K result (Table 2) and the two controls, dots and reasoning after the answer (Figure 5).' },
+  { title: 'Chain of Thought Empowers Transformers to Solve Inherently Serial Problems', by: 'Li, Liu, Zhou and Ma', year: 2024, url: 'https://arxiv.org/abs/2402.12875', note: 'What fixed-depth transformers can express with and without written steps (Theorem 3.3), under standard complexity assumptions.' },
+  { title: 'Think Fast: Estimating No-CoT Task-Completion Time Horizons of Frontier AI Models', by: 'Gould et al.', year: 2026, url: 'https://arxiv.org/abs/2606.07157', note: 'How long a task models can do without writing any steps, and tests of filler tokens on current models.' },
+  { title: 'Why Think Step by Step? Reasoning Emerges from the Locality of Experience', by: 'Prystawski, Li and Goodman', year: 2023, url: 'https://arxiv.org/abs/2304.03843', note: 'The other account of why steps help: they join facts that were learned separately.' },
+  { title: 'To CoT or not to CoT? Chain-of-thought helps mainly on math and symbolic reasoning', by: 'Sprague et al.', year: 2024, url: 'https://arxiv.org/abs/2409.12183', note: 'The survey and the runs on 20 datasets.' },
+  { title: 'Thinking to Recall: How Reasoning Unlocks Parametric Knowledge in LLMs', by: 'Gekhman et al.', year: 2026, url: 'https://arxiv.org/abs/2603.09906', note: 'Reasoning switched on and off for simple factual questions, with tests of why it helps.' },
+  { title: "Let's Think Dot by Dot: Hidden Computation in Transformer Language Models", by: 'Pfau, Merrill and Bowman', year: 2024, url: 'https://arxiv.org/abs/2404.15758', note: 'A constructed task where meaningless tokens raise accuracy from 66% to 100%.' },
+  { title: 'Recent LLMs can use filler tokens or problem repeats to improve (no-CoT) math performance', by: 'Greenblatt', year: 2025, url: 'https://blog.redwoodresearch.org/p/recent-llms-can-use-filler-tokens', note: 'Filler tokens tested on commercial models.' },
+]} />

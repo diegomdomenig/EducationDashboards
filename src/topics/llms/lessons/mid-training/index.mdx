@@ -1,0 +1,146 @@
+import { EndOfRun } from './figures/EndOfRun'
+import { WhoSetsTheWeights } from './figures/WhoSetsTheWeights'
+import { SameLaterTraining } from './figures/SameLaterTraining'
+import { ThreeMixtures } from './figures/ThreeMixtures'
+import { BetweenTwoRuns } from './figures/BetweenTwoRuns'
+
+After 5.5 trillion tokens, Olmo 3 32B scored 48.4 on its team's maths average. The team then trained it on 100 billion more tokens, 1.8% of what it had already read, drawn from a different mixture. The score rose to 66.8. A second run from the same starting point reached 65.4, and the average of the two models' weights scored 69.7.
+
+So a score moved by 18 points over the last 1.8% of the tokens, when the <Term id="data-mixture">data mixture</Term> changed. This lesson explains why the last tokens weigh so much, how teams tell the effect of new data from the effect of the schedule, what they put in the last stretch and what it costs, and why the average of two runs can beat both.
+
+That last stretch is called <Term id="mid-training">mid-training</Term>: a short final stage of pretraining on a more selective mixture, while the learning rate falls to zero. The name suggests a stage between pretraining and assistant training. It is still next-token prediction on documents, and the model that comes out still continues text.
+
+The figure shows the whole run at true scale, and its end magnified. Mid-training is the first of the two coloured wedges. The second is a stage on long documents that takes back part of the maths gain, and it comes up later in the lesson. The figure ends at 5.7 trillion tokens: the main run's 5.5 trillion, as the report counts it, and 100 billion for each of the two later stages.
+
+<EndOfRun />
+
+## Why the last tokens count most
+
+Three effects make late text matter more than early text. The first two follow from how the optimizer works. The third is plausible and harder to isolate.
+
+**Nothing comes after it.** Every update moves the weights a little toward what the current batch rewards. Later updates move them again, toward other batches. The pull of a batch read in the first trillion tokens has been followed by more than four trillion tokens of other pulls. Along any direction the data keeps pushing on, the old position is gradually overwritten.
+
+**The falling rate settles the weights.** As <LessonLink id="training-run" /> showed, a high learning rate leaves the weights jittering around the bottom of the loss, because each batch's <Term id="gradient-noise">gradient noise</Term> knocks them about. Lowering the rate to near zero, <Term id="annealing">annealing</Term>, removes most of the jitter, and the weights come to rest where the data of that moment puts them. If the data changes as the rate falls, they come to rest where the *new* data puts them.
+
+**The model can use more of the text.** A model that already knows grammar, notation and a good deal about the world can learn from a worked proof. A model at step one cannot. The same text may be worth more late in a run because there is more for it to build on. This is a reasonable account, but it is hard to separate from the other two effects.
+
+The first two effects can be put into numbers on a toy. Take one direction in weight space, with a quadratic loss along it. Each update moves the weight a fraction (rate × curvature) of the way toward where the current batch wants it. The final weight is then a weighted average of all the batches' targets, and the weight on each batch is its own step size times whatever the later steps leave of it.
+
+How fast a pull fades depends on the direction. Call it the direction's memory: the number of tokens, at the full learning rate, after which a pull has shrunk to about a third. Where the loss curves sharply, each step covers more of the distance to the current target, so older pulls fade quickly and the memory is short. Where the loss is nearly flat, the memory is long.
+
+The figure runs this toy on Olmo 3 32B's real schedule. That includes the batch size, which was halved for mid-training, so each token there came with twice as many updates.
+
+<WhoSetsTheWeights />
+
+Along a direction with a memory of a few billion tokens, the last stage sets nearly all of the final position, and the main run has been overwritten. Along a direction with a memory of a trillion tokens, the last stage sets a few percent, close to its 1.8% share of the tokens. Real networks have both kinds of direction, so mid-training can rewrite some properties of a model and hardly touch others. Which abilities live in which kind of direction is not known in advance, which is one reason teams test.
+
+The schedule adds to the effect. Olmo 3 32B ended its main run at a learning rate of $6.2 \times 10^{-5}$, then restarted mid-training at $2.07 \times 10^{-4}$, more than three times higher, and let it fall linearly to zero. The higher rate gives the new data a bigger pull. Holding the rate high to the end would give the new data even more weight, but at a price. With large steps, each update erases more of what came before, so the final position depends mostly on the text read shortly before the end. An average over less text cancels less of the batch noise, and the weights stay in the jitter of <LessonLink id="training-run" />. A rate that falls to zero makes the last steps small, so no short stretch dominates and the average covers more text.
+
+The number under the figure's bar is how many tokens the final position effectively averages over. At a memory of 20 billion tokens it is about 130 billion for Olmo's schedule and 58 billion if the rate is held.
+
+Why not use the richer mixture from the start? One reason is supply. About 19% of Olmo's mid-training text was maths, and a 5.5-trillion-token run at that share would need about a trillion tokens of it. The maths sources the team had assembled for this stage held about 21 billion, so they would have to be repeated some 50 times. By the fit in <LessonLink id="data-mixtures-synthetic" />, the fortieth pass is already worth only 8% of fresh text. Spread once through the whole run instead, those 21 billion tokens would be 0.4% of the text, and along short-memory directions most of their pull would have faded by the end. Read together at the end, the same tokens are a fifth of everything the weights are settling on.
+
+Labs that can gather or manufacture enough such text do move part of it earlier. Nemotron 3 Ultra's mixture had 14.7% instruction-style text and 22.5% code and maths from the start of the run. The late stage is where the scarcest text goes, and not the only place such text can go.
+
+<Note kind="caveat" title="the size of the jump">
+
+The 17 to 18 points overstate the general gain. Much of the late text is worked maths problems, which look a lot like the problems on maths tests. As <LessonLink id="web-to-corpus" /> showed, text chosen because it resembles a test raises that test's score more than it raises the ability the test was meant to measure.
+
+</Note>
+
+## The same later training, a different decay
+
+Could the same text wait for assistant training, which comes next anyway? The best-known public comparison is from MiniCPM, a pair of small models from 2024. Its team, the authors of <Term id="warmup-stable-decay">warmup-stable-decay</Term>, took checkpoints from the long high-rate stretch and ran the decay twice: once on ordinary pretraining text, and once with curated documents and instruction data mixed in. Afterwards both versions received exactly the same assistant-style training.
+
+<SameLaterTraining />
+
+For the 2.4B model, grade-school word problems (GSM8K) went from 27.7 to 42.3 and exam questions (MMLU) from 44.6 to 50.9. The later training was identical, so the difference was made during the decay.
+
+The 1.2B model adds a control. Perhaps more of the later training would do the same job as curated text in the decay. Doubling it, from 6 to 12 billion tokens, changed almost nothing: GSM8K moved from 34.2 to 34.4. Curated text in the decay raised six of the seven scores. The seventh went the other way: GSM8K fell to 31.8.
+
+So the later training could not make up for an ordinary decay. Timing may not be the whole reason, because the decay mixture also held more curated text in total, and kinds of text that the later training left out, such as high-quality documents. Few public studies hold the text and the amount of it fixed and vary only when it is read.
+
+## Separating the data from the schedule
+
+Any decay raises scores, because annealing lowers the noise in the weights whatever the data. So "scores rose after 10 billion tokens of new data at a falling rate" says nothing about the data.
+
+The same caution applies to the jump from 48.4 to 66.8. It mixes the effect of the new text with the effect of taking the rate to zero, and those two scores alone cannot divide it.
+
+<Check q="Scores rise after 10 billion tokens of candidate data at a falling learning rate. What must you compare them with?">
+
+The same checkpoint, decayed over the same 10 billion tokens on ordinary web text. Only the difference above that control belongs to the data.
+
+</Check>
+
+Olmo's team made this control part of its standard recipe. A *microanneal* starts from a checkpoint and anneals for 10 billion tokens, half candidate data and half web text, and is compared with an anneal on 10 billion tokens of web text alone. The web half keeps the model close to its old data, so the test measures what the candidate adds and is not dominated by drift.
+
+One such test, at 5 billion tokens, added worked reasoning data: problems annotated with approaches, pitfalls and checks, and puzzles whose answers a program can verify. Against the web-only anneal, GSM8K rose from 18.4 to 26.8 and HumanEval, which tests short Python programs, from 7.9 to 19.5. MMLU fell from 55.2 to 53.7. The gains are due to the added data, and so is the loss on MMLU.
+
+Olmo used these short tests as a filter. It tested 25 maths sources in more than 80 microanneals, then put promising sources into full 100-billion-token trial runs of the whole mixture, five rounds in all. The trial models could also be briefly instruction-tuned, to check that gains survived the next stage.
+
+Even here the control was not universal. The maths sources were reported as gains over the checkpoint before annealing. One source's gain of 38 points on GSM8K therefore includes whatever annealing alone would have given. Such figures can rank sources against each other, but they do not measure what each source adds by itself.
+
+## What goes into the last stretch
+
+The final 100 billion tokens of Olmo 3 were dense, structured and mostly written by models: about 19% maths, 20% code, 14% questions with answers, 8% worked solutions and 6% instructions. Most of the maths was <Term id="synthetic-data">synthetic</Term>, for example web maths pages rewritten by another model into clean worked solutions, or 100 new problems written for each problem in a training set. The remaining 32% was high-quality web pages and scientific papers. The team kept it, in its words, to prevent "excessive shift" from the pretraining data.
+
+Other labs make similar moves. DeepSeek-V4 adds what it calls agentic data during mid-training. The report does not describe it further; the term usually means records of a model writing code, calling tools and reading the results. NVIDIA's Nemotron 3 Ultra makes the switch more gradually: 15 trillion tokens of a mixture weighted toward diversity, then 5 trillion weighted toward quality, with its learning-rate decay starting at the same point. The timing was not freely chosen. As <LessonLink id="training-run" /> described, 15 trillion was the point the team went back to after a divergence, and the plan was then cut to 20 trillion. The report does not say where the switch had been planned, so the split of 15 to 5 is not evidence that this is the best place for it.
+
+Late data is imitated closely, including its format. Olmo's team tested instruction data written with the reserved tokens that chat models use to mark turns, which the model had never seen in pretraining. The base model began emitting those tokens, and its GSM8K score fell from 49.43 to 0, mostly because the scoring script could no longer read the answers. The same chat layout with ordinary text in place of the reserved tokens scored 46.02, so most of the damage came from the unfamiliar tokens and little from the layout. The team dropped both and separated turns with plain line breaks.
+
+Benchmark scores are not the only criterion for this mixture. Teams also ask how well later training will work on the result (<LessonLink id="teach-or-elicit" />), and whether to include documents about how an AI should behave, which is disputed (<LessonLink id="training-generalization" />).
+
+## A fixed budget, and what it gives up
+
+The last stage has two costs that are easy to confuse. One is opportunity: 100 billion tokens spent on one kind of text are not spent on another. The other is damage: training on new text can undo what old text taught.
+
+The first cost is visible in three trial runs by Olmo's team, each 100 billion tokens long. One mixture leaned to maths, code and worked solutions, dropped the questions and instructions, and kept the web text. Another leaned to web text, questions and instructions, with no maths or code. The third was the balanced mixture the team chose. These were development runs on earlier checkpoints, so their scores should be compared with each other and not with the 66.8 above. The vertical axis is the team's average for general questions, over tests such as trivia, reading comprehension and sentence completion.
+
+<ThreeMixtures />
+
+The trade is lopsided. Dropping maths and code cost about 30 points of maths, and because the runs had the same length, that gap comes from the mixture. It bought nothing on general questions: 72.5, against 73.1 for the balanced mixture. Leaning to maths and code cost 7 points on general questions and gained 3.5 on maths. That last gain is uncertain, because the same balanced mixture scores up to 3.5 points differently in another table of the report.
+
+<Check q="After a maths-and-code-heavy last stage, a model scores 65.9 on general questions. After a balanced one, it scores 73.1. Did the first model forget something?">
+
+The numbers cannot say. 65.9 beside 73.1 shows that the first model ended lower. To show a loss, you need the score of the starting checkpoint, from before either stage.
+
+</Check>
+
+<Term id="catastrophic-forgetting">Forgetting</Term> needs a before and an after, and Olmo's next stage supplies both. To extend the context from 8,192 to 65,536 tokens, the team trained on long documents, for 100 billion tokens in the 32B model and 50 billion in the 7B. Two thirds of that text was still the mid-training mixture. Maths fell anyway, from 69.7 to 61.4 in the 32B model and from 59.8 to 54.4 in the 7B. In the 32B model, code and MMLU held: 39.7 to 39.7 and 76.9 to 76.2.
+
+How can maths fall when a good part of the text still teaches it? Gradients protect an ability only as strongly as the batches test it. The share of maths fell by a third, from about 19% to 13%, and the long documents pulled the shared weights elsewhere. The weights settle where the pulls balance, and with less maths in the mixture that point lies further from what maths wants. Directions with a short memory reach the new balance within the stage.
+
+Forgetting may not explain the whole drop. The stage also changed the sequence length and the position encoding, and the final 32B model is an average of three late checkpoints. The effects of these changes were not separated.
+
+There are three ways to limit the damage: keep old data in the mixture, keep the stage short, and keep the rate low. Olmo used the first, but went back to the raised rate of $2.07 \times 10^{-4}$ for another 100 billion tokens. Nemotron used all three. Its long-document stage ran for 33 billion tokens at a constant rate of $2.5 \times 10^{-6}$, about 80 times lower than the rate at which Olmo began its long-document stage, with 54% of its text from the earlier mixture. It also spent 8% of its steps on short sequences, to maintain accuracy on short benchmarks. The two runs differ in too many other ways to say how much each remedy contributes. How the position encoding is stretched is a subject for <LessonLink id="long-context-attention" />.
+
+## The point between two runs
+
+Averaging the weights of two networks trained from different random starts usually gives a broken network. The two arrange their features differently, so the average combines unrelated pieces. Two runs from one checkpoint are different. In a [2020 study](https://arxiv.org/abs/1912.05671), image networks were trained twice from a shared state. If that state was late enough, the two ended in places joined by a straight line of low loss. Late enough meant 1.5 to 3 percent into training for small networks, and 16 to 20 percent for larger ones. Models fine-tuned from one pretrained checkpoint behave the same way, and [averaging them](https://arxiv.org/abs/2203.05482) often beats the best single one. This is the basis of <Term id="checkpoint-averaging">checkpoint averaging</Term>.
+
+Two mid-training runs from one checkpoint share 98% of their history, and differ only in the order of the data. Even with the rate falling to zero, each final position averages a limited number of batches, so it keeps some of their sampling noise. The two runs keep different noise, and averaging the weights cancels part of it.
+
+The map below has two weights as its axes. Ordinary text has low loss along the grey valley, and maths along the orange one. Two runs start from one checkpoint and read the same mixture with different noise. The cross marks where that mixture's loss is lowest.
+
+<BetweenTwoRuns />
+
+This map also shows forgetting. With all ordinary text removed, the runs leave the valley they started in, and the loss on ordinary text rises far above where it began. Keeping some old text pulls the end points back toward a place where both valleys are low.
+
+Olmo's result fits this picture. The two 32B runs scored 66.8 and 65.4 on maths, and their average 69.7. On MMLU the runs scored 75.9 and 76.3, the average 76.9. On code the runs scored 38.4 and 39.3, the average 39.7. The 7B model showed no such gain in early tests, and its team kept a single run. Whether averaging helps is still found by trying. Nemotron averages checkpoints along one run, over windows of 125 billion to a trillion tokens, and chose a 500-billion-token window for "a balanced trade-off between knowledge, math, and code".
+
+That choice is also a selection. Teams pick among many averages, many mixtures and many trial runs by the same benchmarks they report, so the reported score of the winner is biased upward, as any maximum over noisy estimates is.
+
+## Choosing by scores you cannot fully trust
+
+Every decision in this lesson was steered by benchmark scores. Olmo's team then found that popular instruction datasets contained benchmark questions wholesale: entire validation or test splits, inserted into templates. It removed them and compared two full mid-training runs, with and without the leaked text. DROP, a reading-comprehension test, fell by 13.9 points. Part of that may be lost practice, since the clean-up also removed more than 60,000 of its training examples. Most other scores moved by two points or less. GSM8K was fully leaked in the data, yet the clean data gave the *higher* score, probably because the leaked copies were formatted differently from the test. <Term id="contamination">Contamination</Term> does not always inflate a score, which makes it harder to find from scores alone.
+
+With this stage, pretraining is finished. What does a model know at this point? Given the opening of a sentence that states how many divisors 360 has, a small base model puts 23% on the right number, 24. <LessonLink id="knowledge-memorization">The next lesson</LessonLink> asks whether that 24 was worked out or had been seen, and what a base model can know at all.
+
+<Sources items={[
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'The main case. Section 3.5 on mid-training, 3.6 on long context; Tables 5, 6, 7, 9, 11, 13 and 35, Figure 12.' },
+  { title: 'MiniCPM', by: 'Hu et al.', year: 2024, url: 'https://arxiv.org/abs/2404.06395', note: 'Section 5 and Table 1: the same later training after different decays.' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Two data phases, checkpoint averaging and the long-context stage, Sections 2.3 to 2.5.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Agentic data in mid-training, Section 4.1.' },
+  { title: 'Linear Mode Connectivity and the Lottery Ticket Hypothesis', by: 'Frankle et al.', year: 2020, url: 'https://arxiv.org/abs/1912.05671', note: 'Networks trained from a shared state stay linearly connected.' },
+  { title: 'Model soups', by: 'Wortsman et al.', year: 2022, url: 'https://arxiv.org/abs/2203.05482', note: 'Averaging fine-tuned models, and when it fails.' },
+]} />

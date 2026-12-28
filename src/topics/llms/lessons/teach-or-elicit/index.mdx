@@ -1,0 +1,227 @@
+import { SameSkills } from './figures/SameSkills'
+import { WhoSolvesWhat } from './figures/WhoSolvesWhat'
+import { WeakRises } from './figures/WeakRises'
+import { Nested } from './figures/Nested'
+import { BudgetSplit } from './figures/BudgetSplit'
+
+DeepSeek-R1-Zero went from 15.6% to 77.9% on AIME 2024 through reinforcement learning alone. Its reward checked the final answer. It never contained a solution, a hint or a method. So where did the ability come from?
+
+One possibility is that the base model could already solve these problems occasionally, and training made the occasional success reliable. That is <Term id="eliciting">eliciting</Term>. The other is that the trained model can solve problems the base model could not solve at all. That is teaching. The same question came up for examples in a prompt (<LessonLink id="in-context-learning" />) and for demonstrations (<LessonLink id="supervised-fine-tuning" />). RL is where it has been tested most, and the results disagree.
+
+To make sense of the disagreement, this lesson starts with a small invented model in which one simple change makes its reach shrink or grow. The main studies are easier to read after that. The last part covers what is known about how much of a training budget RL deserves.
+
+## Accuracy cannot tell the two apart
+
+In <LessonLink id="inference-time-compute" />, a model solved one problem in 30% of its attempts. In groups of eight attempts, 94% contained at least one right answer. Suppose RL raises the 30% to 80%. For someone who asks once, this is a large improvement. For someone who could already sample eight times and check the answers, it is a small one.
+
+<Check q="RL raises a model's accuracy from 25% to 64%. What would you measure to find out whether it now solves problems it could not solve before?">
+
+Give both models many attempts at each problem, and compare which problems each solves at least once. If the base model reaches the same problems given enough attempts, the gain was in reliability.
+
+</Check>
+
+The standard test uses <Term id="pass-at-k">pass@k</Term>, also called coverage: the share of problems solved at least once in $k$ attempts. If the base model catches up as $k$ grows, RL made existing successes more frequent. If the trained model stays ahead, it seems that RL must have added something.
+
+Studies have found both outcomes. Before looking at them, it helps to work out what the test would show if RL added nothing at all. The second conclusion turns out to be unsafe.
+
+## RL changes how often each strategy is used
+
+A response can be split into two stages. First the model settles on an approach, then it carries the approach out. The first stage is <Term id="strategy-selection">strategy selection</Term>, and it usually happens implicitly, in the first lines of a chain. [Cheng and colleagues](https://arxiv.org/abs/2610.04158) (2026) build their explanation of the conflicting results on this split. A small model of it is enough to reproduce both.
+
+Take 100 problems and a base model with three strategies:
+
+| Strategy | Works on | Success when used | Chosen by the base model |
+|---|---|---|---|
+| Careless: answer from a first impression | nothing | 0% | 63% of the time |
+| Careful: set the problem up and solve it | 80 problems | 90% | 35% |
+| Rare: search case by case | the other 20 | 50% | 2% |
+
+Assume the model cannot tell in advance which kind of problem it has, so it uses the same shares on all 100.
+
+Now allow RL to change only the last column. It cannot add a strategy, and it cannot make any strategy work better. What happens to the shares depends on what earns reward during training:
+
+- **The training problems never need the rare strategy.** Only the careful one is rewarded, and it takes share from both of the others. Say it rises to 89% and the rare one drops to 0.2%.
+- **Some training problems need it.** Now the rare strategy is rewarded too. Say the careful share rises to 80% and the rare one to 10%.
+
+These shares are chosen to illustrate the two cases. Accuracy follows from them. In the second case, each of the 80 problems is solved with probability $0.8 \cdot 0.9 = 72\%$ and each of the other 20 with probability $0.1 \cdot 0.5 = 5\%$. That makes about 59 of 100 solved in one attempt. The same sum for the base model gives 25.
+
+<SameSkills />
+
+In the first case accuracy rises from 25% to 64%, and by 11 attempts the base model has overtaken. In the second, accuracy rises to 59% and the trained model is ahead at every $k$. It looks as if the model has learned to solve problems that were out of reach. Yet the strategies and their success rates are the same in both cases.
+
+<Check q="A study reports that coverage at 1,024 attempts rose after RL. Does that prove the model learned a new strategy?">
+
+No. Raising the share of a rare existing strategy has the same effect. To claim something new, one also has to show that the base model did not have the strategy at any useful rate.
+
+</Check>
+
+This suggests what to look for in real studies. If a model's usual approach already solves most of the training problems, that approach collects nearly all of the reward, and coverage can fall. If the usual approach keeps failing, the reward goes to whatever rare attempt succeeds, and coverage can rise.
+
+### What the test cannot see
+
+The small model held skill fixed. A real run might also improve how well a strategy is *carried out*, which would be a gain in ability and not only in aim. Pass@k cannot tell the two apart, because it depends only on share times success rate. A strategy used 10% of the time that works half the time gives the same 5% per attempt as one used 5.6% of the time that works nine times in ten. Separating them means reading the chains, labelling the strategy in each, and measuring success within each label.
+
+Nor can the test easily tell a rare strategy from an absent one. The last switch in the figure removes the rare strategy from the base model. Then the 20 problems stay dark in both cases, because RL reinforces only what gets sampled. In practice, a strategy used once in ten thousand attempts looks the same as one that is absent, unless someone draws tens of thousands of samples. So the claim that a model "already had" an ability means little without the number of attempts it took to show it.
+
+## Where the usual approach works, coverage can fall
+
+The first case is what [Yue and colleagues](https://arxiv.org/abs/2504.13837) (2025) found. They compared models before and after RL on mathematics, code and visual reasoning, with several model families and RL algorithms. The trained models won at $k = 1$. As $k$ reached the tens or hundreds, the base models caught up and passed them. The next figure shows the end point for one pair of models, problem by problem.
+
+<WhoSolvesWhat />
+
+On AIME, the base model reached 23 of the 30 problems. The trained model solved nothing in 1,024 attempts that the base model had missed, and it lost four of those 23. The authors conclude that the reasoning in the trained model was already present in the base model, and that some of it was lost on the way.
+
+This is the <Term id="sharpening">sharpening</Term> view of RL: probability moves toward responses the model already favoured, and the rest thins out. It can cost good methods too. In <LessonLink id="rl-in-practice" />, a method that was right but uncommon lost share to one that was right and common.
+
+Lucky guesses are the obvious objection. AIME answers are integers from 0 to 999, so 1,024 attempts could hit some by accident. The authors therefore read the chains behind the rarest successes. On the grade-school problems of GSM8K, the base model had at least one valid chain for 24 of 25 such problems. On AIME it was 5 of 6.
+
+The authors themselves say that a different base model, a different task or a much longer run might have behaved differently.
+
+### Even a random reward can sharpen
+
+If RL mostly moves a model toward what it already prefers, the reward may not need to say much. [Shao and colleagues](https://arxiv.org/abs/2506.10947) (2025) pushed this to the limit. They trained Qwen2.5-Math-7B with a reward assigned at random, a <Term id="spurious-reward">spurious reward</Term> with no relation to the answer. Accuracy on MATH-500, which started at 49.4%, rose by 21.4 points. Rewarding right answers gave 29.1.
+
+On average, a random reward should do nothing. It pushes each token up as often as down, so the pushes cancel (<LessonLink id="policy-gradients" />). The authors trace the change to another part of the algorithm, the clipping in <Term id="grpo">GRPO</Term>. As <LessonLink id="rl-in-practice" /> showed, the clip stops counting an increase once a token is 1.2 times as likely as when it was sampled. An unlikely token reaches that limit easily, so some of its upward pushes are cut off. A token already at 85% can never become 1.2 times as likely, so it keeps all of its own. The pushes no longer cancel, and probability drifts toward what the model already does. With the clip removed, random rewards gave no consistent gain.
+
+So the gain came from something already in this model. What that was is contested: a useful habit of reasoning, or a memory of the benchmark. The effect is not general, either: Llama 3 and OLMo 2 models often gained nothing from the same treatment. So when a paper reports a gain on one Qwen model and one familiar benchmark, with no comparison run on random rewards, that is weak evidence about RL in general.
+
+<Deeper title="A habit or a memory?">
+
+Shao and colleagues point to a habit. This model often reasoned by writing out Python code, with nothing to run it. Code appeared in 65% of its responses before training and in more than 90% after, and responses with code were right more often on this benchmark. Even an answer key chosen to be *wrong* raised accuracy, by 24.1 points.
+
+[Wu and colleagues](https://arxiv.org/abs/2507.10532) (2025) point to memory. Given the first 60% of a MATH-500 problem, the same model reproduced the remaining 40% word for word in 54.6% of cases. Llama 3.1 8B managed 3.8%. On problems published after the Qwen model, its rate fell to zero. When they trained and tested it on freshly generated arithmetic, random rewards gave no reliable gain, and correct rewards gave a steady one. How much of the original gain was habit and how much was recall has not been settled.
+
+</Deeper>
+
+## Where the model starts weak, coverage can rise
+
+The second case needs a benchmark on which the model's usual approach mostly fails. Cheng and colleagues had one among six. They trained Qwen3-14B and Gemma-3-12B with RL on mathematics only, and sampled 1,024 attempts per problem before and after. On five of the benchmarks both models began above 50%. The sixth was BoxNet, a planning puzzle in which coloured boxes are moved square by square to their targets, and there both began weak.
+
+<WeakRises />
+
+On BoxNet both models gained a lot, although the RL had included none of its puzzles. In the terms of the small model, training on mathematics would have raised strategies that BoxNet also rewards and that the models had rarely used there. On the other five benchmarks, seven of ten results went down and three went up, all by less than seven points.
+
+A weak start makes a gain more likely, but it is not a rule. RL raises whatever the *training* problems reward, and a benchmark gains only if it needs the same thing. The authors conclude that the direction depends on the base model, the training data and the benchmark together.
+
+<Deeper title="Reading the changes in the figure closely">
+
+Two cautions apply to the small changes. A model that covers 96% has little room to rise. And coverage near the top rests on very few samples. Qwen3 lost two AIME 2024 problems that its base model had solved three times and once in 1,024 attempts. It gained two AIME 2025 problems, one of them solved a single time. By the authors' test, neither change can be told apart from chance ($p = 0.5$).
+
+The large changes hold a surprise: accuracy can fall while coverage rises. For a single problem, a higher success rate means a higher pass@k at every $k$, so its two curves never cross. Benchmark curves cross only because gains and losses fall on different problems. After RL, the Gemma model's average accuracy on BoxNet fell from 9.1% to 7.3%, while the number of problems solved at least once in 1,024 attempts rose from 16 to 30 of 100. On the 16 problems both models solved, it lost 2,819 correct responses. On the 14 new ones it gained 1,011.
+
+</Deeper>
+
+<Deeper title="A longer run on more kinds of task">
+
+[ProRL](https://arxiv.org/abs/2505.24864) (2025) found a similar pattern. It trained a 1.5-billion-parameter model for about 16,000 GPU-hours on mathematics, code, science and logic puzzles. Coverage at 128 attempts fell on some of the maths benchmarks and rose most on tasks where the starting model had been weakest. On BoxNet, which was not in the training mix, the starting model scored 0% and the trained one 7.9%. (The starting model had already been fine-tuned on DeepSeek-R1's outputs, so it was not a plain base model.)
+
+</Deeper>
+
+### Both effects in one run
+
+One run can sharpen in some places and bring up rare choices in others. A 2026 study [trained small models to play chess](https://arxiv.org/abs/2607.16097), where the probability of every legal move can be estimated. It compared each model before and after RL, starting from a version already fine-tuned on examples of reasoning. On easy puzzles, RL mostly strengthened right moves the model already preferred. On hard ones it more often brought up right moves that had been below 5%, and it also more often strengthened wrong moves the model liked. (A move below 5% is rare, which is not the same as absent.)
+
+<Deeper title="Two more signs that preferences are what change">
+
+Cheng and colleagues had a language model label the approach in each response, for 240 questions with 16 responses each, before and after RL on Qwen3. The trained model spread its responses over fewer approaches: 2.66 per question on average, down from 3.24. Yet 12.7% of its responses used an approach that did not appear among the base model's 16. With so few samples, that approach may have been rare before and not absent.
+
+The other sign is transfer. If RL changes preferences among strategies, training on one subject should help others that reward the same strategy and hurt those that need a different one. In the same study, RL on mathematics reliably improved accuracy on mathematics. On many other tasks, the same training moved Qwen3 and Gemma 3 in opposite directions, as one would expect if the two started with different preferences.
+
+</Deeper>
+
+## Can RL put old skills together in a new way?
+
+Raising a rare strategy adds nothing new. The strongest evidence that RL can go further concerns combinations: each part is known, and the model has to learn to join them. To test this, one has to know what the model could do beforehand, which ordinary pretraining data does not reveal.
+
+[Yuan and colleagues](https://arxiv.org/abs/2509.25123) (2025) got around that. They invented 25 string functions with meaningless names, such as `func_16`, and taught Llama-3.1-8B-Instruct what each one does. Then they hid the definitions and trained the model on problems that nest one function inside another. The test used functions kept out of this second stage. The model knew each of them alone, and had never been trained to combine them.
+
+Two methods practised on the same nested pairs. One was RL. The other fine-tuned the model on its own correct answers, repeatedly, the idea behind <Term id="star">STaR</Term> (<LessonLink id="rlvr" />). A third model went on practising only single functions.
+
+<Nested />
+
+RL produced something that carries over to new combinations and to a greater depth than it was trained on. Copying one's own successes mostly did not.
+
+The authors also ran the many-attempts test. On single functions and pairs, the starting model caught up as $k$ grew, as in the study by Yue and colleagues. From three functions up to six, the gap widened instead. At five it went from 4 points at one attempt to about 25 points at 1,024. The authors argue that putting known skills together is itself a skill, and that RL taught it. The task is synthetic, which is what makes the result clean and also what limits it.
+
+<Deeper title="Why copying its own right answers did so much worse">
+
+In <LessonLink id="rlvr" />, training on one's own right answers looked like a policy gradient that lacks only a baseline, and a baseline removes noise without changing the average direction. That likeness holds for a small step on fresh samples. In this study the copying model wrote solutions to a large set of problems, trained on the right ones at a higher learning rate, and only then sampled again. By the end of such a round it is still fitting text written by an earlier version of itself. RL updated after every 16 problems, always on new attempts, and pushed wrong ones down as well as right ones up. The study compares the two procedures as wholes, so any of these differences could be responsible.
+
+</Deeper>
+
+## Mostly better aimed, sometimes further reaching
+
+In most of what has been measured, a reasoning model is a better-aimed base model: RL makes strategies the model already had more frequent. Where the base model was weak, RL has also reached problems that the base model missed in a thousand attempts. That can happen by raising a rare strategy, so it does not show that a new one was added. The study of invented functions goes furthest, with combinations the model had not been trained on. No study here shows RL supplying a component that was absent.
+
+<Note kind="contested" title="does RL teach?">
+
+The two sides disagree mainly about whether a new *combination* of old abilities deserves the word "new". What much larger RL budgets would do is unknown. None of these experiments comes near the budgets of frontier labs, which do not publish coverage before and after training.
+
+</Note>
+
+Better aim is worth a great deal. A right answer that appears once in a hundred attempts is of no use to someone who asks once. Making it appear nine times in ten is most of what a user notices.
+
+## Text from outside has no such limit
+
+RL learns from samples the model draws itself. Imitation learns from text that somebody else wrote. That is a different case, and the same test shows it. Yue and colleagues also examined a model fine-tuned on DeepSeek-R1's <Term id="reasoning-trace">reasoning traces</Term>. Its coverage was above its base model's at every $k$. The traces contained approaches the student would hardly ever have sampled.
+
+Preference pairs can do this too, when other models write them. In <LessonLink id="direct-preference-optimization" />, Olmo 3 gained coverage on AIME over the model it started from, at every $k$ tested up to 32. For any training stage, then, a useful first step is to ask who wrote the text it learned from, and whether that source contained the behaviour. The price of outside text is that a source must exist, and that it was written for someone else's abilities (<LessonLink id="limits-of-imitation" />).
+
+## What RL can reach was decided earlier
+
+Return to R1-Zero. Its reward contained no method. Its pretraining data may well have. <LessonLink id="rlvr" /> mentioned that some of the web pages its base model was trained on contained answers written by OpenAI models. The [DeepSeek-R1 report](https://arxiv.org/abs/2501.12948) itself says that the base model may have learned from stronger models this way. That is text from outside too, arriving by an earlier route, and part of what looks like discovery in R1-Zero could come from it.
+
+If RL works on what pretraining left behind, then different base models should respond differently to the same RL. They do. [Wang and colleagues](https://arxiv.org/abs/2506.20512) (2025) found that Llama base models gained much less from it than Qwen ones. They then gave Llama 3.2 3B an extra stage of <Term id="mid-training">mid-training</Term>: 220 billion tokens of mathematical text and worked solutions, including long traces distilled from DeepSeek models. Under the same RL it then roughly matched Qwen2.5 3B.
+
+Nobody knows exactly what Llama or Qwen read. [Zhang and colleagues](https://arxiv.org/abs/2512.07783) (2025) avoided this problem by building everything themselves: models of 100 million parameters, pretrained on generated arithmetic problems whose difficulty and setting they controlled. RL widened coverage (at 128 attempts) under two conditions. Pretraining had to leave room for improvement, and the RL problems had to lie just beyond what the model could do. When both held, the gain reached 42 points.
+
+Presence mattered as well as difficulty. Each problem was told as a story of a certain kind, such as animals in a zoo or teachers in a school. When one kind made up 0.1% of pretraining or less, RL failed on it even though the RL problems included it. At 1%, RL could build on it, although pretraining had shown only the simplest problems of that kind.
+
+That 1% plays the part of the rare strategy in the small model above: a small presence that RL can enlarge, where an absence gives it nothing to work on. "RL elicits" and "RL depends on pretraining" describe the same fact from two ends.
+
+## How much of the budget should go to RL?
+
+RL can do little without good pretraining, and pretraining leaves much of its ability unreliable without RL. So the two compete for one budget. <LessonLink id="scaling-laws" /> divided a fixed budget between parameters and tokens. The same can be asked about the <Term id="rl-compute-share">RL share of compute</Term>.
+
+The most careful answer comes from the chess study. Its models have between 5 million and 1 billion parameters. They were pretrained on human games from Lichess, fine-tuned on reasoning traces, and trained with RL on puzzles. For four sizes, the authors varied both the pretraining and the RL. Two regularities stood out. A lower pretraining loss predicted better play after RL. And models that had read more tokens improved faster with each tenfold increase in RL compute. A 1-billion-parameter language model trained on mathematical text showed the same two trends.
+
+From these they fitted a formula for accuracy at one attempt on puzzles of intermediate difficulty. For any total budget, it predicts the best division.
+
+<BudgetSplit />
+
+The best RL share grows with the budget. Two things in the formula cause this. A larger budget buys more pretraining tokens, and those make each tenfold increase in RL worth more: about 3.5 points of accuracy at $10^{19}$ FLOPs and 4.7 at $10^{20}$. Meanwhile the return on further pretraining stops growing, because the loss flattens toward a floor.
+
+The authors report about 20% at the budget where a model of 50 million parameters first becomes the best choice, and 28% where one of 680 million does. That second budget is close to $10^{20}$ FLOPs, the one the figure opens on. (The figure says 29% there because it allows any model size, while the authors chose from a fixed list.) Beyond it, the best model is larger than any that was given different amounts of RL, so the formula is extrapolating.
+
+The curve also has a broad top, like the valley in <LessonLink id="scaling-laws" />. At $10^{20}$ FLOPs, giving RL only 10% of the budget costs about one point of accuracy.
+
+The answer also depends on how the model will be used. For the chance of success in 16 attempts, the study found that RL added less, and more pretraining was often the better purchase. That matches the rest of this lesson. RL makes the first attempt reliable, and pretraining does more to decide what the model can reach at all.
+
+<Note kind="caveat" title="do not carry 28% over to language models">
+
+It is the optimum of a fitted formula, for chess puzzles of intermediate difficulty, for small models, for one measure. The runs that were actually made show the same trend, with a larger RL share at larger budgets, but they do not pin down the figure itself. The best share for a large language model has not been published.
+
+</Note>
+
+What labs have disclosed gives a sense of scale. DeepSeek-R1-Zero's RL ran on 512 H800 GPUs for about 198 hours, or 101,000 GPU-hours. Training its base model took [2.788 million](https://arxiv.org/abs/2412.19437), so RL cost about 3.6% as much. For [Olmo 3 32B](https://arxiv.org/abs/2512.13961), all of post-training took about 9 of 56 days. Both are from 2025. Claims that frontier labs now spend similar amounts on RL and pretraining are outside estimates unless a lab has confirmed them.
+
+## The chain as evidence
+
+Much of this account leans on the text of the chains. Yue and colleagues read them to decide whether a rare success was honest, and others read them to name the strategy a model used. But the chains were shaped by a reward that looked only at the final answer. Nothing in training asked them to be an accurate record of how the answer was reached. <LessonLink id="reasoning-faithfulness" /> asks whether we can believe what they say.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?', by: 'Yue et al.', year: 2025, url: 'https://arxiv.org/abs/2504.13837', note: 'The pass@k comparison, the check of rare chains, and the model trained on R1 traces.' },
+  { title: 'Spurious Rewards: Rethinking Training Signals in RLVR', by: 'Shao et al.', year: 2025, url: 'https://arxiv.org/abs/2506.10947', note: 'Random and wrong rewards. Numbers are from the current version; earlier ones differ.' },
+  { title: 'Reasoning or Memorization? Unreliable Results of Reinforcement Learning Due to Data Contamination', by: 'Wu et al.', year: 2025, url: 'https://arxiv.org/abs/2507.10532', note: 'The case that random rewards help Qwen recall benchmark problems.' },
+  { title: 'From f(x) and g(x) to f(g(x)): LLMs Learn New Skills in RL by Composing Old Ones', by: 'Yuan et al.', year: 2025, url: 'https://arxiv.org/abs/2509.25123', note: 'The invented functions, with coverage at each depth in Figure 5.' },
+  { title: 'ProRL: Prolonged Reinforcement Learning Expands Reasoning Boundaries in Large Language Models', by: 'Liu et al.', year: 2025, url: 'https://arxiv.org/abs/2505.24864', note: 'Longer training on many kinds of task.' },
+  { title: 'How RL Reshapes LLM Reasoning: Transferability, Coverage, and Scaling Laws', by: 'Cheng et al.', year: 2026, url: 'https://arxiv.org/abs/2610.04158', note: 'The two-stage account, the change in coverage by benchmark (Table 2) and the count of approaches (Figure 4). The best next read on the dispute.' },
+  { title: 'Understanding Reasoning from Pretraining to Post-Training', by: 'Shen et al.', year: 2026, url: 'https://arxiv.org/abs/2607.16097', note: 'The chess study: what RL does to single moves, and the fitted budget split.' },
+  { title: 'On the Interplay of Pre-Training, Mid-Training, and RL on Reasoning Language Models', by: 'Zhang et al.', year: 2025, url: 'https://arxiv.org/abs/2512.07783', note: 'The fully controlled arithmetic study.' },
+  { title: 'OctoThinker: Mid-training Incentivizes Reinforcement Learning Scaling', by: 'Wang et al.', year: 2025, url: 'https://arxiv.org/abs/2506.20512', note: 'Why Llama and Qwen respond differently to RL.' },
+  { title: 'DeepSeek-R1', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2501.12948', note: 'The appendix covers the base model\'s data and the cost of RL.' },
+  { title: 'DeepSeek-V3 Technical Report', by: 'DeepSeek-AI', year: 2024, url: 'https://arxiv.org/abs/2412.19437', note: 'The 2.788 million GPU-hours.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Figure 20 has coverage before and after DPO.' },
+]} />

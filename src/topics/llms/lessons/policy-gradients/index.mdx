@@ -1,0 +1,129 @@
+import { EightAnswers } from './figures/EightAnswers'
+import { TwoGradients } from './figures/TwoGradients'
+import { EightPushes } from './figures/EightPushes'
+import { ManyRuns } from './figures/ManyRuns'
+import { RareAnswer } from './figures/RareAnswer'
+
+A model is asked: "Explain to a student why 360 has 24 divisors." It writes an explanation, and a reader gives it 6 out of 10. The number does not say what a 9 would have looked like, which sentence cost the marks, or whether one more example would have helped. There is also nothing to backpropagate through. The reader is not a function we can differentiate, and the text was drawn at random.
+
+The model can still learn from that 6. Learning from scores on one's own output, without being shown the right output, is <Term id="reinforcement-learning">reinforcement learning</Term>. <LessonLink id="limits-of-imitation" /> ended by asking for a signal that reacts to what this model does. A score on its own answer is one. This lesson derives the update that uses the score, shows why it needs a reference point to work in practice, and explains why it struggles to teach an answer the model never produces. Where the scores come from is left for the next lesson.
+
+## Treat the whole answer as one choice
+
+A language model already assigns a probability to every complete answer (<LessonLink id="tokens-and-sampling" />). In reinforcement learning that distribution is called the <Term id="policy">policy</Term>, written $\pi$, and the score an answer receives is its <Term id="reward">reward</Term>, $r(y)$. Generating an answer $y$ means drawing once from the policy. The aim is a policy whose answers score higher on average:
+
+$$
+J = \sum_y \pi(y)\, r(y)
+$$
+
+Suppose the model has only eight answers to the 360 prompt. Its only weights are eight logits, one per answer, and a softmax turns them into the probabilities below. Raising one answer therefore lowers the other seven. All eight are correct. They differ in clarity, length and tone, which is why this prompt needs a reader's rating where "how many divisors does 360 have?" would need only an answer key.
+
+<EightAnswers />
+
+The ratings are fixed. Training can only change how often each text is produced. The average rating starts at 5.54, and the only way up is to move probability from badly rated answers to well rated ones.
+
+## The reward becomes a weight
+
+If we could list every answer, we could differentiate $J$ directly. A real model has far too many possible answers for that. We need a gradient that can be estimated from the few answers we actually sample.
+
+In the sum above, only $\pi(y)$ depends on the model's weights, so $\nabla J = \sum_y r(y)\,\nabla \pi(y)$. This is not yet an average over samples, because $\pi$ no longer appears as a weighting. The chain rule for logarithms puts it back: $\nabla \pi = \pi\,\nabla \log \pi$. Substituting gives
+
+$$
+\nabla J = \mathbb{E}_{y \sim \pi}\big[\, r(y)\, \nabla \log \pi(y) \,\big]
+$$
+
+Read as a procedure: sample an answer, get its score, and push up the log-probability of that answer in proportion to the score. This is the <Term id="policy-gradient">policy gradient</Term>.
+
+The reward was never differentiated. It enters as a number that multiplies the gradient of $\log \pi$, and the model can compute $\log \pi$ for any text. The score can therefore come from a person, a program or another model, and nobody has to know how the score would change if a word changed.
+
+The gradient of $\log \pi(y)$ is also familiar. It is what supervised fine-tuning follows when it makes a demonstration more likely. So the two methods share one expression and differ in two places: who wrote the text, and what multiplies it.
+
+<TwoGradients />
+
+**The weight is the same for every token.** $\log \pi(y)$ is a sum over the tokens of the answer, and in this form of the update the one score multiplies the whole sum. The flattery answer opens with "What a great question!" and then gives a sound argument. Its rating of 4 applies equally to both, and within that answer the update cannot tell them apart. Many samples together can: the same argument also turns up without the praise, in count choices, and is rated 8 there, so the argument is reinforced more than the praise.
+
+**On its own samples, a model learns only from differences in weight.** Give every demonstration weight 1 and the model moves toward the demonstrator, because the text comes from somewhere else. Give every one of the model's *own* samples weight 1 and nothing happens on average. Each sample asks for more probability for itself, the probabilities must sum to one, and across samples drawn at the model's own rates the requests cancel exactly:
+
+$$
+\mathbb{E}_{y \sim \pi}\big[\nabla \log \pi(y)\big] = 0
+$$
+
+<Deeper title="Why the average is zero">
+
+Run the logarithm step backwards. $\mathbb{E}_{y\sim\pi}[\nabla \log \pi(y)] = \sum_y \pi(y)\,\nabla\log\pi(y) = \sum_y \nabla \pi(y) = \nabla \sum_y \pi(y) = \nabla 1 = 0$. In statistics this is the statement that the score function has mean zero.
+
+</Deeper>
+
+## Reinforce what beats the average
+
+<Check q="The model samples the padded answer, rated 5, which is below its current average of 5.54. The update uses the raw rating as the weight. What happens to the probability of the padded answer?">
+
+It rises. With a step size of 0.1 it goes from 0.18 to 0.26, and every other answer loses probability, including the two best. The weight is 5, which is positive, and a positive weight always raises the sampled answer.
+
+</Check>
+
+This does not make the policy gradient wrong. The average over all samples still points the right way, because good answers are pushed harder than poor ones when their turn comes. But a training step sees a few samples, not the average, and with raw ratings each sample promotes itself whether it was good or bad. Sampling small case first pushes it up with weight 9, and sampling the padded answer pushes that one up with weight 5. Only the gap of 4 says which is better. The rest goes to whichever answer happened to be drawn.
+
+The remedy is to subtract a reference value $b$, the <Term id="baseline">baseline</Term>, from every reward. The weight becomes $r(y) - b$, called the <Term id="advantage">advantage</Term>: how much better the answer was than expected. With $b$ set to the current average, 5.54, the padded answer has an advantage of −0.54 and its probability falls slightly, to 0.17.
+
+Subtracting the same number from every reward might seem to change what is being optimized. It does not. The baseline adds $-b\,\nabla\log\pi(y)$ to each update, and we have seen that $\nabla\log\pi(y)$ averages to zero over the model's own samples. Any constant multiple of it does too. The average update stays exactly where it was, and only the scatter around it changes. (This is a control variate, applied to a gradient.)
+
+<EightPushes />
+
+<Deeper title="Is the mean the best constant?">
+
+Nearly. The variance is a parabola in $b$, and its minimum is an average of the rewards weighted by $\pi(y)$ and by the squared length of $\nabla \log \pi(y)$. Rare answers have longer gradients, so they count for more. Here the minimum is at 5.45 and the mean is 5.54, and the variances are almost the same.
+
+</Deeper>
+
+For these eight answers, moving the baseline from 0 to the mean cuts the variance of a one-sample update by a factor of eight. How much this matters depends on where the rater's scale happens to sit. Add 100 to every rating. No answer has become better relative to another, yet without a baseline the best and worst answers now get almost the same weight, 109 and 102. The difference between them is swamped, and the first answer sampled is reinforced so hard that the model may never sample another. With a baseline, the added 100 cancels.
+
+The next figure starts with that 100 added. It trains the model thirty times with each weight, for 200 updates of one sampled answer each. Time runs outward from the shared start in the middle (left to right on a narrow screen). The height of a line is the average rating the model would earn, on the original scale. Runs that end on the same answer are drawn side by side, so a thicker bundle means more runs.
+
+<ManyRuns />
+
+In training the exact average is unknown, so it is estimated. The simulation keeps a running mean of recent rewards. Several samples from one prompt can also serve as references for each other. For the average update to stay exactly the same, the reference for an answer must not depend on that answer. If it did, $b$ would no longer be a constant multiplying an average of zero. (Using a group's mean with the answer itself included is a mild case: it only makes the average update slightly smaller.)
+
+A separate network can also learn to predict the expected reward, for each prompt or even from each partial answer. In the second case the baseline changes along the answer, and so does the weight. If an answer scores well, tokens written while a poor score was still expected get a larger weight than tokens written once a good one was. The average update is still unchanged, because each prediction uses only the text before the token it applies to. This is an estimated form of credit per token, and it is only as informative as the predictions. <LessonLink id="rlhf" /> uses such a network.
+
+## It can only reinforce what it samples
+
+Look again at the runs with a baseline. After 200 updates, twenty of the thirty favour count choices, rated 8, although small case first is rated 9. No error in the ratings caused this. Count choices starts almost three times as likely, so it is sampled and reinforced more often. As it grows, the better answer is sampled still less, and catching up takes longer.
+
+Some of those runs would switch to the better answer if they went on, but a training run has a budget. The next figure shows how long the switch takes when luck is removed. It applies the exact average update: every step includes all eight answers, each weighted by its probability. The better answer now always wins in the end, but the wait depends steeply on its starting share. From 8% it overtakes count choices after about 560 updates. From 4% it takes about 210,000.
+
+<RareAnswer />
+
+<Check q="Suppose the best possible answer has probability one in ten million under the current model. What does this kind of training do with it?">
+
+Almost always nothing. It is never sampled, so it is never scored, and no update mentions it. Its probability moves only as a side effect of updates to other answers.
+
+</Check>
+
+The strength of the method is that judgement lands on what this model actually does, including mistakes no demonstrator would make. Fixed demonstrations could not offer that. But the method can only redistribute probability among answers that get sampled, which is one reason it is applied after pretraining and usually after some supervised fine-tuning.
+
+<Note kind="caveat" title="what the eight-answer model leaves out">
+
+Here each answer has its own logit. In a network, all answers and all prompts share weights, so reinforcing a worked small case on this prompt also makes worked small cases more likely elsewhere. That spillover is why training on some prompts helps with others, and it can also raise the probability of an answer that was never sampled. Whether many small shifts can build an ability the starting model lacked is a separate question, taken up in <LessonLink id="teach-or-elicit" />.
+
+</Note>
+
+The formula also says which samples count. The average is over $y \sim \pi$, and $\pi$ is the model *as it is now*. After an update, answers sampled earlier still appear at the old model's rates. Averaging over them over-counts answers the current model now gives less often and under-counts those it gives more often, so the result is no longer the gradient of $J$. Learning from samples of the current model is <Term id="on-policy">on-policy</Term>. Learning from a fixed collection, whoever wrote it, is <Term id="offline-training">offline training</Term>, and supervised fine-tuning is the case we have already met.
+
+Staying on-policy is expensive. Each round of updates needs new answers, and generating text token by token is the slow way to run a model (<LessonLink id="inference-cost" />). In practice samples are often reused for a few steps, with a correction for being slightly out of date. <LessonLink id="rlhf" /> explains that correction.
+
+## One number for a whole answer
+
+A demonstration of count choices is 60 words long and supplies a target at every token. A rating supplies one number for the whole answer, and a choice among ten possible ratings carries at most $\log_2 10 \approx 3.3$ bits, however long the answer is. Schulman and colleagues at Thinking Machines (2025) make the [same comparison](https://thinkingmachines.ai/blog/lora/) in general terms: supervised learning offers information in proportion to the number of tokens, and a policy gradient offers a roughly constant amount per answer. These are upper limits on what a sample can teach, not measurements of what a model learns.
+
+With so little in each score, learning from scores takes many samples. In exchange, each sample asks less of the person giving feedback. They judge an answer and do not have to write a better one. And the few bits they supply concern this model's own behaviour, where a demonstration may spend its tokens on things the model already does well, or on facts it does not have.
+
+## Who gives the score?
+
+The update accepts any number. For "how many divisors does 360 have?" a short program could supply it. For "which explanation is better?" nobody can write the formula, and asking a person to rate every sample at every training step is far too slow. People also turn out to be unreliable at giving ratings out of 10, which this lesson took for granted. <LessonLink id="reward-models" /> starts from something people do more consistently, choosing between two answers, and turns those choices into a score.
+
+<Sources items={[
+  { title: 'RLHF Book, chapter 6: Reinforcement Learning', by: 'Lambert', year: 2026, url: 'https://rlhfbook.com/c/06-policy-gradients', note: 'The policy gradient, baselines and advantages for language models, with the full derivation over sequences.' },
+  { title: 'LoRA Without Regret', by: 'Schulman and Thinking Machines Lab', year: 2025, url: 'https://thinkingmachines.ai/blog/lora/', note: 'Information per answer under supervised learning and policy gradients, used to explain why very small adapters can suffice for reinforcement learning.' },
+  { title: 'Simple statistical gradient-following algorithms for connectionist reinforcement learning', by: 'Williams', year: 1992, url: 'https://doi.org/10.1007/BF00992696', note: 'The original paper on this update, under the name REINFORCE.' },
+]} />

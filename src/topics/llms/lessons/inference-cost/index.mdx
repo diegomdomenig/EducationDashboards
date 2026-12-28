@@ -1,0 +1,218 @@
+import { WorkPerToken } from './figures/WorkPerToken'
+import { TokenField } from './figures/TokenField'
+import { OneFetch } from './figures/OneFetch'
+import { TradeOff } from './figures/TradeOff'
+import { SamePrefix } from './figures/SamePrefix'
+import { DraftCheck } from './figures/DraftCheck'
+
+On 28 December 2026, DeepSeek [charged](https://api-docs.deepseek.com/quick_start/pricing) \$0.66 for its V4-Pro model to read a million tokens, and \$1.98 for it to write a million. Text it had read recently cost \$0.022 per million to read again. (These are the off-peak prices.) The same weights do all three jobs, at prices in the ratio 30 to 90 to 1.
+
+A price is a business decision and need not follow the cost. But these gaps have a physical cause, and it lies in how the chip spends its time. <LessonLink id="scaling-laws" /> treated the cost of a token as one number, proportional to the size of the model. This lesson takes that number apart. By the end you will be able to explain where each of the three prices comes from, why serving many users at once makes tokens cheaper and slower, and what model builders do during training to make writing less expensive.
+
+## The same arithmetic, on two schedules
+
+The example throughout is Llama 3.1 70B, whose [design is public](https://arxiv.org/abs/2407.21783). It has 70.6 billion weights, stored in 16 bits each, 141 GB in total. To process one token, each weight is used in one multiplication and one addition, so a token costs about 141 billion operations. That holds whether the model is reading the token or writing it.
+
+What differs is how many tokens can be processed together.
+
+<Check q="In training, one pass through the model scores every position of a text at once. Why can the model not write a 1,000-token answer in one pass?">
+
+Each token of the answer is an input to the next one, and it does not exist until it has been sampled. In training the whole text is already there.
+
+</Check>
+
+A prompt is like a training text. All its tokens exist, so 1,000 of them can go through the model together, in one pass. This phase is called <Term id="prefill">prefill</Term>. The answer then comes one token at a time, and 1,000 tokens take 1,000 passes. This phase is called <Term id="decode">decode</Term>.
+
+If arithmetic were all that mattered, the schedule would make no difference to the cost. Both jobs would need 141 trillion operations.
+
+## What is kept between passes
+
+Writing one token at a time looks even worse than that. To choose token 1,001, the model attends to the 1,000 tokens before it. To choose token 1,002, it attends to 1,001. If every pass started from nothing, it would have to process the whole text again for each new token.
+
+It does not have to, because of the <Term id="causal-mask">causal mask</Term>. No position can see a later one, so adding a token leaves everything computed for the earlier tokens exactly as it was. And a new token uses only two things from an earlier one: its key, which decides how much attention it gets, and its value, which is what gets passed on (<LessonLink id="attention-residual-stream" />). So the model stores the keys and values of every token, at every layer, and processes only the new one. The store is the <Term id="kv-cache">KV cache</Term>.
+
+<WorkPerToken />
+
+The price of the cache is memory. Llama 3.1 70B has 80 layers, and in each layer it stores 8 keys and 8 values per token, with 128 numbers in each. (It has 64 query heads. Each group of 8 shares one key and one value, a saving that <LessonLink id="long-context-attention" /> examines.) At 2 bytes per number:
+
+$$
+2 \times 80 \times 8 \times 128 \times 2 \text{ bytes} \approx 328 \text{ KB per token}
+$$
+
+The token itself, as text, is about four bytes. A conversation of 8,192 tokens fills 2.7 GB. One of 131,072 tokens (usually written 128K), the longest this model accepts, fills 43 GB.
+
+### Attention still grows with the text
+
+The cache removes repeated work through the weights. It does not remove attention itself. Each new token must be compared with every earlier one, so the attention work for one token grows in proportion to the length of the text. Reading a prompt of $N$ tokens takes about $N^2/2$ comparisons.
+
+In a short text this is a small addition to the work done with the weights. For this model the two are equal for a token at about position 54,000. Over a whole prompt, attention is 7% of the arithmetic at 8,192 tokens and 55% at 131,072. At a million tokens it would be 90%. For now we stay with shorter texts, where the weights dominate.
+
+## Fetching costs more than calculating
+
+Take one server with eight [H100 GPUs](https://www.nvidia.com/en-us/data-center/h100/), a common unit for running a model of this size. Together they have 640 GB of memory, can do 7.9 quadrillion 16-bit operations per second, and can read 26.8 TB per second from their memory. All times below are calculated from these three numbers. They assume perfect efficiency and free communication between the GPUs, so a real server is slower.
+
+The weights sit in memory beside the arithmetic units, and there is no room to keep them inside. (An H100's on-chip store holds tens of megabytes.) So every pass has to carry all 141 GB across. For one token, compare the two parts of the job:
+
+| Part of one pass | Time |
+|---|---|
+| Carry 141 GB of weights from memory | 5.27 ms |
+| Use them on one token | 0.018 ms |
+
+Both can happen at once, but the pass is not finished until the slower one is. When a single user is waiting for an answer, the arithmetic units are busy for 0.3% of the time. The rest is spent waiting for data. Work in this state is <Term id="memory-bound">memory-bound</Term>, and <Term id="memory-bandwidth">memory bandwidth</Term> sets its speed. At one token per pass, with these 16-bit weights, this server cannot write more than 190 tokens per second for one user, however fast its arithmetic is.
+
+Reading does not have this problem. The weights are carried across once and then used on every token of the prompt. For a prompt of 1,000 tokens the arithmetic takes 18 ms, longer than the fetch, so the chip is fully occupied.
+
+The next figure draws one complete job to scale. The model reads 1,000 tokens and then writes 1,000. Time runs along each row and continues on the next, like text on a page. Leave it at one request for now.
+
+<TokenField />
+
+Reading takes 18 microseconds per token and writing takes 5,290. The arithmetic per token is almost identical. The factor of about 290 is the price of fetching the weights again for every token.
+
+If memory bandwidth is the limit, then a chip with much more of it should write faster with the same model. Cerebras builds a chip the size of a whole silicon wafer and keeps the weights in memory on the chip itself. It lists [21 petabytes per second](https://www.cerebras.ai/blog/introducing-cerebras-inference-ai-at-instant-speed), several thousand times an H100. At its launch in 2024 the company reported 450 tokens per second for one user of Llama 3.1 70B, with the same 16-bit weights, spread over at least four of its machines. That is more than twice the ceiling we calculated for eight H100s, which no improvement in their arithmetic could lift.
+
+The gain is far smaller than the difference in bandwidth. Once the fetch is this quick, something else sets the pace, and the announcement does not say what. So the result fits the explanation without measuring it cleanly: the memory limit can be lifted, and lifting it exposes the next one.
+
+### How many tokens should share a fetch?
+
+One token is too few to keep the arithmetic units busy, and 1,000 are more than enough. The balance lies where using the weights takes as long as carrying them.
+
+<OneFetch />
+
+On an H100 that point is at [about 295 tokens](https://jax-ml.github.io/scaling-book/inference/) with 16-bit weights. It depends on the chip and on the bits per weight, and not on the size of the model. A model twice as large takes twice as long to fetch and twice as long to use. The number follows from the ratio met in <LessonLink id="distributed-training" />: an H100 can do about 590 operations in the time it takes to read one 16-bit number, and each weight needs two operations per token.
+
+## What users can share, and what they cannot
+
+One user's answer supplies one token per pass. But the passes of different users need the same weights. If 64 people are waiting for answers, the server can fetch the weights once and compute the next token for all 64. This is batching. Return to the field of tokens and raise the number of requests. The grey time fills with blue, as arithmetic for more and more users is done during the same fetch.
+
+Orange grows beside it, because each user also brings something of their own. To write the next token of a conversation, the model must read that conversation's cache, all of it, at every step. No other user can make use of it. With $B$ requests, the time for one step is
+
+$$
+t = \frac{B\,C}{\text{bandwidth}} + \max\left(\frac{W}{\text{bandwidth}},\ \frac{B\,A}{\text{speed}}\right)
+$$
+
+Here $C$ is the size of one request's cache, $W$ the size of the weights, and $A$ the arithmetic for one token. In words: read every request's cache, then either wait for the weights or wait for the arithmetic, whichever takes longer. The cache is added separately because it is read during the attention part of each layer, where there is very little arithmetic per byte to overlap with it.
+
+Only the weights are shared. When every conversation is 8,192 tokens long, 53 caches are as large as the weights themselves. From there on, most of what the chip reads is private to one user.
+
+This is what the formula gives at that length. The last column compares the machine time spent on a written token with the time spent on a read one, 19 microseconds in a prompt of 8,192.
+
+| Requests | One step | Tokens/s for each user | Tokens/s in total | A written token costs |
+|---|---|---|---|---|
+| 1 | 5.4 ms | 186 | 186 | 280 × a read one |
+| 8 | 6.1 ms | 165 | 1,318 | 40 × |
+| 64 | 11.7 ms | 86 | 5,480 | 9.5 × |
+| 185 | 23.8 ms | 42 | 7,774 | 6.7 × |
+
+The first users are almost free. Going from one to eight makes each token seven times cheaper and slows everyone by about a tenth. Later users cost more, because every added cache lengthens the step. And at 185 the server's memory is full.
+
+<Check q="Would 64 users with conversations of 32,768 tokens fit on this server?">
+
+No. Each cache is 10.7 GB, so 64 of them need 687 GB. The server has 640 GB, and the weights take 141 of those. At most 46 fit.
+
+</Check>
+
+An operator therefore has to choose a point between two goods. A small batch gives each user a fast answer and wastes most of the machine. A large one gives cheap tokens slowly.
+
+When conversations are short, the caches are small and more than 295 requests fit. In the figure, the curve for 2,048 tokens goes flat there. The shared fetch of the weights is now hidden behind the arithmetic, and nothing is left to share: each added user lengthens the step by one more cache to read and one more token to compute. More users make everyone slower and produce nothing more.
+
+<TradeOff />
+
+Batching accounts for most of the distance between the cost for a lone user and the price list. With conversations of 8,192 tokens, a written token costs 280 times as much as a read one when one user is served, and about 7 times as much on a full server. What remains is mostly cache. If the cache were a tenth of the size, 295 requests at once would bring the ratio down to about 1.5. (DeepSeek's models have much smaller caches than Llama's, as the next lesson shows.) So for a dense model like this one, charging three times as much for output is plausible on a well-filled server. DeepSeek's V4-Pro is not dense, and it needs far more tokens in each step to get there. <LessonLink id="sparse-model-costs" /> returns to its price. A price is still not a cost, though, and operators publish neither their costs nor their batch sizes.
+
+The same trade-off is one reason that providers can sell slow "batch" processing at a discount and fast modes at a premium. The discount is large: Anthropic, for example, takes [50% off](https://platform.claude.com/docs/en/build-with-claude/batch-processing) requests that can wait.
+
+<Note kind="caveat" title="how real servers differ">
+
+Here all requests start together and have the same length. In a real server they join and leave the running batch at any step, so a short answer does not wait for a long one. Large operators also often put prefill and decode on separate machines, because one is limited by arithmetic and the other by memory, and a long prompt would otherwise hold up everyone who is waiting for a next token.
+
+</Note>
+
+<Deeper title="Packing the caches into memory">
+
+Memory limits the number of requests, so wasted memory means wasted machine time. The length of an answer is not known in advance, and early servers reserved space for the longest one possible. Kwon and colleagues (2023) [measured](https://arxiv.org/abs/2309.06180) that only 20% to 38% of the memory set aside for caches in such systems held anything useful. They divided it into small fixed-size blocks, handed out as a conversation grows, in the way an operating system gives memory pages to programs. Because more requests fit, throughput rose 2 to 4 times. Their system, vLLM, is now one of the standard ways to serve open models.
+
+</Deeper>
+
+## Reading the same thing twice
+
+The third price, \$0.022, is for text that the server has already read. The cache makes this possible too. The keys and values of a token depend only on that token and the ones before it. Two requests that begin with the same 5,000 tokens have the same cache for those 5,000, whatever comes afterwards. The server can keep it and load it for the next request, which skips that part of prefill. This is <Term id="prefix-caching">prefix caching</Term>.
+
+It matters because so much of what models read is repeated. A chat service puts the same instructions in front of every conversation. And each new message in a conversation is sent along with everything said before it, so by the tenth turn nearly all the input has been read already.
+
+The condition is strict. The match has to run from the first token without a break. Every later key and value depends on what came before it, so one changed word makes everything after it useless.
+
+<SamePrefix />
+
+A stored cache does not need expensive GPU memory while it waits. DeepSeek-V4's servers [keep them on disk](https://arxiv.org/abs/2606.19348). What is left to pay for is storing the cache and moving it back. That is a transfer of data which occupies almost none of the arithmetic units, and those are what an uncached prompt uses.
+
+Once a request is active, its cache must be in GPU memory and be read at every step of the answer. So prefix caching makes reading cheaper and does nothing for writing.
+
+## Remedies that start in training
+
+Batching is the operator's remedy. The people who train the model have two others. They can make each fetch smaller, or get more than one token out of it.
+
+### Fewer bits per weight
+
+With 4 bits per weight in place of 16, the weights take a quarter of the space and arrive in a quarter of the time. The difficulty is accuracy. Four bits can distinguish only 16 values, so rounding the weights of a finished model moves every one of them a little, and the errors can add up to a worse model.
+
+<Term id="quantization-aware-training">Quantization-aware training</Term> prepares the model for this. Training keeps a precise copy of the weights, but every forward pass uses the rounded ones. The loss then measures the performance of the rounded model. Rounding has a derivative of zero almost everywhere, so the backward pass ignores it: the gradient found at the rounded weights is applied to the precise copy. Over many steps the weights settle at values that still work after rounding.
+
+[DeepSeek-V4](https://arxiv.org/abs/2606.19348) and [Kimi K3](https://github.com/MoonshotAI/Kimi-K3) both train this way after pretraining, so that the bulk of their weights can be served in 4 bits. How much quality is lost depends on the model and the test, and neither team has published a full comparison with an unrounded version.
+
+For the example model, 4-bit weights cut the fetch from 5.27 ms to 1.32 ms, so a lone user could get almost four times as many tokens per second. The balance point falls from 295 tokens to 74. On a full server the gain is smaller. With 185 conversations of 8,192 tokens, a step takes 22 ms in place of 24. Most of the bytes read are cache, which rounding the weights leaves as it was, and the arithmetic for 185 tokens now takes longer than the shorter fetch.
+
+### Draft, then verify
+
+The second remedy uses the gap between reading and writing directly. Suppose someone hands the model a guess at its next four tokens. The tokens now exist, so the model can process all four in one pass, as if they were a prompt. That pass gives its own probabilities at each position, which is all it needs to judge the guesses. Checking four tokens takes one fetch of the weights, and so does writing one. The conversation's cache is also read only once for all of them, a saving that batching cannot give. The additional arithmetic runs on units that are otherwise idle when few users are served.
+
+No pass is wasted, either. If a guess is wrong, the pass still yields a replacement for it. If all four are good, the pass also gives the large model's probabilities for what follows them, and so a fifth token.
+
+The guesses come from a drafter, a model small enough that running it costs little. Much of any text is easy to predict. After "360 = 2³ × 3² ×", a small model will propose "5" as reliably as a large one. This is <Term id="speculative-decoding">speculative decoding</Term>, published by [Leviathan and colleagues](https://arxiv.org/abs/2211.17192) in 2022.
+
+An obvious worry is that the text will now be partly the small model's. The rule for accepting drafts prevents it. Compare the probability that each model gives the drafted token:
+
+- If the large model gives it at least as much probability as the drafter did, keep it.
+- If it gives it less, keep it only some of the time. A token the drafter proposes twice as often as it should is kept half the time.
+- At the first rejection, discard the rest of the draft. Choose a replacement from the tokens that the drafter proposes too rarely, in proportion to how much each one is short.
+
+The rejections remove exactly what the drafter over-supplies, and the replacements fill in exactly what it under-supplies. Each token of the output then has the same distribution as if the large model had written alone. The figure applies the rule thousands of times at one position.
+
+In its starting state, the drafter proposes "12" 29.5% of the time and the large model wants it 4% of the time, so a drafted "12" is kept about one time in seven. The large model wants "24" 52% of the time and the drafter offers it 28.5%, a shortfall of 23.5 points. The token "(" is short by 7.5 points, and no other token is short. So a rejected draft is replaced by "24" about three times in four and by "(" otherwise.
+
+<DraftCheck />
+
+<Deeper title="Why the result is exactly the large model's distribution">
+
+Let $q(x)$ be the drafter's probability for token $x$ and $p(x)$ the large model's. The drafter proposes $x$ with probability $q(x)$, and it is kept with probability $\min(1, p(x)/q(x))$. So $x$ is drafted and kept with probability $\min(p(x), q(x))$.
+
+The total probability of a rejection is what is left, $1 - \sum_x \min(p, q)$. That equals $\sum_x \max(0, p - q)$, since both distributions sum to one. The replacement is drawn in proportion to $\max(0, p(x) - q(x))$, so a rejection followed by $x$ has probability exactly $\max(0, p(x) - q(x))$.
+
+Add the two routes to $x$: $\min(p, q) + \max(0, p - q) = p(x)$. This is a relative of rejection sampling. Ordinary rejection sampling would try again after a rejection. Here the first replacement is always final, because it is drawn from the leftover.
+
+</Deeper>
+
+A bad drafter therefore costs speed and never quality. (Some systems accept drafts more loosely to go faster. Those do not carry the guarantee.)
+
+The drafter can be built into the model. In <Term id="multi-token-prediction">multi-token prediction</Term>, a small added module learns to predict one token further ahead than the model itself, using the model's own internal state. In training this is an extra loss. When the model is served, the module's predictions are the drafts. (The two auxiliary predictors behind Nemotron 3 Ultra's first divergence, in <LessonLink id="training-run" />, were of this kind.) [DeepSeek-V3](https://arxiv.org/abs/2412.19437) drafts one additional token per step this way, accepts it 85% to 90% of the time, and reports writing 1.8 times as many tokens per second.
+
+The gain depends on the text and on the load. With drafts of seven tokens, NVIDIA's [Nemotron 3 Ultra](https://arxiv.org/abs/2606.15007) got 4.9 tokens out of each pass on average when writing code, and 2.9 in role-play, where there are many reasonable ways to go on. NVIDIA also notes that drafting tends to work best when few requests are running. Our picture of the machine predicts this. With one user, the checking arithmetic hides behind the fetch of the weights. As the batch grows it stops hiding, and each drafted token lengthens the step.
+
+The formula shows by how much. Passing five tokens per request in place of one multiplies the arithmetic term by five and leaves the cache term alone. With 185 conversations of 8,192 tokens, most of the step is cache reading, so the pass takes only about 1.5 times as long. With 512 conversations of 2,048 tokens, arithmetic is already a large part of the step, and the pass takes 2.7 times as long. There, drafting pays only if it yields more than 2.7 tokens per pass.
+
+## Two terms remain
+
+Sharing, rounding and drafting all reduce what a written token costs. None of them removes the two things a step has to fetch. In a dense model like this one, every weight is fetched at every step, so that part grows with the size of the model. The cache grows with every token of context, and users cannot share it. At a million tokens it outgrows the model itself. <LessonLink id="long-context-attention" /> starts with the cache and asks what a model must give up to make it smaller. The two lessons after that turn to the weights.
+
+<Sources items={[
+  { title: 'How to Scale Your Model, part 7: All About Transformer Inference', by: 'Austin et al.', year: 2025, url: 'https://jax-ml.github.io/scaling-book/inference/', note: 'The step-time formula and the 295-token balance point. The best next read on this subject.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team, Meta', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Table 3 gives the shape of the example model.' },
+  { title: 'H100 Tensor Core GPU', by: 'NVIDIA', year: 2026, url: 'https://www.nvidia.com/en-us/data-center/h100/', note: 'Memory, bandwidth and arithmetic speed of the example server.' },
+  { title: 'Insights into DeepSeek-V3', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2505.09343', note: 'Why decode is memory-bound, and cache sizes per token for several models. Qwen-2.5 72B has the same 328 KB as the example here.' },
+  { title: 'Efficient Memory Management for Large Language Model Serving with PagedAttention', by: 'Kwon et al.', year: 2023, url: 'https://arxiv.org/abs/2309.06180', note: 'How caches waste memory, and the system that became vLLM.' },
+  { title: 'Fast Inference from Transformers via Speculative Decoding', by: 'Leviathan, Kalman and Matias', year: 2022, url: 'https://arxiv.org/abs/2211.17192', note: 'The acceptance rule and the proof. It reports 2 to 3 times the speed on an 11-billion-parameter model.' },
+  { title: 'DeepSeek-V3 Technical Report', by: 'DeepSeek-AI', year: 2024, url: 'https://arxiv.org/abs/2412.19437', note: 'Multi-token prediction as a training loss (section 2.2) and as a drafter (section 5.4.3).' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Table 6 has the accepted length by type of text (the figures quoted are for sampling at temperature 1, after boosting). Section 3.6.1 measures drafting during reinforcement learning.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Caches on disk (section 3.5.2) and 4-bit quantization-aware training (section 5.2.1).' },
+  { title: 'Introducing Cerebras Inference', by: 'Cerebras', year: 2024, url: 'https://www.cerebras.ai/blog/introducing-cerebras-inference-ai-at-instant-speed', note: 'A company announcement, with a clear account of the bandwidth problem. The speeds are its own measurements.' },
+  { title: 'Models and pricing', by: 'DeepSeek', year: 'read 28 December 2026', url: 'https://api-docs.deepseek.com/quick_start/pricing', note: 'Prices change often.' },
+]} />

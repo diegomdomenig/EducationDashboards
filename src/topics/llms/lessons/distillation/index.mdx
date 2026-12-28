@@ -1,0 +1,201 @@
+import { ThreeSignals } from './figures/ThreeSignals'
+import { WhereItPractises } from './figures/WhereItPractises'
+import { TenthOfTheCost } from './figures/TenthOfTheCost'
+import { CoverOrCommit } from './figures/CoverOrCommit'
+import { ShareOfTheGap } from './figures/ShareOfTheGap'
+
+Before [Kimi K3](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) (2026) was one model, it was nine. Moonshot ran reinforcement learning separately in three domains: general tasks, general agents and coding agents. In each, it first trained a version with a large token budget, then lowered the budget in stages to get versions that spend less <Term id="reasoning-effort">effort</Term>. The result was nine separately trained models, three per domain, and a user wants one. (Moonshot calls them experts. Each is a complete model, and they have nothing to do with the experts inside a mixture-of-experts layer.)
+
+Nine models already know what to do. This lesson explains how one model can take over what they have found, at a fraction of the cost of finding it. Two choices decide how well that works: who writes the text that the student learns from, and which kind of disagreement with the teacher is punished. The last part covers what the procedure can merge or restore, and what no version of it can fix.
+
+## Why the skills end up in separate models
+
+A copy of a model trained further on one domain is a <Term id="specialist-model">specialist</Term>. If practice in one domain improved the others, nobody would need several. It does so only weakly. A [2026 study](https://arxiv.org/abs/2603.12011) trained small models in one simulated environment at a time and tested them in four others. On average, success elsewhere rose by about 3 points. Similar tasks shared more: for the 7-billion-parameter model, practice at searching for answers raised success at web shopping by 18 points. So a model that should do many things has to practise many things.
+
+It could practise them all at once, or one after another. Both have a cost. In a mixed run, domains compete for the same updates, and a setting that suits one may not suit the next. In sequence, a later domain can undo an earlier one. How much is lost varies: the study above found little <Term id="catastrophic-forgetting">forgetting</Term> in sequence, while a [comparison on Qwen3-30B-A3B](https://arxiv.org/abs/2606.30406) (2026), covered below, saw mathematics decline while the model was being trained on software. <LessonLink id="long-horizon-rl" /> gave the practical reasons for keeping runs separate.
+
+Training apart is therefore attractive, provided the results can be brought together again cheaply.
+
+## A teacher has an opinion on every token
+
+Finding a skill by reinforcement learning is a search. The model tries, and at the end of each attempt it learns whether the attempt worked. That is at most one bit for a pass or fail, however long the attempt was.
+
+Once a model has the skill, it can be asked a much more detailed question. Take a problem from <LessonLink id="chain-of-thought" />: how many positive divisors does 7,560 have? Suppose a solution has reached this point:
+
+> 7,560 = 2³ · 3³ · 5 · 7, so the number of divisors is (3+1)
+
+A model that can solve the problem has a probability for every possible next token. It might give 90% to an opening bracket, 8% to a multiplication sign, and almost nothing to a plus sign. (These numbers are invented.) A written demonstration would show the bracket and treat the multiplication sign as wrong, although it is as good a way to go on. The full distribution says that both are fine and the plus sign is not, and it says something like this at every position.
+
+Training one model, the student, to reproduce the output probabilities of another, the teacher, is <Term id="distillation">distillation</Term>. The word suggests shrinking, and making small models from large ones was its first use. Here student and teacher can be the same size. The aim is to move a skill.
+
+The cheapest version is already familiar. Let the teacher write solutions and fine-tune the student on them, as in <LessonLink id="supervised-fine-tuning" />. Each written token is one draw from the teacher's distribution, so over many samples this training pulls toward the same target as matching the probabilities themselves. It is noisier, because each draw shows only one option.
+
+## Let the student write
+
+That version has a weakness we have met. The teacher's text contains only the situations the teacher gets into. When the student writes on its own, it makes mistakes the teacher would not make, and arrives in places where it has had no training. This is the <Term id="imitation-drift">drift</Term> of <LessonLink id="limits-of-imitation" />. The remedy there was to let the student act and ask the teacher about the states the student reached.
+
+For language models that is easy to arrange. The student writes an answer. The teacher does not write anything. It reads the student's answer and reports, at each position, how likely each next token would have been if it had been writing. The student then moves toward those probabilities. This is <Term id="on-policy-distillation">on-policy distillation</Term>, and it was [studied for language models](https://arxiv.org/abs/2306.13649) by Agarwal and colleagues in 2023.
+
+The teacher's part is cheap. Reading a finished text takes one pass, whereas writing takes a pass per token (<LessonLink id="inference-cost" />). Only the student has to generate.
+
+<Check q="A student's solution takes a wrong turn at its second step, continues carefully, and ends in a wrong number. At which token will the student and the teacher disagree most?">
+
+At the token that begins the wrong turn. Each opinion is conditioned on everything before it. Given the wrong turn, the teacher also expects the wrong number at the end.
+
+</Check>
+
+In the figure, a student answers the divisor question and drops the factor 7 on the way. Compare what it learns from the end result, from a demonstration and from the teacher's opinion. In the teacher's view, a token is marked more heavily the less likely the teacher finds it compared with the student.
+
+<ThreeSignals />
+
+The final answer is what a checker would reject, yet the teacher barely marks it, because 4 · 4 · 2 really is 32. The mark falls on the comma, where the factor list was closed one prime too early. This is the credit that the end reward could not assign (<LessonLink id="long-horizon-rl" />).
+
+A published example shows the same pattern in real models. [Kevin Lu and colleagues](https://thinkingmachines.ai/blog/on-policy-distillation/) at Thinking Machines (2025) gave a 4-billion-parameter student a question about ice cubes in a frying pan. The student treated it as arithmetic and never considered that ice melts. A much larger teacher, Qwen3-235B, put its heaviest marks on the tokens that opened the wrong lines of reasoning. The wrong final answer went almost unmarked.
+
+### Practice goes where the student goes
+
+Whoever writes the text also decides which situations get trained. The size of this effect can be computed on a small invented task with two steps. The first can go right or slip. After a slip, the solution can still be rescued. At the start the student slips 30% of the time and rescues 10% of those attempts. The teacher slips 2% of the time and rescues 90%.
+
+<WhereItPractises />
+
+On the teacher's text, 2% of the examples contain a slip. On the student's own text it is 30% at first, so the rescue is learned much faster. What this is worth depends on whether the student goes on slipping. When slips can be trained away, few are left to rescue after 50 updates, and overall success is nearly the same: 98.4% on its own text and 97.5% on the teacher's. When the student always slips 30% of the time, as with the last switch on, the gap becomes 96% against 76%.
+
+### What it costs
+
+Qwen's team compared reinforcement learning with on-policy distillation for its [8-billion-parameter model](https://arxiv.org/abs/2505.09388) (2025). Both started from the same checkpoint, which had already been trained on teacher-written text, and both used mathematics and code questions. The teacher was a larger model of the same family, with 32 or 235 billion parameters.
+
+<TenthOfTheCost />
+
+Distillation ended higher on every test for a tenth of the GPU-hours. Two things keep the comparison honest. The starting model had already learned from its teacher's text, so the gain shown is what came on top of that. And the dashed box is a real cost. Somebody had to train the teacher first, and the paper does not count that.
+
+A teacher can also bring in something the student would hardly ever have sampled. <LessonLink id="teach-or-elicit" /> argued that this is when <Term id="pass-at-k">coverage</Term> should grow. Qwen's numbers point that way but are too small to show it. With 64 attempts per problem, the starting model solved 90.0% of the AIME 2024 problems at least once and 83.3% of AIME 2025. Reinforcement learning left both figures where they were. Distillation raised them to 93.3% and 86.7%, which is one more problem on each test of 30.
+
+## When the student cannot match the teacher
+
+If the student could reproduce the teacher exactly, it would not matter how disagreement was measured. Every reasonable measure is zero when the two agree. In practice the student has less capacity, or fewer updates, than a perfect match would need. It has to be wrong somewhere, and the measure of disagreement decides where.
+
+The usual measure is KL divergence, an average of log-ratios between two sets of probabilities. The average can be taken in two ways. With $T$ for the teacher's probabilities and $S$ for the student's:
+
+$$
+\underbrace{\sum_v T(v)\,\log\frac{T(v)}{S(v)}}_{\text{forward}}
+\qquad\qquad
+\underbrace{\sum_v S(v)\,\log\frac{S(v)}{T(v)}}_{\text{reverse}}
+$$
+
+<Term id="forward-kl">Forward KL</Term> averages over what the *teacher* would do. If the teacher does something regularly and the student almost never does, the ratio is huge and the term counts fully. Omissions are expensive. Doing something extra costs less, since it only takes probability away from the rest. The student's best response is <Term id="mode-covering">covering</Term>: keep some probability on everything the teacher does.
+
+<Term id="reverse-kl">Reverse KL</Term> averages over what the *student* would do. This is the direction of the penalty in <LessonLink id="rlhf" />. If the student does something the teacher would almost never do, that is expensive. If it drops one of the teacher's options, the option leaves the average and costs little. The best response is <Term id="mode-seeking">committing</Term>: do some of what the teacher does, and nothing it does not.
+
+Take a teacher that does A 65% of the time and B 35%, and a student that does A 99% and B 1%. In the forward average, B contributes 0.35 · log(35), about 1.24, and the total is 0.97. In the reverse average, B is weighted by the student's 1% and contributes almost nothing. The total is 0.38, and it comes from doing A too often. Now swap the two models, so that the student often does something the teacher does only 1% of the time. The two totals swap as well: 0.38 forward, 0.97 reverse. (The logarithms are natural.)
+
+The figure shows both averages for a student that cannot match its teacher. The mountain is the teacher, who does one kind of thing 65% of the time and another 35% of the time. The reflection below is the student. It can form only one bell-shaped hill. Orange marks places where one of the two is much rarer than the other. Forward KL is the average over the mountain, reverse KL the average over the reflection. (Both averages also contain negative terms, which are not marked.)
+
+<CoverOrCommit />
+
+Under forward KL the hill spreads over both peaks, and 37% of its mass sits in the valley (the middle half of the stretch between them), where the teacher puts 4%. Under reverse KL it takes the shape of one peak and the other is lost. Which peak depends on where it began: started on the right, it settles on the smaller peak and stays there.
+
+<Check q="The student under reverse KL has settled on the smaller peak. Why does the larger one not pull it back?">
+
+The average is taken over what the student does, and it does almost nothing near the larger peak, so the disagreement there gets almost no weight. This is the limit of <LessonLink id="policy-gradients" /> again, where an answer that is never sampled is never reinforced.
+
+</Check>
+
+**What carries over to language models.** The hill's rigid shape does not. A next-token distribution can put 50% on each of two tokens and nothing on the rest, so forward KL will not blend two proofs into an average proof. What does carry over is the choice of errors. Suppose the teacher writes · between factors in some solutions and × in others, and never mixes them. A student that cannot keep track of which sign this solution uses will, under forward KL, give both a share at every step. A long answer gives it many chances to write one in the wrong place. Under reverse KL it can use · everywhere, which is cleaner and less varied.
+
+That is the usual argument, and the evidence for it in real language models is mixed. [Wu and colleagues](https://arxiv.org/abs/2404.02657) (2024) found neither tendency. In their experiments both directions reached the same result after enough training. What differed was the order: forward KL first corrected the tokens the teacher finds likely, reverse KL the unlikely ones. On this account, the choice matters because training stops early.
+
+If the argument holds, the better direction depends on the use. A model that answers once should gain from commitment. A model that is sampled many times, with the best answer picked, should gain from variety. Agarwal and colleagues found that the best direction differed from task to task.
+
+## Two choices, not one
+
+Teacher's text is usually paired with forward KL, and student's text with reverse KL. There is a practical reason. The tokens in a text are draws from whoever wrote it, and an average over the teacher's choices is easiest to estimate from the teacher's draws.
+
+Ordinary fine-tuning on the teacher's text is already the first of these pairings. It maximizes the likelihood of the teacher's samples, and that minimizes forward KL, because the two differ only by a term that does not depend on the student. Using the teacher's full distribution at each position keeps the same target and removes the noise of sampling one token.
+
+But at any position in any text, both models can report their full distributions, and then either direction can be computed. So the choices can be crossed.
+
+There is a reason to expect that one of the crossed pairs works badly. Reverse KL weighs each disagreement by what the student would do. On the teacher's text, the student often gives the teacher's next step almost no probability, and then reverse KL gives almost no push toward it. The student's own mistakes, which reverse KL would punish hard, hardly occur in that text. So reverse KL should need the student's own text. Forward KL gives a signal wherever the two distributions differ, so it should matter much less who wrote.
+
+A [September 2026 study](https://arxiv.org/abs/2609.35259) by Piskorz, Berthon and van der Schaar tested the four combinations with small models from the Llama and Qwen families, on short reasoning tasks. The table has the main results for a 1-billion-parameter student, averaged over three tasks.
+
+| Direction | Whose text | Accuracy, low learning rate | Accuracy, high learning rate |
+|---|---|---|---|
+| Forward | Teacher's | 71% | 73% |
+| Forward | Student's | 72% | 72% |
+| Reverse | Teacher's | 35% | 49% |
+| Reverse | Student's | 72% | 35% |
+
+At the low learning rate, the argument holds. Forward KL did equally well on either text, and reverse KL matched it only on the student's own.
+
+At the high rate, forward KL was unaffected and reverse KL did badly on both texts. The authors point to a weakness that explains why large steps are risky for it. When the student writes a token that the teacher finds nearly impossible, the log-ratio has no upper limit, and that one token can dominate an update. In their closer look at one task, reverse KL was unstable at this rate and sometimes collapsed. That does not explain why the student's own text now came out *below* the teacher's, 35% against 49%. The study offers no explanation for the reversal, and unstable runs are weak ground for finding one.
+
+For short tasks like these, the practical lesson is that forward KL was the safe choice for accuracy. It worked with either text and at either rate, and with the teacher's text it needs no writing by the student during training.
+
+The study also measured how much the student lost on other abilities. That depended on the learning rate: at most 1.3 points at the low rate and 11 to 14 at the high one, with only modest differences between the two kinds of text.
+
+Two other results favour one choice over the other. Forward KL gained more from repeated sampling, as the covering argument predicts. And on a harder version of one task, an arithmetic puzzle, the student's own text scored 10 to 15 points higher than the teacher's, under forward and reverse KL alike (at the low learning rate). That lead did not reliably survive further reinforcement learning.
+
+<Note kind="contested" title="does the student need to write?">
+
+The answers in these tasks were short, around 100 tokens on average. Drift has little room to grow in 100 tokens. In a longer test, with answers of about 600 tokens, the student's text with reverse KL scored highest, but each condition was run only once. Labs use this combination on agent episodes that run far longer than any text in the study. The study is good evidence that the student's text is not always needed. It does not settle whether long tasks need it, and length brings a problem of its own, described at the end of this lesson.
+
+</Note>
+
+## Nine teachers, one student
+
+With these pieces, merging needs no new machinery. A prompt from K3's training set arrives with a domain and an effort level. The student writes an answer. The one specialist among the nine that was trained for that domain and that effort scores it. The next prompt may go to a different specialist, but no prompt ever has two. K3 also fine-tunes on text that the specialists wrote, so in practice the two kinds of text are combined. [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (2026) merges more than ten teachers in this way, with reverse KL on the student's own text. In its previous model, one mixed reinforcement learning run did this job.
+
+The authors of a method called MOPD (multi-teacher on-policy distillation), from the team behind Xiaomi's MiMo models, compared six ways of ending up with one model. They started from one fine-tuned Qwen3-30B-A3B and trained three specialists, in mathematics, instruction following and software repair. The figure shows how much of the gap between the starting model and each specialist was closed. It is their own test of their own method.
+
+<ShareOfTheGap />
+
+Distillation came first, at 94%, and was the most even. The closest rival was one mixed run, at 88% and almost as even. So mixed training is a serious alternative, and the case for specialists here is a modest gain in score plus the practical freedom to tune each run separately. Training in sequence, copying the teachers' text and adding weight changes each left one domain well behind the others. The authors then applied their method to a 309-billion-parameter model, which matched or beat its specialist teachers on five of seven benchmarks.
+
+Not every lab merges specialists this way. The reasoning stage of [GLM-5](https://arxiv.org/abs/2602.15763) (2026) mixes several domains in one run. The recipe of [Olmo 3](https://arxiv.org/abs/2512.13961) (2025) goes from demonstrations to preferences to checked rewards with no such merge. Closed labs do not say whether they do it.
+
+**Merging the weights directly** is the cheapest idea, and the most erratic here. Averaging the three specialists closed a third of the gap. Adding up their *changes* from the starting model, a recipe called task arithmetic, closed 86%. A likely reason is scale. An average of three specialists keeps only a third of each one's change, and a sum can keep all of it. <LessonLink id="mid-training" /> had a case where <Term id="checkpoint-averaging">averaging</Term> two runs beat both. Those runs had learned from the same data and differed mainly in noise, which averaging removes. Specialists differ in what they learned, and averaging dilutes it. (That explanation is an interpretation. The paper did not test it.)
+
+**A stronger teacher can be a worse one.** The authors of MOPD also replaced their mathematics specialist by Qwen3-235B, a much larger and stronger model. The student gained nothing on AIME 2025 (45.4 before, 45.6 after) and lost ground on AIME 2026 (54.5 to 51.6). With its own specialist as teacher it had reached 51.5 and 65.3. The initial disagreement with the outside teacher was about five times as large. One reading is that a teacher which would never have written the student's text has little useful to say about how to continue it.
+
+Size alone does not explain this, since Qwen's 8B student, above, gained on every test from a much larger teacher. But that student had first been trained on teacher-written text. [Another 2026 study](https://arxiv.org/abs/2604.13016) suggests why this matters. It found that teacher and student need compatible ways of reasoning, and that a student without them can be brought closer by fine-tuning on the teacher's text first. Distillation then ended at a higher score. Growing all the specialists from one checkpoint is the convenient way to have this closeness from the start.
+
+## The teacher can be an earlier self
+
+A teacher does not have to come from another branch. GLM-5 is trained in stages, and later stages can weaken what the earlier ones taught. Its last step uses the checkpoints from the ends of those stages as teachers, each on the prompts of its own stage, to recover what was lost.
+
+Lu and colleagues give numbers for a small case. They continued training Qwen3-8B on a mix of 70% internal company documents and 30% chat data. Its score on questions about the documents rose from 18% to 36%, and its score on following instructions fell from 85% to 79%. (On documents alone it fell to 45%.) Then the original Qwen3-8B served as teacher on ordinary chat prompts. Instruction following recovered to 83%, and the new knowledge was kept (41%).
+
+<Deeper title="The update is a policy gradient">
+
+Put $\log \frac{T(y_t)}{S(y_t)}$ for the token the student wrote in place of the <Term id="advantage">advantage</Term>, and the policy gradient becomes an unbiased estimate of the gradient of the token's reverse KL. Tokens the teacher likes better than the student does are pushed up, the others down. Kimi K3 also caps the log-ratio, because one token the teacher finds nearly impossible could otherwise dominate an update. The cap makes the estimate slightly biased. K3 and GLM-5 both implement distillation this way, so it runs on their existing reinforcement learning code. GLM-5 no longer needs a group of attempts per prompt to estimate a baseline, and sets the group size to 1.
+
+The alternative is to compare the whole vocabulary at each position. That is less noisy, but a distribution over 100,000 tokens has to be moved for every position. DeepSeek does it, sending the teacher's last internal state and computing the probabilities on arrival. Moonshot tried comparing the teacher's top tokens and saw no clear advantage.
+
+</Deeper>
+
+## What it cannot do
+
+**It cannot find a skill that no teacher has.** The search still has to be paid for once.
+
+**Its signal weakens as the text gets longer.** The further the student's text runs from anything the teacher would write, the less the teacher's opinion is worth. The study of compatible teachers measured this on mathematics with 1.5-billion-parameter models. When the teacher took over a solution after 1,000 of the student's tokens, its accuracy was 37 points higher than the student's. After 16,000 tokens the advantage was 2 points. Training was best with answers capped at 3,000 to 7,000 tokens, and with caps of 10,000 or more it levelled off or collapsed late. Labs report using the method on long agent tasks, so how far it extends is open.
+
+**It cannot tell a good opinion from a bad one.** Suppose the coding specialist learned to edit tests until they pass (<LessonLink id="reward-hacking" />). As a teacher, it gives those edits a high probability, and the student is trained to agree. Nothing in the procedure looks at whether the tests should have been edited. The checker that was fooled is not even present any more. The merged model inherits its teachers' mistakes along with their skills.
+
+This completes the recipe: pretraining, demonstrations, preferences, checked rewards, environments, judges, and now a merge. Every stage was steered by a score or an opinion that could be wrong, and the last one passes errors along unexamined. Whether the finished model is any good has to be established from outside. <LessonLink id="evaluation" /> asks when a score can be believed.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'On-Policy Distillation', by: 'Lu and Thinking Machines Lab', year: 2025, url: 'https://thinkingmachines.ai/blog/on-policy-distillation/', note: 'The frying-pan example, the restored instruction following, and reinforcement learning as search. The best next read.' },
+  { title: 'On-Policy Distillation of Language Models: Learning from Self-Generated Mistakes', by: 'Agarwal et al.', year: 2023, url: 'https://arxiv.org/abs/2306.13649', note: 'The student writes and the teacher scores. Compares directions of KL.' },
+  { title: 'On-Policy or Off-Policy Learning? A Systematic Study of Distillation Dynamics', by: 'Piskorz, Berthon and van der Schaar', year: 2026, url: 'https://arxiv.org/abs/2609.35259', note: 'The crossed design. Figure 1 has the accuracies in the table; Appendix A.3 has the longer test.' },
+  { title: 'MOPD: Multi-Teacher On-Policy Distillation', by: 'Ma et al.', year: 2026, url: 'https://arxiv.org/abs/2606.30406', note: 'Six ways of merging (Table 2), the 309-billion-parameter model (Table 3) and the outside teacher (Table 4).' },
+  { title: 'Rethinking On-Policy Distillation of Large Language Models', by: 'Li et al.', year: 2026, url: 'https://arxiv.org/abs/2604.13016', note: 'When a higher-scoring teacher fails to help, how to repair it (section 5.1), and the effect of length (section 6.1).' },
+  { title: 'Rethinking Kullback-Leibler Divergence in Knowledge Distillation for Large Language Models', by: 'Wu et al.', year: 2024, url: 'https://arxiv.org/abs/2404.02657', note: 'Disputes that the two directions cover and commit in language models.' },
+  { title: 'Qwen3 Technical Report', by: 'Qwen Team', year: 2025, url: 'https://arxiv.org/abs/2505.09388', note: 'Table 21: reinforcement learning against on-policy distillation.' },
+  { title: 'Can RL Improve Generalization of LLM Agents?', by: 'Xi et al.', year: 2026, url: 'https://arxiv.org/abs/2603.12011', note: 'How far practice in one environment carries to others (Table 3).' },
+  { title: 'Kimi K3 technical report', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Sections 4.1.2 and 4.1.3: nine specialists and how they are merged.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 5.1.2: more than ten teachers. Section 5.2.2: how full distributions are moved.' },
+  { title: 'GLM-5', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Section 3.5: earlier checkpoints as teachers.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'A fully published recipe without this step.' },
+]} />

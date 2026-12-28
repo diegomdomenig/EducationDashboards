@@ -1,0 +1,172 @@
+import { Sediment } from './figures/Sediment'
+import { SamePage } from './figures/SamePage'
+import { OldCrawl } from './figures/OldCrawl'
+import { YouFilter } from './figures/YouFilter'
+import { WordList } from './figures/WordList'
+
+The team behind Olmo 3 started with 252.6 billion web documents and [had 9.7 billion left after cleaning](https://arxiv.org/abs/2512.13961), under 4%. What went was menus, spam, copies and also some good writing. Someone had to decide which was which, by rules a computer can apply billions of times.
+
+<LessonLink id="loss-and-capability" /> supplied the way to test such rules: train small models that differ in one choice and compare them. This lesson applies it to the data. By the end you will be able to explain how repeated pages are found among billions, why removing all of them can make a model worse, how a program learns to recognise "good" writing, and why whoever picks its examples has decided what good means.
+
+## Most of a crawl was never written to be read
+
+The full collection of text a model trains on is its <Term id="corpus">corpus</Term>. Most open ones begin with a <Term id="web-crawl">web crawl</Term>, usually from Common Crawl, a non-profit that has been downloading public pages for years and gives the results away.
+
+A page arrives as HTML. The first job is to pull the prose out from between menus, cookie notices and scripts. How well this is done changes the model. Hugging Face, building the FineWeb corpus, [trained the same small model on two extractions of the same crawl](https://arxiv.org/abs/2406.17557): the plain-text files Common Crawl supplies, and the output of a tool that works harder to discard menus. The second model was clearly better.
+
+Then come blunt rules, which drop pages that are too short, mostly symbols, full of repetition or in the wrong language. None needs any understanding of the text. In Olmo 3 they removed about 85% of the documents. The 252.6 billion it started from adds up 104 separate crawls, made between 2013 and 2024, so a page that stayed online is counted many times.
+
+<Sediment />
+
+The length rule alone removes two documents in five. For Olmo 3 this whole stage cost about $11,300 of rented computers, very little beside a training run. The pages these rules remove, drawn in grey, are cheap to find. The copies, in yellow, take more thought. The 9.7 billion that remain are a cleaned pool and not yet the training data, which was chosen from them by topic and quality.
+
+## Finding copies among billions of pages
+
+One 61-word sentence, which begins "by combining fantastic ideas, interesting arrangements, and follow the current trends in the field of that make you more inspired", [appears 61,036 times](https://arxiv.org/abs/2107.06499) in C4, a corpus used to train many earlier models. It is filler from wedding-decoration pages. A model trained on C4 is graded on it 61,036 times in every pass.
+
+Copies cost more than wasted compute. The same study trained a 1.5-billion-parameter model on C4 with and without its repeated text, then let each write freely. With the copies in, over 1% of the output belonged to stretches of at least 50 tokens lifted word for word from the training data. With them out, it was roughly a tenth of that. Repetition is a main cause of verbatim recall, which <LessonLink id="knowledge-memorization" /> takes up. Removing repeated text is called <Term id="deduplication">deduplication</Term>.
+
+Identical pages are easy. Run each page through a hash function, which turns any text into a short number, and pages with equal numbers are copies. In Olmo 3 this removed two thirds of what the rules had left: 24% were copies within a single crawl, and another 43% showed up only when the crawls were compared with each other.
+
+Pages that are nearly identical defeat this. The same press release on two sites has two different footers, and a single changed character gives an unrelated hash. Comparing the pages directly is also out of the question: 12.8 billion pages make about $10^{20}$ pairs.
+
+The solution comes from the early web. In 1997 Andrei Broder and colleagues needed to group the near-copies among [30 million pages collected by the AltaVista search engine](https://archives.iw3c2.org/www6/proceedings/Technical/Paper205/Paper205.html). The idea in the form used today, called <Term id="minhash">MinHash</Term>, has three steps.
+
+First, describe a page by the set of all short word sequences in it, say every run of three words. Two pages overlap to the extent that they share sequences: shared ones divided by all distinct ones,
+
+$$
+s = \frac{|A \cap B|}{|A \cup B|}.
+$$
+
+Second, hash every sequence, using the same hash function for every page, and keep only the smallest value on each page. A shared sequence gets the same value on both pages. Hashing also puts all the sequences in an effectively random order, so the smallest over both pages together is equally likely to be any of them. If it is one they share, both pages report the same minimum. If it belongs to only one page, the minimums differ. **The chance that two pages agree is therefore exactly their overlap, $s$.**
+
+Third, repeat with many different hash functions. The share that agree estimates $s$. A page of any length is now summarised by a fixed, short list of numbers.
+
+<SamePage />
+
+That makes each comparison cheap, but there are still $10^{20}$ of them. So the numbers are used as an address. FineWeb computes 112 per page, on five-word sequences, and cuts them into 14 groups of 8, the columns in the figure. Pages that agree on a whole group land in the same bucket and are treated as copies. Unrelated pages almost never share a bucket, so nearly all pairs are never looked at. Some pipelines add a check: Olmo 3's computes the real overlap of the pages that landed together before removing any.
+
+The method also misses pages a person would call the same. Choose "Lightly edited" in the figure. A handful of changed words breaks half the triples, because each word sits in three of them, and at 48% overlap the pair will usually go unnoticed. FineWeb's settings aim at pages that overlap by 75% or more.
+
+Comparing whole pages also leaves repeated passages inside pages that otherwise differ, such as a site's standard header. Olmo 3 cut out repeated passages of 500 bytes or more. That removed 14% of the text and almost no documents.
+
+<Deeper title="How sharply the groups separate copies from the rest">
+
+Two pages with overlap $s$ agree on a given group of 8 with probability $s^8$. They miss all 14 groups with probability $(1-s^8)^{14}$, so they are flagged with probability
+
+$$
+1-(1-s^8)^{14}.
+$$
+
+At $s = 0.5$ that is 5%. At $0.75$ it is 77%, and at $0.9$ over 99.9%. More numbers per group make the test stricter, and more groups make it more forgiving. The choice of 14 and 8 sets where the curve rises, which is a decision about what counts as the same page.
+
+FineWeb also chains its matches. If A matches B and B matches C, all three form one cluster and one page is kept, even when A and C were never matched. Without a check of the real overlap, chaining and chance matches both remove some pages that are not copies.
+
+</Deeper>
+
+## Removing every copy left the worst pages
+
+FineWeb covers 96 crawls made over a decade, and a page that stays online is collected again and again. The obvious plan is to remove copies across all of them. The team started with the newest crawl and worked back, dropping any page already seen.
+
+<Check q="Removing copies *within* each crawl improved the model. Predict what removing them *across* all 96 crawls does to the oldest ones.">
+
+It leaves only the pages that were never collected again. Pages that people kept online, or copied elsewhere, have already been counted in a later crawl.
+
+</Check>
+
+The corpus shrank from about 36 trillion tokens to 4 trillion, and models trained on it barely improved. Looking for the reason, the team took one crawl from 2013. About 460 billion tokens of it had been removed as copies and 31 billion had survived. They trained one model on each part, after clearing the removed part of copies of its own, and the model trained on the survivors did worse. Reading the surviving pages suggested why: they held more advertisements, lists of keywords and badly formatted text.
+
+<OldCrawl />
+
+The likely reading is that a page which stays online or gets copied was probably worth something to somebody. The signal is weak, but removing everything repeated throws it away, and favours pages that nobody kept. When each crawl was deduplicated separately, 20 trillion tokens remained and models did improve. One of the authors' hypotheses is that most of the benefit comes from breaking up enormous clusters, with hundreds of thousands of copies, and that removing the last few copies of an ordinary page can do harm.
+
+Olmo 3's team reached a different design from the same concern. They removed copies everywhere, then put repetition back on purpose: documents that score well on quality are shown to the model several times. That needs a score for quality.
+
+## Whoever picks the examples defines "good"
+
+A <Term id="quality-filter">quality filter</Term> can be a rule, like the ones above. The more influential kind is a trained classifier. The recipe is short. Collect examples of text you consider good. Take random web pages as the contrast. Train a classifier to tell them apart, score every page in the crawl, and keep the top share. With billions of pages to score, the classifier has to be tiny, often little more than a weighted count of words and word pairs.
+
+Nothing in that recipe says what good is. The classifier learns to recognise text that resembles the examples.
+
+<Check q="A filter was trained on encyclopaedia articles as its good examples. You replace them with popular explanations from a forum. What changes in the corpus?">
+
+It shifts from formal, descriptive pages to conversational ones that answer a question and give reasons. Pages near the top of one list can fall near the bottom of the other, although no page has changed.
+
+</Check>
+
+Below are 28 invented pages and a classifier that counts ten kinds of word. It is far cruder than a real filter, but the principle is the same.
+
+<YouFilter />
+
+With the top quarter kept, the two sets of examples produce corpora with no page in common. The encyclopaedia filter puts a press release second and also keeps its copy, because corporate prose has the long words and passive verbs of a reference work. The explanation filter puts a confident falsehood about the moon landings second, because it has the plain words, the "because" and the "that means" of a good explanation. Neither can see whether a page is true or worth reading.
+
+Training on the six pages with hearts does not rescue them. (Each of the six is scored by a classifier that did not see it, so it cannot pass by being memorised.) At this setting only one of the six is kept, and the seven survivors are the same seven the explanation filter chose. A few examples and ten word counts are too little to pick out whatever made these six worth saving. What the classifier finds instead is mostly plain short words, which the explanations have too.
+
+Real filters differ in the same way, and the difference reaches the model. The DataComp-LM project [held everything fixed except the examples](https://arxiv.org/abs/2406.11794), kept the top 10% of pages, and trained a 7B model on each result.
+
+| Examples of "good" | Average score on its core tests |
+|---|---|
+| Instruction-and-answer text plus popular posts from the forum r/ExplainLikeImFive | 41.0 |
+| A mix close to GPT-3's: Wikipedia, pages linked from Reddit, books | 37.5 |
+| Wikipedia | 35.7 |
+
+On this average, answers to questions and instructions made better examples than encyclopaedia articles. The table cannot say how much of that came from the forum posts, how much from the instruction text, much of it written by a language model, and how much from the question-and-answer form they share. The order also depends on the test: on MMLU alone, Wikipedia beat the GPT-3 mix. Being strict also helped: with the best examples, keeping the top 20% instead of the top 10% cost 2.3 points.
+
+FineWeb's authors wrote their definition as a prompt. They asked a large language model to rate 460,000 pages from 0 to 5 for educational value, trained a small model to copy the ratings, and kept pages scoring at least 3. The 20 trillion tokens left by deduplication had already come down to 15 trillion through more simple rules, such as dropping pages made mostly of very short lines. The educational filter cut those 15 trillion to 1.3 trillion. For a small model trained on the result, MMLU rose from 33% to 37% and ARC from 46% to 57%.
+
+**There is a circle here.** MMLU and ARC are exam and school science questions. A filter that prefers school-like text was judged by school-like tests. The gain is real, but the filter and the test share one idea of quality, so the experiment cannot show that the text is better in general. The cost appears only on a test that does not resemble the filter. FineWeb's authors saw it on HellaSwag, which asks about everyday situations, and set their threshold at 3 as a compromise between the two.
+
+<Note kind="key">
+
+A quality filter keeps text that resembles its examples. The examples are a definition of quality, and the model inherits it.
+
+</Note>
+
+## Human judgement did not predict it either
+
+If classifiers are this crude, it seems natural to ask careful readers. DataComp-LM's authors did. Sixteen AI graduate students and professors judged about 500 pages, three readers to a page. The pages were drawn at random from what the simple rules and deduplication had left, so the obvious junk was already gone. The readers agreed with each other 71% of the time.
+
+The team then checked which filters agreed best with the human verdicts and which produced the best models. The filter closest to human judgement asked a language model whether each page was useful. It gave one of the weaker models. These were 1B models, so all scores are lower than in the table above: about 28.5 on the core tests, where several simple word-counting classifiers passed 31. On most other tests, agreement with people and quality of the model were unrelated.
+
+Nobody trained a model on pages chosen by people, so this is indirect evidence. It suggests that a careful reader cannot reliably tell which pages will help. Usefulness for training is a property of what happens to a model trained on a great many such pages, and it is measured by an ablation. That measurement in turn depends on the tests someone chose.
+
+## What gets thrown away
+
+In statistical terms, a filter is selection bias, installed on purpose. The sample no longer represents the web, and the model fits the sample. Its designers know the bias they intended. The rest has to be looked for.
+
+C4 dropped every page containing a word from a public list of "bad" words, which had originally been compiled to keep a search engine's autocomplete polite. Researchers later [examined what it removed](https://arxiv.org/abs/2104.08758). Only 31% of the removed pages fell into groups that were largely sexual. Others were about medicine, law and politics. The losses were also spread unevenly across the kinds of English people write.
+
+<WordList />
+
+Trained filters have the same problem, in a form that is harder to spot. One study [rebuilt GPT-3's filter](https://arxiv.org/abs/2201.10474) and ran it on American high-school newspapers. It scored papers higher when their schools were larger and stood in wealthier, better educated and more urban areas. Each factor alone moved the average score by only about a point, but together they separated wealthy cities clearly from poor rural districts. On news sites, its scores were no different for reliable and unreliable outlets. Among books that had won a Pulitzer Prize, poetry and drama did worse than fan fiction. Nobody asked for any of this. It followed from which examples were called good.
+
+## What a quality score cannot see
+
+Three problems remain that have nothing to do with how well a page is written.
+
+**Test answers.** Benchmarks are published on the web, so crawls collect them. Test items in the training data are called <Term id="contamination">contamination</Term>, and a model that has met them may be remembering where it seems to be reasoning. Teams therefore search the corpus for known test questions. When DataComp-LM removed the overlap it could detect, the MMLU score did not fall (51.8 before, 52.7 after), which is some reassurance about that score. A reworded question can still slip through such a search. <LessonLink id="evaluation" /> returns to what this does to benchmarks.
+
+**Planted text.** Anyone can publish a page, so anyone can try to plant one. Adding documents to give a model a chosen behaviour is <Term id="data-poisoning">data poisoning</Term>. A 2025 study taught models to produce gibberish whenever a trigger phrase appeared, and [250 planted documents were enough](https://arxiv.org/abs/2510.07192) at every size from 600 million to 13 billion parameters. The largest model saw over 20 times more clean text than the smallest, and it did not dilute the attack. What counted was the number of planted documents, not their share. The behaviour was a simple one, and whether the result holds for subtler ones or larger models is open.
+
+**Text whose authors object.** Most of this writing was collected without asking. An audit of 14,000 sites found that [within a year, 2023 to 2024](https://arxiv.org/abs/2407.14933), sites holding about 5% of C4's text had told at least one AI organisation's crawler to stay out entirely. Among the largest and best maintained sites the share was over 28%. If crawlers comply, the open web shrinks, and it shrinks where the writing is kept up. The Common Pile project tested the alternative. It gathered 8 terabytes of public-domain and openly licensed text, and [its 7B models came close to Llama 1 and 2](https://arxiv.org/abs/2506.05209) of the same size and similar training budgets. That shows it can be done at that scale. Larger models need far more text.
+
+Little of this can be checked for the best-known models. The numbers here come from open projects, because closed labs seldom say what they collected, how they filtered it, or in what proportions they used it.
+
+## A small pool of good text
+
+All this work makes a finite supply smaller. Olmo 3's 9.7 billion documents come to about 8.1 trillion tokens, and the team wanted about 4.5 trillion tokens of web text for training. That looks comfortable until quality is applied. Keeping only the best tenth, as DataComp-LM did, would leave about 0.8 trillion, each page shown five or six times. In a small-scale test, the Olmo 3 team found that worse than a graded choice, which drops the lowest-scoring pages, shows most of the rest once and repeats only the very best, up to seven times.
+
+So even a pool that is large enough runs short of its best pages, and a bigger budget wants more tokens still (<LessonLink id="scaling-laws" />). Something has to fill the gap: text repeated, text drawn from other sources, or text written by a model. <LessonLink id="data-mixtures-synthetic" /> compares the three.
+
+<Sources items={[
+  { title: 'The FineWeb Datasets', by: 'Penedo et al.', year: 2024, url: 'https://arxiv.org/abs/2406.17557', note: 'Every step from crawl to corpus tested by ablation, including the global deduplication result (section 3.4) and FineWeb-Edu (section 4).' },
+  { title: 'DataComp-LM', by: 'Li et al.', year: 2024, url: 'https://arxiv.org/abs/2406.11794', note: 'Table 5 compares definitions of quality. Appendix N is the study of human judgement, on 1B models.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Section 3.4 and appendix A.2: a complete recent pipeline with counts and costs.' },
+  { title: 'Deduplicating Training Data Makes Language Models Better', by: 'Lee et al.', year: 2021, url: 'https://arxiv.org/abs/2107.06499', note: 'Copies in C4, and their effect on verbatim output.' },
+  { title: 'Syntactic Clustering of the Web', by: 'Broder et al.', year: 1997, url: 'https://archives.iw3c2.org/www6/proceedings/Technical/Paper205/Paper205.html', note: 'Near-duplicate detection on the AltaVista crawl.' },
+  { title: 'Documenting Large Webtext Corpora', by: 'Dodge et al.', year: 2021, url: 'https://arxiv.org/abs/2104.08758', note: 'What is in C4, and what its word list removed.' },
+  { title: 'Whose Language Counts as High Quality?', by: 'Gururangan et al.', year: 2022, url: 'https://arxiv.org/abs/2201.10474', note: 'The GPT-3 filter applied to school newspapers, news sites and prize-winning books.' },
+  { title: 'Poisoning Attacks on LLMs Require a Near-constant Number of Poison Samples', by: 'Souly et al.', year: 2025, url: 'https://arxiv.org/abs/2510.07192', note: 'The 250-document result and its limits.' },
+  { title: 'Consent in Crisis', by: 'Longpre et al.', year: 2024, url: 'https://arxiv.org/abs/2407.14933', note: 'How quickly websites are restricting crawlers.' },
+  { title: 'The Common Pile v0.1', by: 'Kandpal et al.', year: 2025, url: 'https://arxiv.org/abs/2506.05209', note: 'A corpus of openly licensed text and the models trained on it.' },
+]} />

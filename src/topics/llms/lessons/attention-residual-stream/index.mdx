@@ -1,0 +1,164 @@
+import { GuessByLayer } from './figures/GuessByLayer'
+import { QueryMap } from './figures/QueryMap'
+import { NameRoute } from './figures/NameRoute'
+import { ReadVersusNeed } from './figures/ReadVersusNeed'
+import { MaskPasses } from './figures/MaskPasses'
+
+"When Mary and John went to the store, John gave a drink to". Any reader continues with "Mary". A language model has to make that prediction from the last position, where the word is "to". That word follows thousands of verbs and says nothing about Mary. Her name is twelve tokens back and appears once. The wrong name, John, appears twice and more recently, so repeating the latest name would fail too.
+
+GPT-2 small, a 2019 model with 124 million parameters, gets it right. Run on this sentence, it gives "Mary" 45% and "John" 6%. (Percentages for this one sentence, here and in two figures below, come from running the model directly. They are not published results.) When researchers tested it on 100,000 generated sentences of this kind, it [ranked the correct name above the other 99.3% of the time](https://arxiv.org/abs/2211.00593).
+
+So something inside the model carried the right name from position 2 to position 14. This lesson explains how, and why the same design can be trained on a whole text at once although it writes one token at a time.
+
+## Every position keeps a running vector
+
+The model starts by looking each token up in a table. Each entry is a learned vector, the token's <Term id="embedding">embedding</Term>: 768 numbers in GPT-2 small, [5,120 in Olmo 3 32B](https://huggingface.co/allenai/Olmo-3-1125-32B/raw/main/config.json). GPT-2 then adds a second learned vector, which depends only on the position: one for the first place, another for the second, and so on. Without it, a word would enter with the same vector wherever it stood, and the first "John" could not be told from the second. Newer models usually supply position inside attention instead (<LessonLink id="long-context-attention" />). Our sentence is 14 tokens, so it enters GPT-2 as 14 vectors, one per position.
+
+These vectors then pass through a stack of layers, 12 in GPT-2 small and 64 in Olmo 3 32B. A layer does not replace a vector with a new one. It reads the vector, computes something, and *adds* the result to it. Each layer does this twice. First comes attention, which can look at other positions. Then comes a component called an MLP, which transforms each position separately and is opened in <LessonLink id="features-superposition">the next lesson</LessonLink>.
+
+The vector at the end is therefore a sum:
+
+$$
+x_{\text{final}} = x_{\text{entry}} + \sum_{\text{layers}} \big(\text{attention output} + \text{MLP output}\big)
+$$
+
+This running sum is the <Term id="residual-stream">residual stream</Term>. There is one per position, and it is the only state that passes from layer to layer.
+
+The addition was introduced to make deep networks trainable. In 2015, He and colleagues found that a plain 56-layer image network had [higher error than a 20-layer one even on its training data](https://arxiv.org/abs/1512.03385). In the plain network each layer computed a whole new output. When each layer instead added a correction to its input, the problem went away, and they could train networks of 152 layers. In a language model the same addition has further consequences:
+
+- **What is written stays.** Layer 9 can read what layer 2 wrote, because nothing overwrote it. A contribution disappears only if a later layer writes its negative.
+- **Each layer reads selectively.** It reads through its own learned linear map, so it can pick out the directions it needs and ignore the rest.
+- **The width is shared.** Every layer writes into the same 768 numbers, so what one writes can interfere with what another needs.
+
+Two details can wait. Normalization steps rescale the vectors so that their size stays workable. And the plain sum is the baseline design, which some recent models modify (<LessonLink id="sparse-model-costs" />).
+
+## The prediction forms inside the stream
+
+At the end, the vector at the last position has to become probabilities. The <Term id="unembedding">output step</Term> takes its dot product with one learned vector per vocabulary token. Those are the logits, and softmax turns them into probabilities.
+
+Every layer writes into the same space that this step reads. So we can apply it early, after any layer, and ask what the model would say if it stopped there. The method is called the [logit lens](https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens). Layers are counted from 0, so GPT-2 small runs from layer 0 to layer 11.
+
+<GuessByLayer />
+
+Before any layer, the reading is "destro", a word fragment, at 74%. The vector then holds only what entered at "to", and training never asks the output step to make sense of that. High confidence this early means nothing.
+
+The guesses then improve in stages. After layers 4 and 5 the top guess is "drink", a word already in the sentence that does not fit here. After layer 8 it is "them", which is the right kind of word, a recipient, but not the right one. "Mary" stays below 0.1% until layer 9, where it jumps to 23%.
+
+The vector at this position began with only the word "to" and its place in the sentence, and the MLP here sees nothing but this vector. So whatever identifies Mary must have been brought from another position, and only attention can do that. The jump suggests that much of it arrives in layer 9, in a form the output step can read.
+
+The last layer then lowers "Mary" from 61% to 45%. The study cited above found components in the last two layers that write *against* the correct name. Its authors speculate that this hedges against very expensive mistakes, since a confident wrong prediction costs a lot under the next-token loss. So contributions to the sum can also be negative.
+
+<Note kind="caveat">
+Early decoding assumes that intermediate vectors use the same coordinates as the final one. For some models, such as BLOOM and GPT-Neo, [it often gives no usable guess](https://arxiv.org/abs/2303.08112). And when the reading is low, the information may still be there, stored in directions that the output step does not read.
+</Note>
+
+## Attention: where to read, and what to copy
+
+To fetch the name, the last position has to find it. A rule such as "read twelve tokens back" would break on the next sentence, because names can be anywhere. The source has to be chosen by its content.
+
+<Term id="attention">Attention</Term> does this with three vectors per position, each a learned linear function of that position's stream. They are the <Term id="query-key-value">query, key and value</Term>:
+
+- the **query** says what this position is looking for
+- the **key** says what this position can be found by
+- the **value** is what this position sends if it is read
+
+The reader's query is compared with every key by a dot product. A softmax turns the scores into weights that are positive and sum to 1. The weights average the values, and an output matrix writes that average into the reader's stream. Write $q_i$ for the query of the reading position $i$, $k_j$ and $v_j$ for the key and value of a source position $j$, $A_{ij}$ for the weight that $i$ puts on $j$, and $W_O$ for the output matrix:
+
+$$
+A_{ij} = \underset{j}{\text{softmax}}\!\left(\frac{q_i \cdot k_j}{\sqrt{d_k}}\right), \qquad
+\text{output}_i = W_O \sum_j A_{ij}\, v_j
+$$
+
+In words: match the query to the keys to decide the mixture, then send the mixture of values. Here $d_k$ is the length of the query and key vectors. The match can also depend on how far apart two tokens are (<LessonLink id="long-context-attention" /> explains how). One such unit is an <Term id="attention-head">attention head</Term>. In the basic design, each head has its own query, key, value and output matrices.
+
+The two halves are independent. Queries and keys decide *where* to read and never touch the message. Values and the output matrix decide *what* is copied and never affect whom this head reads. "To" can look for a name without being one, and "Mary" can be found as a name while sending something more specific: which name it is.
+
+<Deeper title="Why divide by the square root of the dimension">
+
+If the components of $q$ and $k$ are independent with variance 1, their dot product has variance $d_k$, so typical scores grow like $\sqrt{d_k}$. With large scores the softmax puts almost all its weight on one source, and its gradient there is close to zero, so training stalls. Dividing by $\sqrt{d_k}$ keeps the scores at a similar size whatever the dimension ([Vaswani et al.](https://arxiv.org/abs/1706.03762), section 3.2.1).
+
+</Deeper>
+
+<Check q="You double every value vector and leave the queries and keys alone. Which tokens does “to” read from now?">
+The same ones, with the same weights. The weights depend only on queries and keys. What it writes into its stream is twice as large.
+</Check>
+
+Now apply this to a shortened sentence of six tokens, "Mary and John John gave to", with vectors of two numbers so that everything can be drawn. The first number says how much a token is a name. The second says which name: +1 for John, −1 for Mary. So Mary's key is (1, −1), each John's key is (1, 1), and the other keys are (0, 0).
+
+The query at "to" is (3, 0): any name will do. Its dot product is 3 with every name and 0 with everything else. After scaling and the softmax, each of the three name tokens gets a weight of 0.30. The value of each name token is that name. John owns two of the three, so the head writes twice as much John as Mary, which is the wrong answer.
+
+<QueryMap />
+
+## Earlier layers aim the later ones
+
+The figure above starts with the wrong name ahead. Adding the note "John is repeated" fixes it. The note changes no key and no value. It is added to the stream at "to", and the query is computed from that stream, so the query moves from (3, 0) to (3, −2). Its dot product with Mary's key is now 3 + 2 = 5, and with each John's key 3 − 2 = 1. The weight on "Mary" rises from 0.30 to 0.83.
+
+Such a note has to come from an earlier layer. Attention in one layer can leave information in the stream that attention in a later layer uses to decide where to look.
+
+Each layer also does several searches at once. One softmax gives one mixture, so a layer runs many heads side by side and adds all their outputs to the stream. They all read the stream as it was before the layer's attention, so a head cannot use what another head in the same layer writes. GPT-2 small has 12 heads per layer, each with vectors of 64 numbers. Olmo 3 32B has 40 per layer, with 128 numbers each. Heads are also counted from 0: "head 9.6" is head 6 of layer 9.
+
+In 2022, Wang and colleagues [traced which of GPT-2 small's 144 heads do this task](https://arxiv.org/abs/2211.00593). What they found has the same logic as the two-dimensional example: earlier heads write a note that turns the query of later ones. One detail differs. Our note said which name is repeated. The real one says mostly *where* that name first stands, and only partly which name it is.
+
+<NameRoute />
+
+The heads that fetch the name are in layers 9 and 10, which is where "Mary" jumped in the first figure. They cannot act earlier, because they need a note that is written in layers 7 and 8, and that note depends on a repetition found earlier still. This is what depth provides: a sequence of steps, each using the results of the previous ones. Depth is also fixed. A model has the same number of layers for an easy token as for a hard one, a limit that returns in <LessonLink id="chain-of-thought" />.
+
+This is a simplified account. The full set of heads involved, which the authors call a circuit, has 26 heads in 7 groups, including backup heads that take over when the main ones are switched off, and the authors say that their account is incomplete. The roles are the researchers' interpretation, since training never assigned a role to any head. And this is one narrow task in a small model. Whether large models divide their work this neatly is not known.
+
+## A high weight is not an explanation
+
+Attention weights are easy to plot, and they are often read as reasons. There is a stronger test. Forbid the last position from reading one particular token, in every head of every layer, and see what happens to the prediction.
+
+<Check q="Head 9.6 puts 49% of its weight on “Mary”, 33% on “When” and almost none on “drink”. Suppose no head at “to” may read “drink”. Would you expect the probability of “Mary” to change much?">
+It falls from 45% to 3%. This head hardly reads "drink", but it is one of 144, and the prediction depends on what the others read too.
+</Check>
+
+<ReadVersusNeed />
+
+**"Mary"** behaves as expected. The head reads it, and without it the name is lost and "John" takes the lead.
+
+**The two "John"s** test the route traced above. "To" collects its note from the second "John", and cutting that link drops "Mary" to 16%. Cutting the first "John" leaves it at 43%, because it is the second "John", not "to", that needs to read the first.
+
+**"When"** gets a third of the head's weight and has no name to offer. Softmax weights must sum to 1, so a head with little to fetch still has to put its weight somewhere, and many models learn to put it on the first token. Xiao and colleagues call this an [attention sink](https://arxiv.org/abs/2309.17453). Take the sink away and that weight is forced onto other tokens, in every head at once. Both names fall to about zero, which suggests that the cut disrupts the whole computation at this position. It is not evidence that "When" carried anything about Mary.
+
+**"Drink"** gets almost no weight from this head, yet blocking it hurts about as much as blocking "Mary" itself. Other heads read it, perhaps to work out that a recipient comes next.
+
+So a weight shows where one head looked. It does not show what was sent, what the other heads did, or whether the result mattered. Cutting a connection is better evidence, because it tests dependence directly. It is still not a full explanation: the drop shows that something was needed and does not say what.
+
+## Training reads everything at once, writing cannot
+
+One rule has been left out. When a model is trained, the whole text is available. If position 5 could read position 6, predicting token 6 would be a matter of copying it. So every position may read only itself and earlier positions. This is the <Term id="causal-mask">causal mask</Term>. Scores for later positions are set to minus infinity before the softmax, which makes their weights exactly zero.
+
+With the mask, training can use every position at once. Because no position can see its own answer, a single pass gives a fair prediction at *every* position. The pass goes layer by layer. A layer needs only the vectors left by the layer below, and those are ready for all positions, so it can update every position at the same time. One Olmo 3 pretraining sequence of [8,192 tokens](https://arxiv.org/abs/2512.13961) yields about 8,192 graded predictions, computed side by side.
+
+The recurrent networks that came before also gave a prediction at every position, but had to compute them in order. They carried the past in one state updated token by token, so position 500 had to wait for position 499. The 2017 paper that introduced the transformer gave this as its motivation, and reported a new best single-model result in English-to-French translation after [3.5 days on eight GPUs](https://arxiv.org/abs/1706.03762), a small fraction of the training cost of earlier systems.
+
+<Check q="Without a mask, training loss would fall almost to zero. Why would the model be useless for writing?">
+It would learn to copy each next token from the input, where it is always present during training. When the model writes, that token does not exist yet.
+</Check>
+
+<MaskPasses />
+
+Writing cannot be parallel in the same way. The next token has to be chosen before anything can be computed from it, so with plain decoding a text of 1,000 new tokens takes 1,000 passes in sequence. Training was parallel because the answers were already known. Writing can borrow some of this parallelism: a cheap model [guesses several tokens ahead and the large model checks the guesses in one pass](https://arxiv.org/abs/2211.17192).
+
+The mask has one more consequence. Appending a token never changes the vectors at earlier positions, because they cannot see it. That makes much of the work reusable (<LessonLink id="inference-cost" />). The price of attention is that each new token may have to read all the others, so many models restrict it. In Olmo 3, three of every four layers see only the last 4,096 tokens (<LessonLink id="long-context-attention" />).
+
+## Copying is not enough
+
+"Mary" was in the prompt, so finding it and copying it was sufficient. Consider "The Space Needle is in downtown". The next word should be "Seattle", and it appears nowhere in the text, so there is nothing to copy.
+
+Heads have a second limit. Once the weights are set, what a head takes from a source is a linear function of the vector there. A linear function adds up the effects of separate properties. It cannot respond only when two are present together, such as "this word is Needle" *and* "the word before it was Space". Many needles are not in Seattle, and neither is most space.
+
+So something else has to detect combinations and add what was not in the prompt. Some of that knowledge does sit in the heads' own value and output matrices. But the MLPs, the component this lesson left closed, hold about twice as many parameters as attention in GPT-2 small, and more than six times as many in Olmo 3 32B. <LessonLink id="features-superposition">The next lesson</LessonLink> opens them.
+
+<Sources items={[
+  { title: 'Attention Is All You Need', by: 'Vaswani et al.', year: 2017, url: 'https://arxiv.org/abs/1706.03762', note: 'The transformer: the attention formula, its scaling, multiple heads and the mask.' },
+  { title: 'A Mathematical Framework for Transformer Circuits', by: 'Elhage et al.', year: 2021, url: 'https://transformer-circuits.pub/2021/framework/index.html', note: 'The residual stream as a shared channel, and heads as separate “where” and “what” circuits.' },
+  { title: 'Interpretability in the Wild', by: 'Wang et al.', year: 2022, url: 'https://arxiv.org/abs/2211.00593', note: 'The Mary and John circuit in GPT-2 small, traced by intervention.' },
+  { title: 'interpreting GPT: the logit lens', by: 'nostalgebraist', year: 2020, url: 'https://www.lesswrong.com/posts/AcKRB8wDpdaN6v6ru/interpreting-gpt-the-logit-lens', note: 'Decoding the stream at every depth.' },
+  { title: 'Eliciting Latent Predictions with the Tuned Lens', by: 'Belrose et al.', year: 2023, url: 'https://arxiv.org/abs/2303.08112', note: 'Where early decoding fails, and a corrected version.' },
+  { title: 'Efficient Streaming Language Models with Attention Sinks', by: 'Xiao et al.', year: 2023, url: 'https://arxiv.org/abs/2309.17453', note: 'Why the first tokens attract so much attention.' },
+  { title: 'Fast Inference from Transformers via Speculative Decoding', by: 'Leviathan et al.', year: 2022, url: 'https://arxiv.org/abs/2211.17192', note: 'Drafting several tokens and checking them in one pass.' },
+  { title: 'Deep Residual Learning for Image Recognition', by: 'He et al.', year: 2015, url: 'https://arxiv.org/abs/1512.03385', note: 'The origin of adding a layer’s output to its input.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Sequence length and restricted attention in a current open model.' },
+]} />

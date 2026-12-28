@@ -1,0 +1,149 @@
+import { GoodAnswersTwoUses } from './figures/GoodAnswersTwoUses'
+import { WhatDisappears } from './figures/WhatDisappears'
+import { TenBenchmarks } from './figures/TenBenchmarks'
+import { GapAndLevel } from './figures/GapAndLevel'
+import { ExplanationName } from '../policy-gradients/figures/explanations'
+
+In 2025, while building Olmo 3, researchers at Ai2 had a 7-billion-parameter model that already wrote long reasoning traces. On ten benchmarks covering maths, code, knowledge and instruction following, it averaged 70.3. They also had good answers written by a much stronger model, Qwen3 32B, which averages 83.2 on the same tests.
+
+They used those answers in two ways. First, they fine-tuned on them directly: write like this. Second, they paired each good answer with a poor one to the same prompt, written by a tiny model that averages 35.1, and trained their model to prefer the good one. Place your guesses before looking.
+
+<GoodAnswersTwoUses />
+
+Training on the good answers alone took the average down to 64.5. The same answers, with bad ones beside them, took it up to 72.9. The second method used no reward model and generated no text during training.
+
+<LessonLink id="rlhf" /> needed both, along with a value model. This lesson explains how preferences can train a model without them, why a pair can teach something that its better half cannot, and what goes wrong when nobody looks at what the model has started to write.
+
+## Read the reward off the policy
+
+RLHF has a known target. If $\pi_0$ is the starting model and $\beta$ is the price of moving away from it, the best policy is the <Term id="tilted-distribution">tilted distribution</Term>:
+
+$$
+\pi(y) = \frac{\pi_0(y)\, e^{r(y)/\beta}}{Z}
+$$
+
+Every answer keeps its starting probability, multiplied by a factor that grows with its reward. The obstacle is $Z$, the constant that makes the probabilities sum to one. It is a sum over every possible answer, which nobody can compute, so RLHF approaches the target by sampling and scoring.
+
+Now read the equation the other way. Take logarithms and solve for the reward:
+
+$$
+r(y) = \beta \log \frac{\pi(y)}{\pi_0(y)} + \beta \log Z
+$$
+
+This says that any policy is the ideal policy for *some* reward. To find that reward, look at how much the policy has raised each answer's log-probability above the <Term id="reference-model">reference model</Term>. That is the policy's <Term id="implicit-reward">implicit reward</Term>. With $\beta = 1$, an answer that has doubled in probability has an implicit reward $\log 2 \approx 0.69$ higher than one that has not moved.
+
+$Z$ is still there, but it is the same for every answer to a prompt. And preference data never needs the reward of one answer. In the <Term id="bradley-terry">Bradley-Terry model</Term> from <LessonLink id="reward-models" />, the chance that one answer beats another depends only on the *difference* between their rewards. Subtract, and $Z$ cancels.
+
+So put the implicit reward where the reward model's score used to go, and fit it to people's choices by maximum likelihood, as before. The thing being fitted is now the policy itself. Write $g(y) = \log \pi(y) - \log \pi_0(y)$ for the gain in an answer's log-probability, and the loss for one pair is
+
+$$
+-\log \sigma\big(\beta\,[g(\text{chosen}) - g(\text{rejected})]\big)
+$$
+
+In words: raise the chosen answer by more than the rejected one, and push less and less as the gap widens. This is <Term id="dpo">DPO</Term>, published by Rafailov and colleagues at Stanford in 2023 under the subtitle "Your Language Model is Secretly a Reward Model".
+
+<WhatDisappears />
+
+DPO is a different way of solving the same problem. It keeps RLHF's objective and its assumption about how people choose. If choices really followed Bradley-Terry, if the pairs covered every answer, and if the model were flexible enough to fit them, the two would arrive at the same policy. Real training falls short on all three, and the rest of this lesson is about the difference that makes.
+
+<Deeper title="From the tilt to the loss, in four lines">
+
+1. The target: $\pi(y) = \pi_0(y)\,e^{r(y)/\beta}/Z$.
+2. Solve for the reward: $r(y) = \beta\,g(y) + \beta \log Z$.
+3. Write $y_w$ for the chosen answer and $y_l$ for the rejected one. Bradley-Terry needs a difference: $r(y_w) - r(y_l) = \beta\,[g(y_w) - g(y_l)]$, with $Z$ gone.
+4. Negative log-likelihood of the observed choice: $-\log \sigma(\beta\,[g(y_w) - g(y_l)])$.
+
+</Deeper>
+
+## What a pair says that a good answer does not
+
+Return to the Olmo result. Why would fine-tuning on answers from a stronger model hurt? The authors offer a conjecture. Their model had already been fine-tuned on reasoning traces from other strong models, among them DeepSeek R1 and QwQ-32B, and the new answers may have been weaker than those. That fits the scores. Qwen3 32B is far better than the 7B model, yet its answers may still be worse than the ones that model had been imitating.
+
+<Term id="sft">Supervised fine-tuning</Term> treats every token of a <Term id="demonstration">demonstration</Term> as the right token. It pulls the model toward the whole text, including its weaknesses.
+
+A pair is used differently. The DPO update pushes toward the chosen answer and away from the rejected one with equal weight. To the extent that the model represents their shared content in the same way, those pushes cancel. Consider <ExplanationName id="A">count choices</ExplanationName> preferred to <ExplanationName id="E">padded</ExplanationName>, two explanations of why 360 has 24 divisors. Both factor 360, both count the choices for each prime, both multiply. The pair says little about that argument. What remains is mostly the differences: length above all, 60 words against 158, but also wording and tone.
+
+This suggests an explanation for the result. As targets, the new answers may have offered the 7B model nothing better than it had already seen. But the *direction* from a very weak answer to a fairly good one still points toward correct reasoning, and a model can move in that direction from wherever it already stands.
+
+The averages hide where the change happened. Imitation lost points on all ten benchmarks. DPO gained on seven and slipped on three, and on one of those, following exact instructions, it ended below even the imitation run.
+
+<TenBenchmarks />
+
+Length may explain part of the gain. Larger models tend to write longer answers, so pairs made this way teach "longer" along with "better". The Olmo team reports that the extra length helps on reasoning tasks. When they limited it for a chat model, scores on maths benchmarks such as AIME, a competition for strong high-school students, fell.
+
+Learning from the difference has worked elsewhere too. [Geng and colleagues](https://arxiv.org/abs/2507.06187) (2025) trained 8B models on pairs whose better half came from a 3B model and whose worse half came from a 1.5B model. The results matched Tülu 3, a strong open model built from the same base with help from much stronger teachers such as GPT-4o. They call this the delta learning hypothesis: the difference in quality within a pair matters more than the quality of either answer.
+
+The same idea explains a failure. When the Olmo team first updated their preference data, they used better models to write both sides of each pair and saw no improvement. Their explanation is that the writers were all too good. With nothing poor left to compare against, the pairs had little to say, and performance rose once they deliberately made the rejected answers worse.
+
+The gain was not limited to getting the first attempt right more often. On AIME, the model after DPO was also more likely to solve a problem *at least once* in $k$ attempts, for every $k$ tested up to 32. Whether that counts as a new ability is a question for <LessonLink id="teach-or-elicit" />.
+
+## The loss pins the gap, not the level
+
+<Check q="You are watching a DPO run. The loss falls steadily. Is the chosen answer becoming more likely?">
+
+You cannot tell from the loss. It contains only the difference between the two gains. The chosen answer can lose probability throughout, as long as the rejected one loses more.
+
+</Check>
+
+If both answers in a pair lose probability, it has to go somewhere. The loss does not say where, because it never mentions any other answer. That is decided by how the model generalizes.
+
+Take the eight explanations again, with one pair: count choices preferred to padded. Suppose training could adjust only one thing, a taste for brevity that multiplies every answer's probability by a factor depending on its length. This is far cruder than a real network, but it has the property that matters: answers share parameters, so moving one moves others.
+
+The left panel plots the change in log-probability of the chosen answer (across) against that of the rejected one (up). The loss depends only on the difference between them, the *gap*, so every point on one diagonal has the same loss, shown by the strength of the purple. A gap of 3 means that the ratio of chosen to rejected has grown by a factor of $e^3 \approx 20$. Here $\beta = 1$.
+
+<GapAndLevel />
+
+At first count choices gains a little, but the <ExplanationName id="C">bare formula</ExplanationName> gains far more. If a taste for brevity is the lesson, 14 words is a better expression of it than 60. By the time the gap reaches 3, count choices has slipped from 22% to 17%, and the bare formula has gone from 12% to 37%. A reader rated it 2 out of 10. No pair ever mentioned it, and the loss improved at every step.
+
+Now switch to letting each answer move separately. The loss falls along exactly the same values, but the chosen answer rises to 61% and the bare formula shrinks. The loss says which diagonal the model has reached. Where on that diagonal it sits depends on what its parameters tie together.
+
+The second pair, small case first over the bare formula, teaches the opposite lesson. The better answer is now the longer one, so a taste for length takes over, and padded climbs from 18% to 96%.
+
+When the preferred answer loses probability and answers outside the pair gain it, the effect is called <Term id="likelihood-displacement">likelihood displacement</Term>. [Razin and colleagues](https://arxiv.org/abs/2410.08847) (2024) showed how far it can go in real models. Training a model to prefer "No" over "Never" often sharply raises the probability of "Yes". The model represents "No" and "Never" in much the same way, so what they share cancels, and the small difference that is left can point toward an unrelated or even opposite word.
+
+The same team then tried to make Llama-3-8B-Instruct refuse unsafe requests more reliably, using pairs of its own answers. For most prompts both answers were refusals, one preferred to the other. The refusal rate fell from 74.4% to 33.4%. Probability had left refusals altogether and gone to compliance.
+
+Displacement was worst when the model represented the two answers in similar ways. The toy shows one reason. Count choices and padded differ by 98 words, so a mild taste for brevity separates them. Two answers that differ by 10 words would need a taste almost ten times as strong to open the same gap, and every other answer would feel all of it.
+
+In their experiments, keeping only the 5% of pairs whose answers the model represented most differently prevented the damage. Keeping more than 15% did not. A second remedy follows from the loss itself: add a supervised term that holds up the chosen answer. That also prevented the drop, though filtering raised refusals more.
+
+So the choice of pairs matters twice over. The two answers should differ clearly in the thing you want to teach, or a small gap takes a large push that moves every other answer too. They should not also differ in something you do not want to teach, because the loss cannot tell which difference was meant. Length is the usual intruder. In the Olmo team's unfiltered pairs, about a fifth of the chosen answers were longer than the rejected ones by more than 540 tokens. For Olmo 3 Instruct, the version meant for everyday conversation, they capped the difference in its chat pairs at 100 tokens.
+
+## What fixed pairs give up
+
+In the toy, the bare formula ends up as the most common answer, and training never notices. An <Term id="on-policy">on-policy</Term> method would at least see it. The bare formula would be sampled and scored, and pushed down if the scorer agreed with the reader. That condition matters. A reward model fitted only to this one pair could have learned the same taste for brevity and rewarded it. Fresh samples help when something can judge them well: a reward model trained on broader data, a checker, or new labels.
+
+DPO has no such opportunity, because it is <Term id="offline-training">offline</Term>: its pairs were written before training began, usually by other models, and they describe answers this model may no longer give.
+
+DPO does not escape <Term id="overoptimization">over-optimization</Term> either. There is no separate reward model to exploit, but the implicit reward was fitted to the same limited choices and is as much a guess elsewhere. Nor does $\beta$ reliably hold the policy near the reference. When one side of a pair always wins, as in the Olmo pairs, no finite gap satisfies the loss: its push weakens but never stops. [Azar and colleagues](https://arxiv.org/abs/2310.12036) (2023) showed that in simple cases of this kind DPO ends at a policy that always gives the winning answer, whatever the value of $\beta$. In practice, the learning rate and the number of steps decide how far the model goes.
+
+[Rafailov and colleagues](https://arxiv.org/abs/2406.02900) (2024) found the familiar rise and fall as DPO moved further from the reference, often before one pass through the data was complete. The Olmo team saw some benchmarks peak at 75,000 to 100,000 pairs and then drop, so they treat the size of the dataset as a setting to tune.
+
+How much is lost compared with RLHF is disputed, and the published comparisons differ in task, judge and tuning:
+
+- The original DPO paper found DPO ahead. On summarizing Reddit posts, GPT-4 preferred its output to the human reference 61% of the time, against 57% for PPO, each at its best sampling temperature.
+- [Xu and colleagues](https://arxiv.org/abs/2404.10719) (2024) tuned PPO more carefully and found it ahead in every test, on dialogue and on programming.
+- The [RLHF Book](https://rlhfbook.com/c/08-direct-alignment) (2026) concludes from several reports that DPO-style methods are "a hair behind", and that the choice of algorithm matters far less than the starting model and the data.
+
+The largest gap was in Xu and colleagues' test on competitive programming, and it was not a comparison of RLHF with DPO. PPO had no learned reward model there. It wrote its own programs, ran them, and was rewarded when they passed the tests. DPO learned from correct and incorrect programs that came with the dataset, written by other people. The fine-tuned model that both started from solved 15.2% of the CodeContests test problems. PPO raised that to 22.4%. DPO cut it to zero, and the authors report that it had begun to write meaningless snippets of code.
+
+One suspect is that the pairs did not come from the model. So the authors also gave DPO fresh pairs, sampled from the model itself and labelled by running the tests. It then solved 3.2%, still far below where it started, so the origin of the pairs is not the whole explanation. Two effects described above may contribute: probability leaving both answers of a pair for text nobody compared, and a loss that keeps pushing when one side always wins. The collapse is not a general rule, since Olmo's 7B model gained on programming from DPO.
+
+Labs still use DPO because it is cheap. It runs like supervised fine-tuning, with no generation. Even the reference model need not stay in memory, because its probabilities for a fixed set of pairs can be computed once and stored. DPO also combines well with what comes after. Olmo 3's reasoning models are trained with supervised fine-tuning, then DPO, then reinforcement learning. In the 7B study, 1,000 steps of reinforcement learning reached an average of 74.1 when they started from the DPO model and 71.9 when they skipped it. Each figure comes from a single run.
+
+## Whose preference was it?
+
+This lesson has used the word "preferred" loosely. In the pairs that raised the 7B model to 72.9, nobody preferred anything. A large model wrote one side, a tiny model wrote the other, and the larger one was assumed to be better.
+
+That shortcut works when the size of the model is a good guide to the quality of the answer. It cannot say whether an explanation should be brief or thorough, or when a request should be refused. For that, something has to read both answers and judge. A model could do it, at a fraction of a person's cost, if somebody first writes down what "better" means. <LessonLink id="principles-ai-feedback" /> takes that up.
+
+<Sources items={[
+  { title: 'Direct Preference Optimization: Your Language Model is Secretly a Reward Model', by: 'Rafailov et al.', year: 2023, url: 'https://arxiv.org/abs/2305.18290', note: 'The derivation (section 4) and the summarization comparison with PPO (section 6).' },
+  { title: 'Olmo 3', by: 'Olmo Team, Ai2', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Tables 21 and 22 for the 7B comparisons; section 4.5 for the conjecture and repeated attempts; sections 5.3 and 5.5 for contrast, length and dataset size.' },
+  { title: 'The Delta Learning Hypothesis', by: 'Geng et al.', year: 2025, url: 'https://arxiv.org/abs/2507.06187', note: 'Gains from pairs in which both answers are weak.' },
+  { title: 'Unintentional Unalignment: Likelihood Displacement in Direct Preference Optimization', by: 'Razin et al.', year: 2024, url: 'https://arxiv.org/abs/2410.08847', note: 'Yes, No and Never (section 3), the role of similar answers (sections 4 and 5) and the refusal experiment (section 6).' },
+  { title: 'A General Theoretical Paradigm to Understand Learning from Human Preferences', by: 'Azar et al.', year: 2023, url: 'https://arxiv.org/abs/2310.12036', note: 'Why the pull toward the reference weakens when preferences are one-sided (sections 4.2 and 5.3).' },
+  { title: 'Scaling Laws for Reward Model Overoptimization in Direct Alignment Algorithms', by: 'Rafailov et al.', year: 2024, url: 'https://arxiv.org/abs/2406.02900', note: 'Over-optimization without a separate reward model.' },
+  { title: 'Is DPO Superior to PPO for LLM Alignment? A Comprehensive Study', by: 'Xu et al.', year: 2024, url: 'https://arxiv.org/abs/2404.10719', note: 'Tuned PPO against DPO on dialogue, safety and code (Table 8 for CodeContests, where each problem allowed 1,000 attempts, of which 10 were submitted).' },
+  { title: 'RLHF Book, chapter 8: Direct Alignment', by: 'Lambert', year: 2026, url: 'https://rlhfbook.com/c/08-direct-alignment', note: 'Variants, practical advice, and a summary of the comparisons.' },
+]} />

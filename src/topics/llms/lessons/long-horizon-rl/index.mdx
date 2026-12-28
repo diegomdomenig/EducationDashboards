@@ -1,0 +1,227 @@
+import { WhoGetsCredit } from './figures/WhoGetsCredit'
+import { WhereItDecides } from './figures/WhereItDecides'
+import { ThreeSchedules } from './figures/ThreeSchedules'
+import { SixtyFourEpisodes } from './figures/SixtyFourEpisodes'
+import { HowOld } from './figures/HowOld'
+
+The repair of `count_divisors` in <LessonLink id="agents" /> took ten turns. Tasks now used in training run far longer. Moonshot describes [Kimi K3](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) (2026) working over hundreds or thousands of tool calls. Whatever judges such a task, a test suite or a rubric, usually speaks once, at the end.
+
+That causes two problems. Suppose an <Term id="episode">episode</Term> of 300 actions fails: which of them was at fault? And suppose 512 episodes start together, the quickest finishing in minutes and the slowest in hours: does the whole cluster wait for the last one?
+
+This lesson explains how learning is still possible in the first case and what it costs, and why the usual answer to the second leaves the model learning from text that a different model wrote. The two problems are connected. Long tasks need many episodes, so nobody can afford to wait, and the correction for not waiting fails precisely when episodes are long.
+
+## One score, many decisions
+
+A <Term id="long-horizon">long-horizon task</Term> is one where many actions come before the result that is scored. In the update of <LessonLink id="policy-gradients" />, the score multiplies the log-probability of the whole episode, which is a sum over everything the model wrote. A success therefore raises every choice in it, including the pointless ones and the mistakes that were later undone. A failure lowers every choice, including the good ones.
+
+The score also says very little. A pass or fail carries at most one bit. In TMax, an open recipe for training terminal agents from 2026 (described in the [TMin paper](https://arxiv.org/abs/2612.04874) from <LessonLink id="reward-hacking" />), an episode can use 64 tool calls and 65,536 tokens, and a run consists of 500 updates on 256 episodes each. If every episode is marked pass or fail, all 128,000 of them return at most 128,000 bits, or 16 kilobytes. The text they contain can run to billions of tokens.
+
+Working out which of many earlier actions caused an outcome is called <Term id="credit-assignment">credit assignment</Term>. The policy gradient does not do it within an episode. It does it only by comparing episodes: a choice that matters appears more often in successes than in failures, and a choice that does not matter appears equally often in both. In any finite batch, "equally often" holds only approximately. Some irrelevant choices will by luck have turned up more in the successes, and they get reinforced too.
+
+How much of an update is luck? Take a task with $T$ choices, each a fifty-fifty call between A and B. One of them settles the outcome, and the rest have no effect. The model makes $N$ attempts, and each is compared with the average of the group. In the figure, every row is an attempt, every column a choice, and the colour shows which option the update pushes toward.
+
+<WhoGetsCredit />
+
+The choice that matters is pushed the same way by every attempt. If A is right, every attempt that chose A succeeded and is pushed toward A. Every attempt that chose B failed, scored below the group average, and is pushed away from B, which is also toward A. On any other choice, a success may have taken A or B, so the pushes disagree and mostly cancel.
+
+They do not cancel completely. An average of $N$ pushes with random signs has a squared size of about $1/(N-1)$ of the squared push on the deciding choice, and there are $T-1$ such columns. So, measured by squared size, the share of the update that lands on the choice that matters is about
+
+$$
+\frac{N-1}{(N-1)+(T-1)}
+$$
+
+With 16 attempts that is 83% for 4 choices, 19% for 64 and under 6% for 256. The rest moves the model at random. To keep the share at one half, the number of attempts has to equal the number of choices.
+
+This example is generous. One choice settles everything, so its signal is as strong as it can be. If the right choice only raised the chance of success from 40% to 60%, its push would be a fifth as large, or one twenty-fifth by squared size, and the luck would stay about the same.
+
+Random movement is not harmless. It shifts behaviour that had nothing wrong with it. The defence is to take smaller steps or average over more episodes, and both cost generation, which is the expensive part of RL.
+
+<Check q="A task has 200 uncertain choices, one of which decides the result. You train on 16 attempts. How much of the update is luck, and how many attempts would bring that down to half?">
+
+About 93%, since the deciding choice gets 15 parts in 214. Bringing luck down to half takes about 200 attempts, one for each uncertain choice.
+
+</Check>
+
+## A transcript has fewer decisions than tokens
+
+By this count, an episode of 65,536 tokens looks hopeless. It is not, because $T$ counts *uncertain* choices. If the model gives a token 99.9% probability, it writes that token in nearly every attempt, whether the attempt succeeds or fails. There is almost nothing to compare, and almost nothing to push. The noise a two-way choice contributes is proportional to $p(1-p)$, which is largest at one half and vanishes near certainty.
+
+Take the 256 choices again. Keep the deciding one at fifty-fifty and let nine in ten of the others be made with 99% confidence. The deciding one now gets about 30% of the update in place of 6%. (The switch above the figure does this.)
+
+This helps only while the deciding choice itself stays open. Suppose the model picks the wrong option there with 99% confidence. Then 16 attempts contain no example of the right one about 85% of the time, and without an example there is nothing to compare. A confident mistake needs many more attempts, or a different starting point, before RL can correct it.
+
+Most of a transcript is near-certain: the syntax of a tool call, a file name copied from three lines earlier, the second half of a word. Here is part of the divisor repair, with each token shaded by how open the choice was.
+
+<WhereItDecides />
+
+The model wrote 94 tokens here, and together they add about as much noise as 20 fifty-fifty choices. The one that decides the outcome is *Stopping*. The loop then never reaches 6, so 6 is not counted at all, and the count for 36 comes out as 8 and not 9.
+
+The pieces in dashed outlines are the tool's output. They are part of the context, so the model reads them, but it did not choose them. They are left out of the update with the same kind of <Term id="loss-mask">loss mask</Term> that <LessonLink id="supervised-fine-tuning" /> used for the user's words. Without the mask, a successful episode would reinforce the text of the environment, and the model would be trained to predict what tools print. The report on [GLM-5](https://arxiv.org/abs/2602.15763) (2026) states the rule in one line: only model-generated tokens are optimized, and environment feedback is ignored in the loss.
+
+Even so, the number of real decisions grows with the task, and the number of episodes needed grows with it. There are ways to get more out of each episode, and each has a price.
+
+- **A value model.** The network from <LessonLink id="rlhf" /> that predicts the final score from a partial answer can also read a half-finished episode. If its prediction drops after an action, that action takes the blame. It is a second large model to train, and its credit is only as good as its predictions.
+- **Intermediate rewards.** Paying for a passing test along the way gives more signal per episode. It also gives the policy more to exploit (<LessonLink id="reward-hacking" />).
+- **Easier starts.** Short or partly solved tasks put fewer decisions between action and score. What is learned there still has to carry over to the long ones.
+
+What remains is volume: thousands of long episodes, generated as fast as the hardware allows.
+
+## The slowest episode sets the pace
+
+The simplest training loop is synchronous. Generate a batch of episodes with the current model, wait until all have finished, update, and repeat. Every episode is then written by exactly the model being trained, so the data is <Term id="on-policy">on-policy</Term>.
+
+Agent episodes differ widely in length. One finds the bug at once, another retries a failing build for an hour, a third gives up early. The batch ends when the last one does, and an episode that finishes much later than the others is a <Term id="straggler">straggler</Term>. The slowest of 64 is far slower than the average one, so most of the hardware spends most of its time idle. With more episodes in parallel it gets worse, because the maximum of a larger sample is larger.
+
+The figure starts with this case, called "Wait for all". Each thin row is one of 64 places where an episode can run, and orange is a place waiting for the others. Leave the other two modes until the next section, which explains them.
+
+<ThreeSchedules />
+
+At the starting spread, the synchronous cluster waits 78% of the time. Even when episodes have nearly equal lengths, it waits about a fifth.
+
+**Dropping the stragglers is worse than it looks.** Stopping every episode after a fixed time would fix the waiting. But long episodes are not a random sample. They are often the hard tasks, or the attempts that checked their work. A model trained only on what finishes early is trained toward work that finishes early. At the spread the figure starts with, the slowest tenth of episodes contain almost a third of all the work.
+
+The same bias can enter by accident. DeepSeek's machines can be taken away from a job at any moment, which interrupts whatever is being generated. The [DeepSeek-V4 report](https://arxiv.org/abs/2606.19348) (2026) points out that restarting those generations from scratch would be mathematically incorrect: short responses are more likely to survive between interruptions, so the training data would tilt toward them. DeepSeek logs every token as it is produced and resumes where it stopped.
+
+## Training without waiting
+
+There are two common ways to avoid the wait. Go back to the figure and switch to each as you read.
+
+**Asynchronous.** In <Term id="asynchronous-rl">asynchronous RL</Term>, some GPUs do nothing but generate and others do nothing but train. When an episode ends, its place immediately starts another. When enough episodes have collected, the trainer takes them, updates the model, and now and then sends the new weights across. GLM-5 trains its agents this way and sends the weights after a fixed number of updates, which it does not state. In the figure, 51 of the 64 places generate and 13 train, and the orange at the bottom is the training hardware waiting for enough episodes.
+
+**Pause and resume.** Kimi K3 uses one set of GPUs for both jobs, in turns. Generation stops as soon as a set fraction of the episodes has finished. The model trains on the tasks whose attempts have all finished, because each attempt is compared with the average of its group. The unfinished episodes continue at the start of the next round. This only works if an episode can be frozen: the state of the sandbox and the model's cache for the conversation both have to be kept. Moonshot reports saving a sandbox in 133 milliseconds and restoring one in 49.
+
+In both designs, an episode may begin under one version of the model and end under a later one. By the time it is used for training, the model has moved on. The number of updates since the version that generated the data is its <Term id="staleness">staleness</Term>. The figure colours each episode by its staleness, and the stalest are mostly long ones.
+
+At the starting settings, asynchronous training cuts the waiting from 78% to about 4%, and pause and resume cuts it to about 21%. In return, the data is on average 1.6 versions old in the first and 1 version old in the second. Waiting has been exchanged for data from the wrong model.
+
+## Two reasons the data comes from another model
+
+The policy gradient averages over episodes drawn from the current model. Learning from data that another distribution produced is <Term id="off-policy">off-policy</Term> learning. In a large RL run, this happens for two separate reasons.
+
+**The weights are old.** This is staleness. A lab could avoid it by waiting for every episode, and accepts it to keep the hardware busy.
+
+**The arithmetic is different.** <LessonLink id="rl-in-practice" /> met this effect when higher precision in a single layer raised the ceiling of a run. Suppose the GPUs that generate and the GPUs that train hold identical weights. The software that generates text is built for speed, and the software that trains is built to compute gradients. They use different precision, order their additions differently and group requests differently, and floating-point sums depend on the order. So they give slightly different probabilities to the same token. This is the <Term id="sampler-trainer-mismatch">sampler-trainer mismatch</Term>.
+
+In a mixture-of-experts model, a rounding difference can also tip the router into sending a token to a different expert, which turns a tiny difference into a larger one. A [2025 study](https://arxiv.org/abs/2510.11370) found that the sampler and the trainer did choose different experts for the same text. It made training stable by recording the sampler's choices and replaying them in the trainer. (Changed weights move the choices as well. After each update, the Qwen team saw about 10% of the chosen experts change for the same text, and replayed the old choices for that reason.)
+
+In 2025, [Horace He and colleagues](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) at Thinking Machines asked one model 1,000 times to talk about Richard Feynman, at temperature 0, where the answer should always be the same. They got 80 different texts. All agreed for 102 tokens. At the next one, 992 wrote that he was born in "Queens, New York" and 8 in "New York City". The cause was the grouping. A request is processed together with whatever other requests arrive at that moment, and the size of the group changes the rounding. Here one piece of software disagreed with itself. The trainer is a different piece of software, so its probabilities differ from the sampler's for this reason and for others.
+
+Then they trained an 8-billion-parameter model with RL on maths problems. Without any correction for the mismatch, the reward collapsed partway through the run. When each sample was reweighted by the ratio of the two probabilities (the importance weight of the next section), training was stable, and the KL divergence between sampler and trainer stayed near 0.001 per token. When they rebuilt both sides to agree to the last bit, the divergence was exactly zero, and training was stable with no correction at all.
+
+The two sources also behave differently over time. A [2026 study](https://arxiv.org/abs/2610.40945) separated them by comparing three probabilities for each token: from the sampler with its old weights, from the trainer's software with those same old weights, and from the trainer's software with its current weights. The gap between the first two is purely numerical, because the weights are the same. The gap between the last two is purely staleness, because the software is the same. In these runs the sampler kept its starting weights throughout, which shows what happens between two weight transfers.
+
+The numerical part stayed roughly constant. The gap from old weights grew, for two reasons. The model was being trained, so it moved away from the sampler. And an update computed from old data is slightly wrong, which adds to the movement and makes the next update worse. Sending new weights to the sampler resets this gap. It does nothing for the numerical one, and the authors find that a correction which stabilizes one can fail for the other. Their main experiments used small models (0.6 and 1.7 billion parameters, with a single-run check at 8 billion) and lasted 40 updates.
+
+## Correcting for the wrong model
+
+The standard correction is the <Term id="importance-weight">importance weight</Term> of <LessonLink id="rlhf" />. Weight each episode by how likely the current model is to write it, divided by how likely the sampler was. Episodes the current model would write more often count for more. On average, this gives exactly the right gradient.
+
+For a whole episode, that ratio is a product over all its tokens. Suppose the two models differ very little: on each token the logarithm of the ratio is a small random number, as often up as down, with a typical size of 0.03. (For small differences, the KL is about half the squared size of the log-ratio. The healthy value above, 0.001 per token, therefore corresponds to about 0.045.) If these differences are independent, their sum grows with the square root of the length.
+
+- After 1,000 tokens, the log-weight has a spread of 0.95. An episode one standard deviation above the average counts about 7 times as much as one that far below.
+- After 10,000 tokens, the spread is 3. The same two episodes now differ by a factor of about 400.
+
+The models are as close as before. Only the length has changed.
+
+The usual way to count this is the <Term id="effective-sample-size">effective sample size</Term>, $(\sum w)^2 / \sum w^2$. It is the number of equally weighted episodes that would give an estimate about as precise. If all weights are equal, it is the size of the batch. If one weight dominates, it is 1.
+
+<Check q="The difference per token stays the same, and episodes grow from 1,000 to 10,000 tokens. What happens to the effective size of a batch of 64?">
+
+It collapses. The variance of the log-weight grows in proportion to length, so it is ten times as large, and the weights themselves are exponentials of it. In the simulation below, the effective size falls from about 31 to about 4.
+
+</Check>
+
+In the figure, the area of the rectangle is the total influence on one update, and each tile is an episode's share.
+
+<SixtyFourEpisodes />
+
+This is where the two halves of the lesson meet. Long episodes already needed large batches because each carries so little signal. Exact importance weights then shrink the batch, and they shrink it most for long episodes.
+
+[Huang and colleagues](https://arxiv.org/abs/2602.17616) (2026) measured this effective size during training and found that it collapses shortly before training does. Their runs varied how old the data was, not how long the episodes were. The effect of length is the calculation above.
+
+### Three ways to keep the update steady
+
+The exact weight is right on average, and on long episodes it is too unsteady to use. Labs intervene in three places: in the weight itself, in how far the model has moved from the one that wrote the data, and in the rounding. The three can be combined. GLM-5 uses the first two.
+
+**Make the weight less extreme.** This does not remove either source. It limits the damage from both, because the ratio between the current model and the sampler contains old weights and rounding together.
+
+- *Per token.* Give each token its own ratio and skip the product, so that nothing builds up with length. This is the usual choice. It ignores that the text *before* the token also came from another model.
+- *Averaged over the response.* <LessonLink id="rl-in-practice" /> mentioned a loss from the Qwen team that is defined on whole responses and trained normally where token weights did not. It is called [GSPO](https://arxiv.org/abs/2507.18071). It keeps one weight per response, but averages the log-ratio over the tokens where the exact weight adds it up. In the example above, the sum over 10,000 tokens has a spread of 3, and the average has a spread of 0.0003.
+- *Limited.* Cap any ratio that is too large, or leave the token out. GLM-5 ignores every token whose ratio falls outside a band around 1.
+
+All three accept the same kind of bias. The weight no longer makes up for the whole difference between the two models, so the update is slightly wrong on average.
+
+**Keep the data closer to the model.** This treats old weights and leaves the rounding as it is. If the model has moved less since the text was written, every kind of weight stays nearer to 1.
+
+- *Drop old episodes.* GLM-5 discards an episode if the oldest version that wrote part of it is too old. The rule falls mostly on long episodes, so it brings back some of the bias from dropping stragglers.
+- *Penalize movement.* Kimi K3 adds a penalty on each token for moving its probability away from the value it had when the token was written. The update then serves the penalty as well as the reward, and the model is held back even where the reward favours a change.
+- *Take smaller steps when the effective size falls.* Huang and colleagues do this. It adds no bias, but the model learns more slowly while the steps are small.
+
+**Remove the rounding difference.** Make sampler and trainer agree to the last bit, as in the Thinking Machines experiment. This removes one source completely and adds no bias. It costs some speed, and it does nothing about old weights, so a run that does not wait still needs one of the other two.
+
+Making the weight less extreme was not enough in the tests of Huang and colleagues. They trained a 1.5-billion-parameter model on data 12 updates old, and limited the ratios of whole episodes, of single tokens and of averages over the response. None of these reliably prevented collapse. Training stayed stable with their own method, which combines the smaller steps with a baseline chosen to reduce the variance of the weighted update.
+
+<Deeper title="What is known about each method">
+
+**Token weights have a limit.** In the study that separated the two sources, they failed on the 1.7-billion-parameter model once old weights had spread them so far that the effective number of tokens fell below half.
+
+**The case for averaging.** The Qwen team argues that the ratio of a single token is mostly noise, and that this noise builds up over long responses.
+
+**Penalties.** Kimi K3's authors say that theirs tolerates very stale data, but they publish no comparison. Huang and colleagues tested a related penalty, subtracted from the reward, on the 1.5-billion-parameter model. It did not prevent collapse.
+
+**Smaller steps and the baseline.** Each part of Huang and colleagues' method helped alone, and the two worked best together.
+
+</Deeper>
+
+<Deeper title="Changing the weights in the middle of a sentence">
+
+[PipelineRL](https://arxiv.org/abs/2509.19128) (2025) does not wait for an episode to end before updating the sampler. New weights arrive while text is being generated, and the next token comes from the new model. The end of an episode is then always fresh, and only its beginning is stale. The price is an episode that no single model wrote.
+
+</Deeper>
+
+<Deeper title="When the episode is longer than the context">
+
+An agent that fills its context summarizes the history and continues from the summary (<Term id="compaction">compaction</Term>). For training, this cuts one episode into several segments. [CompactionRL](https://arxiv.org/abs/2607.05378) (2026) trains the summaries too, with the same final reward. It uses a value model, and methods of this kind usually let credit fade with the distance between an action and the reward. If each segment is treated as ending in the reward, an early action looks much closer to the outcome than it was and receives too much credit. CompactionRL corrects for the real distance. The authors say the method is used in training GLM-5.2.
+
+</Deeper>
+
+## How old can the data be?
+
+The authors of [AReaL](https://arxiv.org/abs/2505.24298), an asynchronous system from 2025, measured both sides of the exchange. They trained a 1.5-billion-parameter model on maths, allowing data up to a fixed number of versions old, with and without a correction. (Their correction limits how far each token's probability can move, a variant of the clipping in <LessonLink id="rlhf" />.)
+
+<HowOld />
+
+With the correction, data up to 8 versions old cost at most one point on this test (and at most two on the paper's other three), and the system processed almost three times as many tokens per second as with fresh data. Most of that speed came from the first two versions of delay. Beyond 8 the corrected score on this test slips, to 38.7 at 16 and 36.9 with no limit.
+
+Without the correction, the collapse at 4 versions followed by a partial recovery at 8 is odd. The same dip appears in the paper's other three benchmarks, so it belongs to that training run and not to the test. A single unstable run is enough to call uncorrected training unreliable, and too little to rank 4 below 8.
+
+<Note kind="contested" title="how much delay is safe">
+
+These are single answers to maths problems, not agent episodes. Huang and colleagues report stable training on data 128 updates old, using their own method on maths. On a task with tool calls and longer episodes, they went only to 2 updates. The delays that large agentic runs tolerate are mostly unpublished: GLM-5 mentions a limit and does not say what it is.
+
+</Note>
+
+## One long run, or several
+
+Costs like these also affect how a lab divides the work. Coding episodes may take hours and search episodes minutes, and each may need its own batch size, staleness limit and step size. Labs differ in how much they put into one run.
+
+GLM-5 mixes domains within a stage and runs the stages one after another. Mathematics, science, code and tool use share the reasoning stage. Software, terminal and search tasks share the agentic stage that follows, and a stage for general tasks such as writing and translation comes last. Its authors report that each new stage can wear away what earlier ones taught. DeepSeek-V4 and Kimi K3 train separate models by domain and by level of effort. Separate runs can be tuned separately, and one that collapses does not take the others with it. None of the three reports gives a controlled comparison.
+
+Both routes end with skills spread over several models. In one case they are the specialists. In the other they are the checkpoints from earlier stages, which still have what the latest model has lost. A user wants all of it in a single model, and training one from the beginning on everything would repeat the expense. All three labs finish with the same tool, and <LessonLink id="distillation" /> is about how it lets one model take over what several others have learned.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Stable Asynchrony: Variance-Controlled Off-Policy RL for LLMs', by: 'Huang et al.', year: 2026, url: 'https://arxiv.org/abs/2602.17616', note: 'Effective sample size collapsing before training does. The best next read on why long episodes and importance weights do not mix.' },
+  { title: 'Defeating Nondeterminism in LLM Inference', by: 'He and Thinking Machines Lab', year: 2025, url: 'https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/', note: 'Why temperature 0 gives 80 different answers, and RL with and without exact agreement between sampler and trainer.' },
+  { title: 'AReaL: A Large-Scale Asynchronous Reinforcement Learning System for Language Reasoning', by: 'Fu et al.', year: 2025, url: 'https://arxiv.org/abs/2505.24298', note: 'Table 2 and Figure 5: scores and throughput at different staleness limits.' },
+  { title: 'On the Origin and Evolution of Training-Inference Mismatch in LLM Reinforcement Learning', by: 'Li, Zhou and Lan', year: 2026, url: 'https://arxiv.org/abs/2610.40945', note: 'Separates rounding from old weights and follows both through training.' },
+  { title: 'GLM-5: from Vibe Coding to Agentic Engineering', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Section 4.1: asynchronous training, masking and discarded episodes. Sections 3.2 to 3.5: the stages, and recovering skills lost between them.' },
+  { title: 'Kimi K3 technical report', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 4.1.2: pausing and resuming episodes, and the penalty on each token. Section 5.3: the systems behind it.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 5.2.3: why interrupted generations must be resumed. Section 5.1.1: separate specialists.' },
+  { title: 'Group Sequence Policy Optimization', by: 'Zheng et al.', year: 2025, url: 'https://arxiv.org/abs/2507.18071', note: 'Section 4.1: one averaged ratio per response. Section 5.3: how updates change the choice of experts.' },
+  { title: 'Stabilizing MoE Reinforcement Learning by Aligning Training and Inference Routers', by: 'Ma et al.', year: 2025, url: 'https://arxiv.org/abs/2510.11370', note: 'Sampler and trainer choosing different experts, and replaying the choices.' },
+  { title: 'PipelineRL', by: 'Piché et al.', year: 2025, url: 'https://arxiv.org/abs/2509.19128', note: 'New weights during generation.' },
+  { title: 'CompactionRL', by: 'Li et al.', year: 2026, url: 'https://arxiv.org/abs/2607.05378', note: 'Training through summaries of the context.' },
+  { title: 'TMin', by: 'Khan et al.', year: 2026, url: 'https://arxiv.org/abs/2612.04874', note: 'Describes the size and cost of the TMax recipe.' },
+]} />

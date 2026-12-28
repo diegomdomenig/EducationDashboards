@@ -1,0 +1,163 @@
+import { Merges } from './figures/Merges'
+import { LanguageCost } from './figures/LanguageCost'
+import { DrawTree, CoolTree } from './figures/AnswerTree'
+import { ManyDocuments } from './figures/ManyDocuments'
+import { TwoCoins } from './figures/TwoCoins'
+import { Decoding } from './figures/Decoding'
+
+Give Qwen2.5 1.5B, fresh from pretraining, the text "How many positive divisors does 360 have?" and let it write. Once, it wrote "(A) 16 (B) 24 (C) 30" and moved on to a passage headed "Nature of Metals". Another time it produced the page furniture of an exam-preparation forum. Another time it began to factorize 360. The text it was given was the same each time, and so were its weights.
+
+None of these is a malfunction. But if one model and one prompt give all three, what is the model's answer? To say, we need to know what units it writes in and what happens when it writes them one after another. This lesson covers both, then shows how the prompt and the sampling settings change what comes out, and why neither the most probable text nor a plain sample reads like ours.
+
+## The pieces are fixed before training, by counting
+
+A model reads and predicts <Term id="token">tokens</Term>, entries in a fixed vocabulary. What should the entries be? Single characters make every text long, and each token costs a step of computation. Whole words keep texts short but leave no way to write a word that is not on the list.
+
+The usual compromise comes from file compression. In 1994 a programmer named Philip Gage [published a method in the *C Users Journal*](https://jacobfilipp.com/DrDobbs/articles/CUJ/1994/9402/gage/gage.htm) that finds the most frequent pair of adjacent bytes, replaces it with a single new symbol, and repeats. Two decades later, Sennrich and colleagues [used the same loop to build a vocabulary](https://arxiv.org/abs/1508.07909) for machine translation. This is <Term id="bpe">byte-pair encoding</Term>. Start from single bytes, so that nothing is unwritable, and keep merging until the vocabulary reaches the size you want. Frequent strings end up as one token and rare ones as several.
+
+<Merges />
+
+The result is a <Term id="tokenizer">tokenizer</Term>, and it is frozen before the model sees any text. Qwen2.5's output layer [has 151,936 entries](https://huggingface.co/Qwen/Qwen2.5-1.5B/blob/main/config.json), and every prediction is a distribution over all of them. The tokenizer and the model are built separately, often on different text, so they can disagree about what is common. The string " SolidGoldMagikarp" had its own token in the vocabulary of GPT-2 and GPT-3. Asked to repeat it, one GPT-3 model [answered "distribute"](https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation). The likely reason is that the string had been frequent enough to earn a token and then hardly appeared in the text the model was trained on.
+
+A few entries are <Term id="special-token">special tokens</Term>, which ordinary text cannot produce. The one that matters here marks the end of a document. It gives the model a way to stop.
+
+## The boundaries are invisible, and they cost something
+
+**Digits.** Before any merging, a tokenizer usually splits text by a hand-written rule, and merges never cross those splits. [GPT-4's rule](https://github.com/openai/tiktoken/blob/main/tiktoken_ext/openai_public.py) takes digits in runs of up to three, starting from the left. So 7560 becomes 756 and 0, while 7,560 becomes 7, a comma and 560.
+
+This matters for addition. In 7560 + 240 the numbers arrive as 756, 0 and 240. The hundreds digit of 7560 is the middle digit of its first token, while the hundreds digit of 240 is the first digit of its token. Digits of the same place value do not line up, and how far they are shifted depends on the length of each number. Commas force the groups to be counted from the right. The number 7,560 then contains 560 as one token, which matches 240 digit for digit. Singh and Strouse [tested this on the 2023 models](https://arxiv.org/abs/2402.14903): with commas, addition accuracy rose from 75.6% to 97.8% for GPT-3.5 and from 84.4% to 98.9% for GPT-4. The sums were the same. Other models avoid the uneven groups with a different rule: Qwen2.5's splits off every digit, so each one is its own token.
+
+**Spelling.** In GPT-4's tokenizer, " strawberry" with its leading space is a single token. The model receives an entry number, and nothing in that number says how many r's the word has. Its spelling has to be learned as a fact about the token. Models do learn most of these facts and can often recite them, but they [use them unreliably](https://arxiv.org/abs/2409.15452) when asked to change the letters of a word. The developers of a model that reads bytes tested it on replacing one letter with another. It [got 48.7% right, and the Llama 3 model of the same size that they compared it with got 0.4%](https://arxiv.org/abs/2412.09871).
+
+**Languages.** Merges go to whatever is frequent in the tokenizer's own training text. A language that is rare there stays close to raw bytes, so the same sentence takes more steps to read and to write. The sentence below takes 33 tokens in English. In Burmese it takes 726 with GPT-2's tokenizer and still 134 with GPT-4o's, from five years later.
+
+<LanguageCost />
+
+Byte-level models that learn their own grouping have [matched Llama 3 at equal training compute](https://arxiv.org/abs/2412.09871), up to 8 billion parameters. Whether they will replace tokenizers is open. The large models this course follows still use them.
+
+## Drawing one token at a time draws a whole answer
+
+A model supplies probabilities for the next token. To get text, draw one token according to those probabilities, append it, and run the model again on the longer text. Repeat until it draws the end token or reaches a length limit. This is <Term id="sampling">sampling</Term>.
+
+The loop is much older than neural language models. In 1948 Claude Shannon [ran it by hand](https://archive.org/details/bstj27-3-379). His model of English was "which word follows this word", and his probabilities were a book: open it at random, find the current word, write down the word after it, open another page. He got "The head and in frontal attack on an English writer that the character of this point is therefore another method for the letters". A language model runs the same loop with a much longer memory.
+
+A drawn token is treated exactly like a given one. The model does not know that it chose it, and the loop has no step for taking it back.
+
+Now apply the chain rule from <LessonLink id="next-token-prediction" />. If $x$ is the text we supplied and $y$ is everything the model writes up to the end token, the probability of getting $y$ is the product along the way:
+
+$$
+p(y\mid x)=\prod_t p(y_t\mid x, y_1,\dots,y_{t-1})
+$$
+
+Every possible answer has such a probability, and as long as the model always stops eventually, they sum to 1. (From here on $p$ is the model's own distribution, which the last lesson called $q$, and $x$ is only the part we supplied.) The next-token model and the loop together define a <Term id="response-distribution">distribution over responses</Term>.
+
+One case is small enough to see whole. Show the same Qwen model three solved cases (12 has 6 divisors, 100 has 9, 84 has 12) and then "360" with the answer left blank. Now it replies with a bare number. Qwen2.5 gives each digit its own token, so a two-digit answer is two draws. (Strictly there is a third, for stopping, but after two digits the model stops with probability above 99%, so we leave it out.)
+
+<Check q="The first digit is 2 with probability 0.367, and after a 2 the next digit is 4 with probability 0.828. How often will this model answer 24? What will you probably see if you ask once?">
+0.367 × 0.828 = 0.304, so about 3 times in 10. If you ask once, you will probably see something else. The next figure shows what: the most likely single answer is 18, which is wrong.
+</Check>
+
+<DrawTree />
+
+So "does the model know how many divisors 360 has?" has a graded answer. It says 24 about 30% of the time. Asking once and marking the reply right or wrong reports one draw and hides the rest.
+
+<Note kind="key" title="A model is a distribution over whole responses">
+
+What a user sees is one sample from it. Accuracy is the probability it gives to correct responses, and typical length or tone are likewise properties of the whole distribution, which one sample cannot show. The training stages that follow pretraining can all be described as moving its probability from some responses to others.
+
+</Note>
+
+## The prompt chooses the distribution
+
+The bare question gave a quiz, a forum page and a factorization. The tree gave a number every time. The weights did not change. What changed was $x$, the text being continued, which is called the <Term id="prompt">prompt</Term>.
+
+A model that has only been pretrained is a <Term id="base-model">base model</Term>, and what it has learned is to continue documents. Nothing in pretraining marks a piece of text as a request. A prompt works by being the beginning of some kind of document, and the model spreads its probability over the ways such documents go on. Many documents that contain a question do not go on to answer it.
+
+In the next figure 200 dots show where the responses go, and the prompt is the only thing that changes.
+
+<ManyDocuments />
+
+After the bare question, only 43 of 200 responses state a count, and 12 of those say 24. Set as an exam problem, 118 state a count and 20 say 24. The exam prompt made the model far more willing to state a number, and under both prompts most of the numbers are wrong. Whether it also changed how often a stated number is right cannot be told from these samples: 12 of 43 and 20 of 118 are too close for counts this small, and many responses were cut off before they reached an answer.
+
+Solved cases settle the format completely. Putting them in the prompt is called <Term id="few-shot">few-shot prompting</Term>, and it became famous with GPT-3. On three-digit addition, the 175-billion-parameter model [scored 34.2% from a description of the task, 65.5% with one solved example and 80.4% with several](https://arxiv.org/abs/2005.14165). No weight was updated. How a fixed network can pick up a task from its input is the subject of <LessonLink id="in-context-learning" />.
+
+In the last setting the solved cases show their working on one line, and 24 becomes *less* likely: 39 of 200 sampled responses, or about 20%, against the exact 30% with bare answers. That gap is too large to be sampling noise. The model copies the format, writes "(3+1)(2+1)(1+1) =", and then has to produce the product in one step. It mostly says 30, 48 or 36. The last lesson met something similar when a factorization placed in front of the sentence made 24 less likely, and it could not say where the probability went. Here the replies can be read, and nearly all the others are wrong numbers.
+
+In a separate run the solved cases also wrote out the product, and we supplied "4 × 3 × 2 =" for 360 ourselves. Then 24 had a probability above 99.9%. The multiplication was within reach once the factors were on the page. Whether the model would write them correctly unaided is a separate question. Why written steps change what the same weights can do is taken up in <LessonLink id="chain-of-thought" />.
+
+## Settings reshape the distribution without adding knowledge
+
+The prompt changes which distribution you get. Two settings then change how it is sampled.
+
+The network's raw outputs are scores called <Term id="logit">logits</Term>, and softmax turns them into probabilities. <Term id="temperature">Temperature</Term> divides the logits by $T$ first, which makes each token's probability proportional to $p_i^{1/T}$, where $p_i$ is its probability at $T=1$. At $T=0.5$, for example, every probability is squared and then rescaled, so a first digit that was 17 times as likely as another, as 2 is compared with 4, becomes about 300 times as likely. Below 1 the leaders gain, above 1 the rest do, and as $T$ approaches 0 the model always takes its top choice, which is <Term id="greedy-decoding">greedy decoding</Term>.
+
+<Term id="top-p">Top-p sampling</Term> cuts instead of tilting. It keeps the smallest set of tokens whose probabilities add up to a chosen threshold, also written $p$, drops the rest, and rescales what is left.
+
+<CoolTree />
+
+Cooling helps the right answer at first. Its share rises from 30% at $T=1$ to 42% at $T=0.3$, because scattered errors such as 32 and 36 lose theirs. Then it collapses. At $T=0$ the model says 18 every time. **Low temperature removes the scattered errors and keeps the favourite one.** Temperature 0 is often described as the accurate setting. It is accurate only when the model's favourite is right. What it guarantees is the same path each time.
+
+At no setting does 24 overtake 18. The model prefers 1 to 2 as the first digit, and 18 is also the more concentrated of the two branches, so sharpening each step cannot reverse them. On other trees the order of whole answers can change, as the box at the end of this section shows. In neither case has the model learned anything about 360.
+
+Why cut the tail at all? A vocabulary holds tens of thousands of tokens that would be wrong at any given point. Each gets a tiny probability, and a token seen only a few times in a context, or never, gives the model little to estimate that probability from. Holtzman and colleagues, who proposed top-p, [call this the unreliable tail](https://arxiv.org/abs/1904.09751): together these tokens receive more probability than they should, and a long answer draws from them again and again. Suppose 2% of the probability lies in a bad tail. A 100-token response then avoids it only 13% of the time ($0.98^{100}$). No step takes a bad token back, so everything after it continues a text that contains it.
+
+The cut has its own cost. A correct but unusual token can fall below the line, and then every answer that needs it becomes impossible.
+
+<Deeper title="Why per-token temperature is not temperature on answers">
+
+Sharpening the distribution over whole answers would mean sampling $y$ in proportion to $p(y\mid x)^{1/T}$, with one normalizing constant over all answers. The usual setting normalizes at every step instead, so it cannot see how the probability divides further down.
+
+Suppose branch A has probability 0.6 and then splits evenly over ten endings, 0.06 each. Branch B has 0.4 and a single ending. Greedy decoding goes down A, yet the most probable answer is B.
+
+Cooling step by step therefore reorders the answers. At $T=1$, B is more than six times as likely as any one ending of A (0.4 against 0.06). As $T$ approaches 0 the first step always picks A, so each ending of A rises toward 0.1 while B falls to 0. Below about $T=0.18$ every ending of A is more likely than B. Temperature on whole answers would have kept B in front throughout.
+
+Finding the most probable answer requires a search. Beam search, which keeps the best few partial texts at each step, is an approximate one.
+
+</Deeper>
+
+## Why neither extreme reads like human text
+
+That leaves two extremes: always write the most probable text, or sample the model exactly as it is. Both fail, for different reasons.
+
+<Check q="A real coin lands tails 10% of the time. A model of it believes 13%. You may change only the sampling temperature. What do its sequences look like at $T=1$, and at $T=0$?">
+At 1 they have too many tails, about 13 in 100. At 0 they have none. Some temperature in between gives the right number.
+</Check>
+
+<TwoCoins />
+
+**The most probable sequence is not typical, even for a perfect model.** Toss the real coin 100 times. The single most probable sequence is all heads. Any particular sequence with ten tails is billions of times less probable, but there are so many of them that 94% of samples have between 5 and 15 tails. The all-heads row has no tails at all, and fewer than one real row in 30,000 looks like that. It is the most probable single row and still a very unusual one. Text is similar. Writers regularly make improbable choices, because those are the ones that carry information, and a text that never does so is strange as a whole even though each step was the safest.
+
+**A plain sample is faithful to the model, including its mistakes.** The model's coin has too many tails because its belief is wrong. One temperature repairs it exactly, because it makes the same error at every toss. A language model makes a different error in every context, so for text a temperature or a cut is only a patch.
+
+Holtzman and colleagues also [measured both failures](https://arxiv.org/abs/1904.09751) on GPT-2 Large. They compared its continuations of web pages with what people had written, scoring each by its <Term id="perplexity">perplexity</Term> under the same model, which is how surprised the model is by the text. Two of the methods use top-k, which keeps a fixed number of tokens at each step where top-p keeps a fixed share of the probability.
+
+<Decoding />
+
+Methods that maximize probability produced text far less surprising than ours, and it often got stuck in a loop. Plain sampling overshot. Top-p at 0.95 came closest to the human level.
+
+If the model were perfect, its samples would be as surprising to it as human text is, on average. The gap therefore shows that its probabilities are wrong. The direction fits the unreliable tail: the model gives unlikely tokens more probability than people do, so its samples contain more of them than human text does, as the model's coin gave too many tails. (The gap is a symptom of the <Term id="model-error">model error</Term> defined in the last lesson, not a measure of it. That was the extra cost of predicting real text.)
+
+The loops are a further fault. The paper finds that a phrase becomes more probable each time it is repeated, so a loop feeds itself.
+
+This holds for open-ended writing. Where the output is tightly constrained by the input, as in translation, greedy decoding or a narrow beam search works much better. Even there, searching harder for the true maximum brings the failure back. When Stahlberg and Byrne [searched a translation model exhaustively](https://arxiv.org/abs/1908.10090) in 2019, its single most probable translation was the empty one for more than half of the test sentences.
+
+The best setting also depends on the model. DeepSeek-R1, released in 2025, [ships with](https://huggingface.co/deepseek-ai/DeepSeek-R1/blob/main/generation_config.json) temperature 0.6 and top-p 0.95. For DeepSeek-V4-Pro, from 2026, the [recommended settings](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) are 1.0 and 1.0, which means sampling the distribution as it is. The model card gives no reason. One reading is that training after pretraining has already done the reshaping.
+
+## What we have not opened
+
+Everything here treated the model as a box that takes a text and returns probabilities. Look again at the prompt with three solved cases. To give 24 its 30%, something had to carry information from "divisors", from "360" and from the pattern of the examples to the last position, where the next digit is predicted. <LessonLink id="attention-residual-stream">The next lesson</LessonLink> opens the box and shows how information moves from one position to another, using a sentence for which researchers have traced the route in detail. How a model picks up the pattern of the examples comes two lessons after that, in <LessonLink id="in-context-learning" />.
+
+<Sources items={[
+  { title: 'A New Algorithm for Data Compression', by: 'Philip Gage', year: 1994, url: 'https://jacobfilipp.com/DrDobbs/articles/CUJ/1994/9402/gage/gage.htm', note: 'Byte-pair encoding as a file compressor.' },
+  { title: 'Neural Machine Translation of Rare Words with Subword Units', by: 'Sennrich, Haddow and Birch', year: 2015, url: 'https://arxiv.org/abs/1508.07909', note: 'Byte-pair encoding for text, and the toy vocabulary in the first figure.' },
+  { title: 'Tokenization counts', by: 'Singh and Strouse', year: 2024, url: 'https://arxiv.org/abs/2402.14903', note: 'Digit grouping and addition. In later GPT-4 versions the gap narrowed and then widened again.' },
+  { title: 'Language Model Tokenizers Introduce Unfairness Between Languages', by: 'Petrov et al.', year: 2023, url: 'https://arxiv.org/abs/2305.15425', note: 'The language gap measured across 200 languages.' },
+  { title: 'Byte Latent Transformer', by: 'Pagnoni et al.', year: 2024, url: 'https://arxiv.org/abs/2412.09871', note: 'A model without a fixed tokenizer. The letter-replacement scores are in Table 3; the comparison is the developers\' own.' },
+  { title: 'CUTE: Measuring LLMs\' Understanding of Their Tokens', by: 'Edman, Schmid and Fraser', year: 2024, url: 'https://arxiv.org/abs/2409.15452', note: 'Models know how their tokens are spelled and struggle to use it.' },
+  { title: 'SolidGoldMagikarp', by: 'Rumbelow and Watkins', year: 2023, url: 'https://www.lesswrong.com/posts/aPeJE8bSo6rAFoLqg/solidgoldmagikarp-plus-prompt-generation', note: 'Tokens that models could hardly use, and a hypothesis about why.' },
+  { title: 'A Mathematical Theory of Communication', by: 'C. E. Shannon', year: 1948, url: 'https://archive.org/details/bstj27-3-379', note: 'Section 3 samples English from tables of letter and word frequencies. Typical sequences are here too.' },
+  { title: 'Language Models are Few-Shot Learners', by: 'Brown et al.', year: 2020, url: 'https://arxiv.org/abs/2005.14165', note: 'GPT-3. The arithmetic results are in Table 3.9.' },
+  { title: 'The Curious Case of Neural Text Degeneration', by: 'Holtzman et al.', year: 2019, url: 'https://arxiv.org/abs/1904.09751', note: 'Top-p sampling, and why maximizing probability fails for open-ended text.' },
+  { title: 'On NMT Search Errors and Model Errors', by: 'Stahlberg and Byrne', year: 2019, url: 'https://arxiv.org/abs/1908.10090', note: 'Exact search in translation, and the empty translations it finds.' },
+  { title: 'Qwen2.5 Technical Report', by: 'Qwen Team', year: 2024, url: 'https://arxiv.org/abs/2412.15115', note: 'The family of the model sampled in this lesson.' },
+]} />

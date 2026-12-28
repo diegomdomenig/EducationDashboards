@@ -1,0 +1,200 @@
+import { TwoLayers } from './figures/TwoLayers'
+import { RepeatCliff } from './figures/RepeatCliff'
+import { HeadsConnect } from './figures/HeadsConnect'
+import { WhichRule } from './figures/WhichRule'
+import { WrongLabels } from './figures/WrongLabels'
+
+Here is a complete prompt:
+
+```
+8 → 4
+10 → 4
+12 → 6
+16 → 5
+360 →
+```
+
+Nothing in it states a rule. A reader who continues with 24 has worked out that each arrow leads to the number of divisors. If a language model writes 24, it has done something similar, and not one of its weights has changed.
+
+The effect of examples can be large. In 2020 the makers of GPT-3 asked it to recover words with random symbols pushed between the letters, such as "s.u!c/c!e.s s i/o/n". The 175-billion-parameter model [got 8% right with no examples, 45% with one and 67% with a hundred](https://arxiv.org/abs/2005.14165).
+
+This lesson explains what the examples can do to a network that is already fixed. It follows one mechanism in full, two attention heads that continue a pattern they have never seen. Then it turns to what examples tell a model about the task, and how to test whether a model learned something from its prompt or only recognized something it knew.
+
+## The weights are fixed, the computation is not
+
+"Learning" has two meanings that usually go together. It can mean a lasting change in the learner, or it can mean doing better after seeing more data. <Term id="in-context-learning">In-context learning</Term> is the second without the first. The examples enter as input, they change the <Term id="activations">activations</Term>, and the changed activations produce a different prediction. When the context ends, nothing is left.
+
+No special task is needed to see it. If a model uses its context, it should predict the 500th token of a document better than the 50th. The difference between those two losses is a simple measure of in-context learning, used again below.
+
+The question is which computation turns earlier tokens into better predictions. Begin with a prompt that memory cannot solve.
+
+## Two heads can continue a pattern nobody has seen
+
+Take five nonsense words and begin to repeat them:
+
+`vek tor lim osk pru vek tor lim`
+
+The next word should be `osk`. No statistic from training says so, because this sequence has never existed. The rule that works is: find the last time the current word appeared, look at what came after it, and predict that.
+
+An <Term id="attention-head">attention head</Term> seems well suited to this. The last position holds `lim`. It should read from the position holding `osk` and copy what it finds. The difficulty is finding it.
+
+<Check q="A head at the second `lim` should read from `osk`. A head finds its source by matching a query against keys, and each key is computed from the vector at that position. What must be in the vector at `osk` for the match to succeed?">
+That the word before it was `lim`. The vector at `osk` starts out saying which word it is and, in many models, where it stands. It does not say which word came before. An earlier layer has to add "I come after lim".
+</Check>
+
+What makes `osk` the right source is its neighbour, and a word's own <Term id="embedding">embedding</Term> says nothing about its neighbours. If every repeat had the same length, one layer could look back a fixed distance. To find a repeat at any distance it needs a note about the neighbour, and one layer cannot both write the note and search for it. Two can, by dividing the job:
+
+1. **Mark.** A head in an earlier layer reads, at every position, the token immediately before, and writes its identity into the <Term id="residual-stream">stream</Term>. The vector at `osk` now says "I am osk" and "I come after lim". This head matches on position instead of content: its query asks for the place one before its own, which it can do because the model also knows where tokens stand. A fixed distance works here, since the previous token is always one step back. Only the second step has to search.
+2. **Match and copy.** A head in a later layer sends the query "who comes after `lim`?". The key at `osk` matches, and the head copies "osk" to the last position, where it becomes the prediction.
+
+<TwoLayers />
+
+When a word has had two different successors, both positions match and the prediction is divided between them ("Two successors" in the figure).
+
+The second, matching head is called an <Term id="induction-head">induction head</Term>. It depends on <LessonLink id="attention-residual-stream">earlier layers aiming later ones</LessonLink>, as in the sentence about Mary and John. There the earlier note changed the query. Here it changes the keys.
+
+The pair holds no table of sequences. It is a procedure with a blank in it, and the prompt fills the blank. The same weights complete `vek tor … vek` and a surname that appeared once, three pages ago. This is the simplest answer to the question of how fixed weights can handle something new: **training can store a way of using the context, and the context supplies the content.**
+
+Real models behave as if they contain such a pair. The next figure shows the average loss of GPT-2 small on 50 random tokens followed by the same 50 again. Losses here are in nats, the same quantity as bits but with a natural logarithm (1 nat is about 1.44 bits).
+
+<RepeatCliff />
+
+On the first copy GPT-2 does worse than a uniform guess over its whole vocabulary, because it bets on ordinary text and random tokens defeat every bet. From the second token of the repeat on, its top choice is correct 98.8% of the time.
+
+The two heads can be found inside it. Head 4.11 (layer 4, head 11, counting from 0) puts 99% of its attention on the previous token. Heads 5.1, 5.5 and 6.9 each put more than 90% on the token after the last match. The marking head sits in an earlier layer than the matching heads, as it has to.
+
+Three of these heads also work on the sentence about Mary and John. They form the longer route that the figure in that lesson left undrawn. Head 4.11 marks the word after the first "John" with "I come after John". At the second "John", heads 5.5 and 6.9 find that mark, and this helps the model notice that the name is a repeat.
+
+## The ability arrives suddenly
+
+Nobody designs these heads. They form during training, and they form fast.
+
+Olsson and colleagues at Anthropic [followed models from 1 to 40 layers through training](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html) and measured the gap between the 50th and the 500th token. Early on it was below 0.15 nats. Somewhere between about 2.5 and 5 billion training tokens it rose to about 0.4, and there it stayed. Induction heads appeared in the same window, and the loss curve shows a visible bump at that point. Models with one layer, which cannot build the pair, had no such event.
+
+The same thing can be watched in a very small model made only of attention, with two heads per layer. One version has a single layer. The other has two, about 12,000 parameters in all. Each training sequence is a block of tokens drawn from a fixed table of which token tends to follow which, repeated until the sequence is full. One layer is enough to learn the table, which accounts for the early fall in loss. Predicting the repeats well takes the pair of heads.
+
+<HeadsConnect />
+
+The matching head ends at only 0.46 because a short block repeats several times and the chart counts only the latest copy. Over all earlier copies its attention adds up to 0.74.
+
+A likely reason for the suddenness is that neither head is worth much alone. A note saying "I come after lim" lowers the loss only if a later head reads it, and a head looking for such notes gains nothing until they exist. While both are weak, the gradient toward either is weak. Once one improves a little, the other pays off more, and the two accelerate each other.
+
+So far this is only a coincidence in time. Olsson and colleagues had two stronger tests. They changed the architecture so that a key could include the previous token directly, which makes the first head unnecessary, and the jump in in-context learning moved along with the heads. They also switched induction heads off in small finished models. In models made only of attention, nearly all of the measured ability went with them. In models with MLPs the ability fell too, but the authors are less sure that these heads supply most of it. In their larger models, up to 13 billion parameters, they ran neither test, and they rate that evidence as correlational.
+
+The tiny two-layer model above passes the second test, with a complication. Switch off its marking head, and the advantage of late positions over early ones falls from 2.46 nats to 0.09. But the first layer has a second head, which does no marking. Switching off that one instead also hurts: the advantage falls to 0.94. The pair does not explain everything even there.
+
+## Examples are evidence about the task
+
+The divisor prompt is beyond literal copying. The last token is the arrow, and it has appeared four times, followed by 4, 4, 6 and 5. The two heads would find those places and copy one of these numbers, and all of them are wrong for 360. The right answer depends on the number before the arrow, and 360 has not appeared before.
+
+Matching can be looser than that, by category instead of by word. Olsson and colleagues gave a 13-billion-parameter model lines such as "January bird: 0" and "grey bird: 2". The digit encodes the kind of pair: 0 for a month with an animal, 2 for a colour with an animal, and other digits for pairs with a fruit. One of its induction heads put about 65% of its attention on earlier lines of the right *category*. For "January bird" it looked mostly at "April fish", also a month with an animal, and skipped "grey bird", although that line shares a word.
+
+That still does not say what a good answer for 360 would be. For this, set the circuits aside and ask what an ideal predictor would do with the prompt.
+
+Pretraining text comes from many sources: price lists, recipes, exam papers, tables of divisors. Each has its own regularity. To predict the next token well, a model has to work out which source it is reading, <LessonLink id="next-token-prediction">as with the unnamed speaker</LessonLink> whose word choices gave them away. A prompt with examples is one more document from an unknown source. The ideal prediction considers every task that might have produced it:
+
+$$
+p(\text{answer}\mid\text{prompt})=\sum_{\text{task}} p(\text{answer}\mid\text{task},\text{input})\;p(\text{task}\mid\text{examples})
+$$
+
+In words: ask every candidate task for its answer, and weight each by how plausible the examples have made it. That plausibility is a posterior. It starts from how common the task was before any example, and each example multiplies it by how well the task predicted that example.
+
+Try it with three rules for turning $n$ into an output: half of $n$, how many numbers up to $n$ share no factor with it (other than 1), and how many divisors it has. Halving is the most familiar, so give it a prior of 50%, and the other two 10% each. The remaining 30% goes to "something else", which stands for every rule not listed and gives any particular answer a chance of 1 in 100.
+
+<WhichRule />
+
+After `8 → 4` all three rules fit, so they keep their proportions, 5 to 1 to 1. "Something else" gave the answer 4 only 1 chance in 100, so it drops almost to zero, and the three rules share what it held. Halving now has 50 / (50 + 10 + 10), or 71%, and an ideal reasoner would answer 180. The example `10 → 4` removes it, since half of 10 is 5. The two survivors agree on both 8 and 10. The third example separates them.
+
+<Check q="After `8 → 4` and `10 → 4` you may choose the next example yourself, to tell “number of divisors” from “count of numbers up to $n$ that share no factor with $n$”. Your options are 5, 14 and 30. Which one is useless?">
+30, because both rules give 8. For 5 they give 2 and 4, and for 14 they give 4 and 6. An example carries information only where the remaining candidates disagree.
+</Check>
+
+This view explains two more things that people notice about prompting:
+
+- **Two or three examples can be enough.** They do not have to teach division. They only have to pick one task out of those the model can already do.
+- **Common tasks win early.** If a rare task resembles a common one, a few examples may leave the common one in front.
+
+For real models this is at best an approximation. Xie and colleagues [proved it for an artificial world](https://arxiv.org/abs/2111.02080), where every document is generated by one of many hidden sources and a predictor that has learned those sources infers the shared one from a prompt of examples. Falck and colleagues [tested language models](https://arxiv.org/abs/2406.00793) on simple synthetic tasks where the order of the examples carries no information. They let the model continue the list of examples itself, added what it wrote to the prompt, and looked at its prediction again. For a Bayesian, examples drawn from its own prediction carry no news about the world. A single run may move its belief, but averaged over many runs the prediction should stay where it was. In some settings the models' predictions drifted in a consistent direction, so there they were not doing exact Bayesian inference.
+
+A second gap is that inferring the task is not doing it. An ideal reasoner needs three examples here. In <LessonLink id="tokens-and-sampling" />, Qwen2.5 1.5B saw three solved cases that named the task outright, and still gave 24 only 30%.
+
+## An inferred task can be a vector
+
+If a model does settle on a task, something inside it should hold the conclusion. Todd and colleagues [found such a thing](https://arxiv.org/abs/2310.15213) in GPT-J, a model with 6 billion parameters. They ran it on many prompts with examples of one task, such as giving antonyms, and picked out 10 influential heads. For each head they averaged its output at the last token over those prompts, and they added the ten averages into one vector. Then they added that vector to the stream in a prompt with no examples. The model began to perform the task. On questions it could answer when given ten examples, its accuracy with none rose from 5.5% to 57.5%, averaged over six tasks.
+
+They call this a function vector, and the heads that write it are function-vector heads. It is a compact message, "do antonyms", which the later layers know how to carry out.
+
+<Note kind="contested" title="which heads matter in large models">
+
+Olsson and colleagues proposed that induction heads might account for most in-context learning in models of any size. Yin and Steinhardt (2025) [switched off induction heads and function-vector heads separately in 12 models](https://arxiv.org/abs/2502.14010), the largest with 7 billion parameters. Accuracy on few-shot tasks depended mainly on the function-vector heads, more so in the larger models. Part of the disagreement comes from the measure: one study used the loss gap within ordinary documents, the other used accuracy on tasks. The two mechanisms may also be related, since many function-vector heads began training as induction heads.
+
+</Note>
+
+## Did it learn the task or recognize it?
+
+Counting divisors was in the training data many times over. The examples selected it. That is <Term id="task-recognition">task recognition</Term>: the information about how to do the task came from training, and the prompt said which one.
+
+Now change the rule to "number of divisors, plus 3". Hardly any document does this. The 3 can only come from the prompt, so a model that gets 360 → 27 has done some <Term id="task-learning">task learning</Term>. Choose this rule in the figure above. With only the listed rules to consider, the reasoner rejects them all and is left with "something else". Allow each rule an unknown offset, and three examples pin the offset down.
+
+So the distinction is one of degree. In both cases examples narrow a set of possibilities. What differs is whether the set is a short list of familiar tasks or a flexible family whose details must be filled in. A flexible family generally needs more examples. Each example rules out only the members that disagree with it. If thousands of members agree with the first three examples, those three cannot choose among them. The offsets in the figure are an easy case: for any one rule, a single example fixes the offset, so three examples are enough with offsets or without.
+
+A high score with good examples cannot tell the two apart, because both routes lead to it. To separate them, use a task the model surely knows, such as marking film reviews positive or negative, and give the examples wrong answers (labels). A model that only recognizes the task ignores the damage and still answers correctly. A model that only learns from the prompt follows whatever mapping the labels show, or guesses if they show none.
+
+<WrongLabels />
+
+**Random labels** contain no mapping to learn, so any accuracy above guessing comes from recognition. Min and colleagues [replaced the correct labels with random ones](https://arxiv.org/abs/2202.12837) across many classification and multiple-choice datasets, and accuracy fell by only 0 to 5 percentage points in the models they studied. The examples had been doing something else: showing the format, the possible answers and the kind of input. Part of GPT-3's jump on scrambled words may be of this kind.
+
+**Meaningless symbols** test learning, because the mapping exists only in the prompt. Pan and colleagues [compared them with correct and random labels](https://arxiv.org/abs/2305.09731) in models of different sizes. Recognition was there from the start: with random labels, even the smallest models scored above guessing, and larger ones did about the same. What improved with size, and with more examples, was learning from the prompt. With symbols, accuracy rose steeply.
+
+**Flipped labels** set the prompt against what the model already knows. On two-way questions a confused model would score 50%. A score below that means the model is following the examples, and the lower it is, the more consistently it does so. Wei and colleagues [found](https://arxiv.org/abs/2303.03846) that small models hardly react to the flipped labels, while the largest models in several families follow them. One of these, OpenAI's text-davinci-002, fell from 90.3% to 22.5%.
+
+Examples can therefore do more than remind a model of a task. Some models take the mapping from the prompt and put it ahead of what training taught them. Size helps but does not guarantee this, and what else is needed is not settled.
+
+<Deeper title="Which models follow flipped labels?">
+
+Base GPT-3 fell only to guessing, even at 175 billion parameters. It stopped trusting what it knew, but did not adopt the flipped mapping.
+
+Instruction tuning, the further training that turns a base model into one that follows requests, does not explain the difference, because the same study points both ways. Among OpenAI's models, the instruction-tuned text-davinci-002 followed the flipped labels and base GPT-3 did not, although the two may differ in more than the tuning. In Google's PaLM family it was the other way round. A base model followed them, falling to 31%, and the instruction-tuned versions never went below guessing.
+
+</Deeper>
+
+A language the model has hardly seen removes the recognition route almost entirely. Kalamang has fewer than 200 speakers and almost no presence on the web. Google [gave Gemini 1.5 Pro](https://arxiv.org/abs/2403.05530) a 500-page grammar, a word list and about 400 sentence pairs, some 250,000 tokens in all. Its translations into Kalamang were rated 5.46 out of 6, against 5.60 for a person who had learned from the same materials. Into English the gap was wider, 4.00 against 5.52. The rater was that same person, who is not fluent and could recognize their own translations, so these scores are rough. A later study of the same language [found that nearly all of the benefit](https://arxiv.org/abs/2409.19151) came from the example sentences in the book, and very little from its explanations of grammar. The model learned from the book mostly by example.
+
+<Deeper title="Can a forward pass run a learning algorithm?">
+
+Induction heads explain copying, and function vectors explain how a known task is selected. Fitting a new mapping needs something more, and one proposal is that the forward pass itself does the fitting. Garg and colleagues [trained transformers on prompts of input-output pairs](https://arxiv.org/abs/2208.01066), each prompt drawn from a different random linear function. On functions it had never seen, the trained model predicted about as well as least squares fitted to the same pairs. Von Oswald and colleagues [showed how this could work](https://arxiv.org/abs/2212.07677): the weights of a linear attention layer (one without the softmax) can be set so that its output equals one step of gradient descent on the examples in the prompt. Each layer can then act as a further step.
+
+These results show what is possible in small transformers trained for the purpose. Whether large language models do anything similar is open.
+
+</Deeper>
+
+<Note kind="key">
+When a model does better after seeing examples, ask where the information came from. If it was already in the weights, the examples elicited it. If it came from the examples, they taught it.
+</Note>
+
+The question of teaching or eliciting will return for training as well, first with <LessonLink id="supervised-fine-tuning">example conversations</LessonLink> and later with <LessonLink id="teach-or-elicit">reinforcement learning</LessonLink>. There the change stays in the weights, which makes it easier to assume that something was taught.
+
+## Next-token loss rewards using the context
+
+The training loss never mentions examples, rules or tasks. It scores the next token. Text repeats itself and keeps to its source, so a network that can use its context pays less, and at some point in training it becomes able to. In [small experiments](https://arxiv.org/abs/2205.05055) it appeared when items came in clusters and many of them were rare, as words do in real text. In [others](https://arxiv.org/abs/2311.08360) it faded again with longer training, as the model came to rely on answers stored in its weights. Which properties matter at full scale is not known.
+
+The sudden change took a few billion tokens. A full run lasts for trillions, made of hundreds of thousands of small updates, any of which could go wrong. <LessonLink id="training-run">The next lesson</LessonLink> follows a run from random weights to a working model, and explains what keeps it on course.
+
+<Sources items={[
+  { title: 'In-context Learning and Induction Heads', by: 'Olsson et al.', year: 2022, url: 'https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html', note: 'The sudden change in training, the tests of cause, and the month-and-colour example. The best next read.' },
+  { title: 'A Mathematical Framework for Transformer Circuits', by: 'Elhage et al.', year: 2021, url: 'https://transformer-circuits.pub/2021/framework/index.html', note: 'Where the two-layer mechanism was first worked out.' },
+  { title: 'Language Models are Few-Shot Learners', by: 'Brown et al.', year: 2020, url: 'https://arxiv.org/abs/2005.14165', note: 'GPT-3. The scrambled words are in Table 3.10.' },
+  { title: 'An Explanation of In-context Learning as Implicit Bayesian Inference', by: 'Xie et al.', year: 2021, url: 'https://arxiv.org/abs/2111.02080' },
+  { title: 'Is In-Context Learning in Large Language Models Bayesian?', by: 'Falck, Wang and Holmes', year: 2024, url: 'https://arxiv.org/abs/2406.00793' },
+  { title: 'Function Vectors in Large Language Models', by: 'Todd et al.', year: 2023, url: 'https://arxiv.org/abs/2310.15213', note: 'The GPT-J accuracies are in Table 2.' },
+  { title: 'Which Attention Heads Matter for In-Context Learning?', by: 'Yin and Steinhardt', year: 2025, url: 'https://arxiv.org/abs/2502.14010' },
+  { title: 'Rethinking the Role of Demonstrations', by: 'Min et al.', year: 2022, url: 'https://arxiv.org/abs/2202.12837', note: 'Random labels.' },
+  { title: 'What In-Context Learning “Learns” In-Context', by: 'Pan et al.', year: 2023, url: 'https://arxiv.org/abs/2305.09731', note: 'Task recognition and task learning, separated.' },
+  { title: 'Larger language models do in-context learning differently', by: 'Wei et al.', year: 2023, url: 'https://arxiv.org/abs/2303.03846', note: 'Flipped labels, averaged over two-class datasets with 16 examples per class.' },
+  { title: 'Gemini 1.5', by: 'Gemini Team', year: 2024, url: 'https://arxiv.org/abs/2403.05530', note: 'The Kalamang experiment, with the authors’ own cautions about the ratings.' },
+  { title: 'Can LLMs Really Learn to Translate a Low-Resource Language from One Grammar Book?', by: 'Aycock et al.', year: 2024, url: 'https://arxiv.org/abs/2409.19151' },
+  { title: 'What Can Transformers Learn In-Context? A Case Study of Simple Function Classes', by: 'Garg et al.', year: 2022, url: 'https://arxiv.org/abs/2208.01066' },
+  { title: 'Transformers Learn In-Context by Gradient Descent', by: 'von Oswald et al.', year: 2022, url: 'https://arxiv.org/abs/2212.07677' },
+  { title: 'Data Distributional Properties Drive Emergent In-Context Learning in Transformers', by: 'Chan et al.', year: 2022, url: 'https://arxiv.org/abs/2205.05055', note: 'Small experiments on which properties of data produce the ability.' },
+  { title: 'The Transient Nature of Emergent In-Context Learning in Transformers', by: 'Singh et al.', year: 2023, url: 'https://arxiv.org/abs/2311.08360' },
+]} />

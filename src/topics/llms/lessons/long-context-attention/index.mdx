@@ -1,0 +1,197 @@
+import { TwoBills } from './figures/TwoBills'
+import { WhatIsLost } from './figures/WhatIsLost'
+import { Forgetting } from './figures/Forgetting'
+import { Mixtures } from './figures/Mixtures'
+import { CacheSize } from './figures/CacheSize'
+import { DistanceDials } from './figures/DistanceDials'
+import { ClaimedLength } from './figures/ClaimedLength'
+
+A million tokens is about 750,000 English words, longer than *War and Peace*. Several current models accept that much in one prompt. The model from <LessonLink id="inference-cost" /> could not do it at any sensible price. Llama 3.1 70B stores 328 KB of keys and values for every token it has read. For a million tokens that is 328 GB, more than twice the size of the model's own weights (141 GB), and all of it belongs to one conversation.
+
+This lesson is about what has to be given up to make such a context affordable. There are three things to give up: detail about each token, the number of tokens looked at, or the ability to look back at individual tokens at all. We take them one at a time, then look at how real models combine them, including how DeepSeek-V4 shrank its cache tenfold. The last sections explain why "supports a million tokens" says little about what a model can do with them.
+
+## Two bills that grow with the context
+
+Ordinary attention gives every new token exact access to every past token. That access is paid for twice.
+
+**Storage.** The keys and values of all past tokens have to sit in memory (the <Term id="kv-cache">KV cache</Term>). The bill is the number of bytes kept per token, times the number of tokens.
+
+**Reading.** Each new token matches its query against every stored key and mixes the values. The bill is the number of stored entries it looks at. Each entry costs twice: bytes to fetch from memory, and arithmetic to compare and mix. Which of the two matters more depends on what the model is doing.
+
+When it writes, the bytes set the pace, because every token written needs a fetch of its own. On the server of eight H100s from <LessonLink id="inference-cost" />, fetching 328 GB takes at least 12 milliseconds, for each token written.
+
+When it works through a prompt, many tokens share each fetch, and the arithmetic sets the pace. Every token is compared with all the tokens before it, so the total grows with the square of the length. In a prompt of a million tokens, a token has on average half a million others before it. Comparing it with them takes about 1.3 trillion operations, against 141 billion for passing it through the weights, so attention is about nine tenths of the arithmetic.
+
+<TwoBills />
+
+In ordinary attention the two bills rise together, but they are separate. A design can cut one and leave the other as it was, or cut the bytes of the reading bill and not its arithmetic. This gives a way to read any efficient attention method, whatever its name: ask how much it stores, ask how much it reads, and then ask what can no longer be recovered.
+
+## Store less about each token
+
+Give every head its own keys and values, and each token is remembered in as many ways as there are heads. Llama 3.1 70B has 64 query heads per layer. It does not keep 64 sets of keys and values. Each group of 8 query heads shares one set, so it keeps 8, and its cache is an eighth of what it would otherwise be. This is <Term id="grouped-query-attention">grouped-query attention</Term>. The 328 KB per token is the figure *after* this saving.
+
+Every past token can still be reached. What is lost is variety: the 8 heads in a group can ask different questions, but they match against the same keys and receive the same values. The saving is in storage and in the bytes that reading has to fetch, which are what limit a model that writes one token at a time. The arithmetic of reading is unchanged, because all 64 heads still score every token.
+
+The loss turns out to be small. In 2023, Google researchers [converted a T5 model with 11 billion parameters](https://arxiv.org/abs/2305.13245) to 8 shared sets and pretrained it a little longer (5% of the original amount). They compared it with the original, where every head has its own keys and values, on seven tasks: five of summarizing, one of translation and one of answering questions. The time per sample fell from 1.51 to 0.28 seconds. The score, an average of the usual measure for each task on a scale of 0 to 100, went from 47.2 to 47.1. Sharing a single set among all heads was only slightly faster, at 0.24 seconds, and the score fell to 46.6. For scale, a T5 of 0.8 billion parameters scored 46.0, so half of the gain from a model fourteen times larger was lost.
+
+DeepSeek-V3 goes further. It stores one compressed vector per token in each layer, 576 numbers, from which the keys and values of all heads are rebuilt when needed (multi-head latent attention). Heads no longer have to share identical keys, but everything they can know about a token must pass through those 576 numbers, and rebuilding costs extra arithmetic. Its cache is [70 KB per token](https://arxiv.org/abs/2505.09343), against 328 KB for a dense 72B model with grouped heads.
+
+These savings are constant factors. A cache five times smaller allows a context five times longer, and then the same bill arrives. To change how cost *grows*, a model has to stop reading everything.
+
+## Look at fewer tokens
+
+The simplest way to read less is to keep only the most recent tokens. With a window of 4,096, both bills stop growing at 4,096 tokens. This is <Term id="sliding-window-attention">sliding-window attention</Term>, and its loss is obvious: for that layer, older text no longer exists. Some information can travel further by relay. One layer copies it forward a few thousand tokens, and the next layer copies it again. But each relay has to decide to pass something on before anyone has asked for it.
+
+The alternative is to let content decide. A small scoring step gives every past token a rough relevance score, using much shorter vectors than the real keys. Full attention then runs only on the best few. DeepSeek-V3.2 [selects 2,048 tokens](https://arxiv.org/abs/2512.02556) for each new one. At a million tokens of context, that is 0.2% of the past, and it can come from anywhere. Designs that read only a chosen part of the past are called <Term id="sparse-attention">sparse attention</Term>.
+
+<Check q="A model reads only 2,048 selected tokens per step. How much smaller is its cache at a million tokens?">
+
+It is not smaller. The next token may need a completely different 2,048, so every token has to be kept. Selection cuts the reading bill but not the storage bill. It even adds to storage, because the scorer's short keys must be kept too.
+
+</Check>
+
+Reading does not become free either. The scorer still visits every past token, so its cost remains proportional to the context, with a smaller constant. Only the full attention step has a fixed size. At a million tokens, the scorer accounts for nearly all of the bytes. By V3.2's [published settings](https://huggingface.co/deepseek-ai/DeepSeek-V3.2/raw/main/config.json), it fetches 128 numbers for every past token, where full attention would fetch 576. The bytes fetched per new token therefore fall to about 22% of the original, although only 0.2% of the tokens are read in full.
+
+<WhatIsLost />
+
+Learned selection throws nothing away, but a token that the scorer ranks too low might as well have been. The scorer works with less information than attention itself, which is what makes it cheap, and with too little it confuses the token that matters with others that look similar.
+
+The team behind GLM-5 measured how much depends on who chooses. They used [RULER](https://arxiv.org/abs/2404.06654), a set of synthetic tasks such as finding planted facts and following chains of variables, at 128,000 tokens. The [results](https://arxiv.org/abs/2602.15763) come from two of their models.
+
+| Model and change | RULER at 128K |
+|---|---|
+| **9B model, full attention in all 40 layers** | 75.3 |
+| Every second layer cut to a 4,096-token window, no retraining | 6.5 |
+| The same, after retraining on 190B tokens | 44.9 |
+| 20 layers *chosen by a search* cut to the window, same retraining | 69.6 |
+| **GLM-4.7-Flash, full attention** | 79.2 |
+| Learned selection added, only the scorer trained | 71.4 |
+| Learned selection added, model and scorer trained together | 78.9 |
+
+The third and fourth rows have the same cost, with half the layers windowed, and differ by 25 points, so some layers do the long-distance reading and others hardly need it. The searched pattern still loses something. The search chose layers by their RULER score, and on a different test, finding functions in long code, that pattern fell from 65.8 to 51.2. (Retraining used texts of 64,000 tokens, so all the scores here are at twice the length practised.)
+
+The last two rows show that learned selection works best when the model is trained with it. The authors call learned selection "lossless by construction", since nothing is discarded from storage. The 71.4 shows that keeping a token and finding it are different things.
+
+## Keep a summary
+
+The third option gives up the list altogether. Instead of storing past tokens side by side, fold each one into a memory of fixed size.
+
+Dropping the softmax makes this possible. The softmax has to see the scores of all past keys before it can weight any value, so all the keys must be there. Without it, attention is only sums of products, and the products can be taken in a different order. For each token, multiply its key and value into a small matrix and add that to a running total $S$. To look something up, multiply $S$ by the query:
+
+$$
+S_t = S_{t-1} + k_t v_t^\top, \qquad o_t = S_t^\top q_t
+$$
+
+If the query equals an old key (scaled to length 1) and the other keys are perpendicular to it, out comes exactly the value stored with that key. This is <Term id="linear-attention">linear attention</Term>. $S$ is the same size after ten tokens and after a million, so both bills are flat. Other layers with a fixed-size running state, such as Mamba, are derived differently and make the same trade.
+
+<Deeper title="Why the order of multiplication matters">
+
+Stack the past keys and values as the rows of $K$ and $V$. Without the softmax, the output for a query is $(q^\top K^\top)\,V = q^\top (K^\top V)$. The left side needs the whole list $K$. The right side needs only $K^\top V$, whose size is the key length times the value length, whatever the number of rows. A softmax around $q^\top K^\top$ blocks this step, because it is a nonlinear function of all the scores together.
+
+</Deeper>
+
+The cost is that all tokens now share the same few numbers. A space of 32 dimensions has room for only 32 mutually perpendicular keys. Beyond that, keys overlap, and reading one returns a little of the others as well. This is the <Term id="interference">interference</Term> of <LessonLink id="features-superposition" />, now between memories.
+
+<Check q="A 32 by 32 matrix stores random key-value pairs, each key and value 32 numbers long, by adding them up. Its 1,024 numbers would hold 16 pairs as a plain list. Roughly how many pairs can the matrix take before looking one up becomes a coin toss?">
+
+A small multiple of 32. In the simulation below, nearly all lookups succeed with 32 pairs stored, about four in five with 64, and slightly under half with 128. The matrix remembers more pairs than the list does, but you cannot know which.
+
+</Check>
+
+Adding is the crudest way to write. When the matrix is full, everything in it fades together, including what was said a moment ago. Better rules make room first. They look up what the matrix currently returns for the new key, remove that from the matrix, and then add the new value. The newest pair can therefore be read back exactly. But the removed part belonged to older pairs with overlapping keys, so every write damages them a little, and the oldest have been damaged most often. Some rules also let all content decay at each step, which favours recent pairs further.
+
+The next figure writes 128 random pairs into one matrix, one after another. After every second write, it tries to look up each pair stored so far. The dashed line marks what a plain list of the same size would hold: the most recent 16 pairs, all recalled perfectly, and nothing older.
+
+<Forgetting />
+
+A lookup counts as recalled here if the true value is the nearest of all 128 values. The matrix does not hold that list, so the test is generous to it. The items are also random, which is unkind to it. In a trained model, keys and values are learned, so the layer can choose what deserves space, and what it keeps is far more useful than a random sample. Training improves the choice. It does not remove the limit on how much fits.
+
+## Real models combine the losses
+
+Each design has a different blind spot. A window misses old text. A selector misses what it misjudges. A summary blurs individual tokens. Since a model has dozens of layers and they all write into the same stream, it can use different designs in different layers. What one layer cannot reach, another can fetch. A model built this way has <Term id="hybrid-attention">hybrid attention</Term>, and it has become the normal case. In November 2026, Sebastian Raschka's [survey of open models](https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html) found that new releases with full attention in every layer had disappeared. Recent models divided about evenly between those that keep some full attention and those with none.
+
+**Kimi K3: summaries, with an exact reader every fourth layer.** Its [93 layers](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) repeat a pattern of three summary layers and one layer that attends to every token, with one more of these at the end: 69 of the first kind, 24 of the second. The summary layers use the overwrite rule with decay. They carry the gist and the recent past cheaply, and the full layers fetch exact details. The storage bill still grows with the context, but in a quarter of the layers.
+
+The 3 to 1 ratio comes from [an earlier study](https://arxiv.org/abs/2510.26692) that trained 48B models on the same 1.4 trillion tokens. On eight tests at 128,000 tokens, the mixture averaged 54.5 and the model with full attention 52.2 (the mixture was ahead on five and behind on three). At a million tokens, the mixture needed 1.84 milliseconds per written token instead of 11.48. Quality at that length was not compared.
+
+**DeepSeek-V4: merge tokens, then read the merged entries.** Its layers [alternate between two kinds](https://arxiv.org/abs/2606.19348). The light kind keeps one entry for every 4 tokens, a learned weighted mix that also overlaps the 4 before. It scores the entries and reads the best 1,024. The heavy kind merges every 128 tokens into one entry. A million tokens then become about 7,800 entries, few enough to read them all, so no scorer is needed. Both kinds also see the last 128 tokens unmerged. The light layers find a specific passage and the heavy ones always have the whole text in view, coarsely.
+
+<Mixtures />
+
+For DeepSeek, merging was the new step. V3.2 already had learned selection, which had cut the reading bill and left storage alone. An entry in V4's light layers is about as large as V3.2's entry for a single token, so the saving comes from having fewer of them. Half the layers keep one entry per 4 tokens and half keep one per 128, which averages to about one entry per 8 tokens. Merging is the first trade, less detail about each token, taken further: neighbouring tokens now share an entry.
+
+Fewer entries also means a smaller reading bill, in bytes and in arithmetic. In the light layers, the scorer has a quarter as many keys to go through, and at this length the scorer does most of the reading. Compared with V3.2 at a million tokens, DeepSeek estimates that V4-Pro needs 10% of the storage and 27% of the arithmetic per token. (The 27% covers the whole model, MLPs included.) The price is that the 4 or 128 tokens inside an entry can no longer be read separately, except for the most recent ones. The scorer, too, sees only the merged keys, so a token can be missed because its neighbours blur it.
+
+The next figure compares the designs at one byte per number, so that differences in number format do not count. Llama 3.1 70B therefore shows about half of the 328 GB used so far, which assumed two bytes. By this count V4-Pro's cache is 8.7 times smaller than V3.2's. DeepSeek's tenfold figure also includes lower-precision storage.
+
+<CacheSize />
+
+A summary has a practical cost that does not show up here. A list of past tokens can be cut anywhere, so a conversation that shares its first 10,000 tokens with another can reuse that part of the cache (<Term id="prefix-caching">prefix caching</Term>). A running total cannot be rewound. K3 has to save copies of its summary at chosen points, usually where a conversation turn ends, and reuse can start only from one of those.
+
+<Note kind="contested" title="whether hybrids lose anything">
+
+Kimi's study reports a mixture that *beats* full attention. GLM-5's team found that every window or summary design it tried lost accuracy on fine-grained retrieval, even with half the layers left as full attention. The setups differ. Kimi trained each model from scratch with its design, and GLM converted a finished model. So the two results do not contradict each other, and the question is open. Nor is there an agreed design: DeepSeek calls V4's architecture "relatively complex" and plans to reduce it to its essentials. Labs with closed models that accept a million tokens do not say how they do it.
+
+</Note>
+
+## Distances the model has never seen
+
+So far the obstacle was cost. Suppose memory were free, and we gave a million tokens to a model trained on texts of 8,000. It would probably still fail, because of how attention knows where things are.
+
+Matching a query with a key by content ignores order. "The dog bit the man" and "the man bit the dog" would offer the same keys. So before the match, most models rotate each query and key by an angle proportional to its position. This is <Term id="rotary-position">rotary position encoding</Term>. A query at position 900 and a key at position 880 have both been turned, one slightly more than the other. Their dot product depends on the angle between them. Content sets the angle they start with, and rotation changes it by an amount that depends only on the gap of 20. Move the whole passage a thousand tokens later, and both turn by the same extra amount, so the match does not change.
+
+One rotation speed would not do. A fast one tells neighbours apart but soon comes full circle, and then a distance of 6 looks like a distance of 0. A slow one separates long distances but hardly moves from one token to the next. So the vector is split into pairs of numbers, and each pair turns at its own speed. With 128 numbers per head and the original settings, the fastest pair completes a turn in about 6 tokens and the slowest in about 54,000. The dials show only the part of the angle that comes from rotation.
+
+<DistanceDials />
+
+The slowest pair is where length becomes a problem. In a model trained on 8,192 tokens, it has only ever shown angles up to 54 degrees. At a distance of 32,768 it shows 217. Nothing taught the model what such an angle means.
+
+There are two common remedies. One squeezes positions: divide them all by 4, and 32,768 tokens fit into the angles already seen, at the price of making neighbours harder to tell apart. The other starts with slower rotations. [Llama 3](https://arxiv.org/abs/2407.21783) raised the constant that sets the speeds from 10,000 to 500,000, so its slowest pair needs about 2.6 million tokens per turn. A distance of 32,768 now turns it by under 5 degrees, a small step beyond what training on short texts covers. Some faster pairs still leave their trained range, though.
+
+The two can be combined. Llama 3.1, the version that accepts 128K tokens, keeps the slower rotations and also [squeezes its slow pairs eightfold](https://huggingface.co/unsloth/Meta-Llama-3.1-70B-Instruct/raw/main/config.json). It leaves the fast pairs alone, so neighbours stay distinct. A stage of training on long text follows, which is the long-document stage of <LessonLink id="mid-training" />. It can be brief. Squeezing took the first LLaMA models [from 2,048 to 32,768 tokens](https://arxiv.org/abs/2306.15595) with at most 1,000 training steps.
+
+K3 avoids the problem. It uses no position signal at all in its full-attention layers. Its summary layers process tokens in order and favour recent ones, so order is already in the stream when the full layers read it. Its authors report that this let the model go to a million tokens without any adjustment of positions.
+
+## What a model accepts and what it can use
+
+An advertised context length is the longest input a model will take. How much of that input it can put to use is a separate, measured quantity, its <Term id="effective-context">effective context length</Term>, and it depends on the task.
+
+RULER's authors needed a pass mark. They took 85.6, the score that Llama 2 7B, a small model from 2023, reached with a context of 4,000 tokens. By that standard, [Llama 3.1 70B was usable up to 64K tokens](https://arxiv.org/abs/2404.06654), half of the 128K it was released with.
+
+<ClaimedLength />
+
+Newer models can hold up over far longer inputs. Nemotron 3 Ultra's base model was [extended to a million tokens](https://arxiv.org/abs/2606.15007) in a dedicated stage. It scores 95.3 at 64,000 and 76.8 at a million, so its curve too bends before the advertised limit. DeepSeek reports the same for V4 on a different retrieval test, where degradation "becomes visible beyond the 128K mark".
+
+The advertised length does not tell you where the bend comes. Mistral Large 3 accepts 256K tokens, but by 128K its score has already dropped to 55.8. Nemotron still scores 92.5 there.
+
+These tests are also the easy kind, because the question usually repeats words from the passage it is looking for. [NoLiMa](https://arxiv.org/abs/2502.05167), from 2025, removes that help. The text contains the sentence "Actually, Yuki lives next to the Semper Opera House", and the question is "Which character has been to Dresden?" To find Yuki, the model has to connect the opera house with its city, and nothing in the question matches the words in the text. GPT-4o answered 99.3% of such questions in short texts and 69.7% at 32,000 tokens, a quarter of the length it accepted. The attention query has to be aimed at something the question does not name, among thousands of other candidates. Using several distant facts together is harder again.
+
+Where a fact stands can matter too. In 2023, [models found facts in the middle of a prompt](https://arxiv.org/abs/2307.03172) less reliably than facts at either end. That was measured on models of the time and should not be assumed of current ones.
+
+A claim about context length therefore needs to say which task was tested, and at which length.
+
+## The other half of the bill
+
+A million tokens is affordable once a model gives up exact access to every token in every layer. Some layers blur the past, some skip most of it, and a few may still read all of it. How well the layers cover for each other shows only when the model is tested at that length, on the task you care about.
+
+Attention was one of the two costs of producing a token. Nothing in the designs above touches the other. In a dense model like Llama 3.1 70B, however short the context, every token passes through every weight of every MLP, and that is where most of the parameters are. Most of the recent models in this lesson avoid this by a separate method. DeepSeek-V4-Pro has 1.6 trillion parameters and uses only 49 billion of them per token. <LessonLink id="mixture-of-experts" /> explains how a model decides which.
+
+*Model details and scores last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'GQA: Training Generalized Multi-Query Transformer Models', by: 'Ainslie et al.', year: 2023, url: 'https://arxiv.org/abs/2305.13245', note: 'Shared keys and values: speed and quality (Table 1).' },
+  { title: 'Insights into DeepSeek-V3', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2505.09343', note: 'Published cache sizes per token (Table 1).' },
+  { title: 'DeepSeek-V3.2', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2512.02556', note: 'Learned selection of 2,048 tokens. The size of the scorer’s keys is in the released configuration file.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Merging and selection (Section 2.3), settings (Section 4.2.1), and the 27% and 10% estimates, which include lower-precision storage.' },
+  { title: 'Kimi Linear', by: 'Kimi Team', year: 2025, url: 'https://arxiv.org/abs/2510.26692', note: 'The 3 to 1 mixture against full attention, trained on the same tokens (Table 5, at 128K).' },
+  { title: 'Kimi K3', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Layer mix, no explicit positions, and saved copies of the summary for reuse.' },
+  { title: 'GLM-5', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Windows, summaries and learned selection compared (Section 2.1.2, Tables 4 to 6).' },
+  { title: 'RoFormer', by: 'Su et al.', year: 2021, url: 'https://arxiv.org/abs/2104.09864', note: 'Position as rotation.' },
+  { title: 'Extending Context Window of Large Language Models via Position Interpolation', by: 'Chen et al.', year: 2023, url: 'https://arxiv.org/abs/2306.15595', note: 'Squeezing positions into the trained range.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Shape of the example model, and its rotation speeds.' },
+  { title: 'RULER', by: 'Hsieh et al.', year: 2024, url: 'https://arxiv.org/abs/2404.06654', note: 'Claimed against effective context length (Table 3).' },
+  { title: 'NoLiMa', by: 'Modarressi et al.', year: 2025, url: 'https://arxiv.org/abs/2502.05167', note: 'Retrieval when question and passage share no words.' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'RULER from 64K to 1M, with other base models for comparison (Table 2).' },
+  { title: 'Lost in the Middle', by: 'Liu et al.', year: 2023, url: 'https://arxiv.org/abs/2307.03172', note: 'The effect of a fact’s position in 2023 models.' },
+  { title: 'From Full to Hybrid Attention', by: 'Raschka', year: 2026, url: 'https://sebastianraschka.com/blog/2026/full-to-hybrid-attention.html', note: 'The state of open models in November 2026.' },
+]} />

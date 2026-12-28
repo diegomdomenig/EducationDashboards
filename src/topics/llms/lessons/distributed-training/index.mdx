@@ -1,0 +1,166 @@
+import { ThreePipes } from './figures/ThreePipes'
+import { CutTheBlock } from './figures/CutTheBlock'
+import { OneStep } from './figures/OneStep'
+import { TheWall } from './figures/TheWall'
+import { LostBits } from './figures/LostBits'
+import { FiftyFourDays } from './figures/FiftyFourDays'
+
+At the speed each GPU reached in the real run, one H100 would need about 90 years to train Olmo 3 32B. It could not even hold everything that training keeps in memory. The real run took 44.5 days, on 512 GPUs at first and then on 1,024. To spread one model over that many chips, two problems have to be solved. The work must be cut into pieces small enough for one chip's memory. And after every step, all the chips must agree on the same new weights.
+
+Both solutions have a price. That price can be kept small up to a point, and beyond that point twice the chips no longer means half the time. This lesson explains what limits a chip, what each way of cutting a model costs, and where adding chips stops helping. It stays with Olmo 3 32B for most of the way, because its team published the numbers.
+
+## A chip has three speeds
+
+An H100 can do [990 trillion operations per second](https://jax-ml.github.io/scaling-book/gpus/) on 16-bit numbers. One operation, a multiplication or an addition, is a <Term id="flop">FLOP</Term>. That is the first speed. The second is how fast the chip can read its own memory, its <Term id="memory-bandwidth">memory bandwidth</Term>. The third is how fast it can exchange data with other chips, and that depends on where they are. H100s usually come eight to a server, joined by fast links. Beyond the server, traffic goes over an ordinary network.
+
+<ThreePipes />
+
+The slowest of the three for a given job sets the pace. In the time the chip takes to read one 16-bit number from its own memory, it can do about 590 operations. A job that uses each number only once or twice leaves the arithmetic units idle nearly all the time. Training avoids this. It loads a weight once and applies it to thousands of tokens, so reading is rarely what holds it back. Writing text one token at a time reads every weight again for each token, which is the subject of <LessonLink id="inference-cost" />.
+
+What remains for training is the third speed. The drops from memory to neighbour to network decide what may travel where.
+
+## The weights are the small part
+
+Olmo's 32 billion weights take 2 bytes each in 16-bit form, 64 GB in all. That would fit in the 80 GB of one H100. Training needs much more:
+
+| For every weight | Bytes |
+|---|---|
+| The weight, in 16 bits | 2 |
+| Its gradient, in 16 bits | 2 |
+| A 32-bit copy, so that tiny updates are not rounded away | 4 |
+| AdamW's running average of the gradient | 4 |
+| AdamW's running average of its square | 4 |
+
+The last three rows are the <Term id="optimizer-state">optimizer state</Term>. All five rows together are the training state: 16 bytes per weight, or 512 GB, the memory of more than six H100s. (Set-ups differ by a few bytes. This is the accounting of the [ZeRO paper](https://arxiv.org/abs/1910.02054).)
+
+Then come the activations. The backward pass needs the intermediate results of the forward pass, so they must be kept until it arrives. Their size is proportional to the number of tokens, the number of layers and the width of the model. By [a standard estimate](https://jax-ml.github.io/scaling-book/training/), a model of Olmo's shape keeps about 7.7 MB per token. A single sequence of 8,192 tokens needs about 63 GB, as much as the weights themselves.
+
+Activations can be traded for arithmetic. Keep only the input of each layer, throw the rest away, and compute it again when the backward pass reaches that layer. For Olmo's sequence this leaves about 5 GB, at the cost of one extra forward pass. The backward pass costs about twice the forward pass, so that is roughly a third more arithmetic.
+
+## Three ways to cut the work
+
+Picture the work of one step as a solid block. Its height is the model's layers, its width is the width of the weight matrices, and its length is the text in the batch. The face spanned by layers and width stands for the weights. Eight GPUs have to share the block, and it can be cut along any of its three directions.
+
+What has to be sent between GPUs depends on the surface the cut exposes.
+
+**Cut the text.** Each GPU gets different text and runs the whole model on it. The gradients are then averaged, so that every GPU makes the same update. This is <Term id="data-parallelism">data parallelism</Term>. The cut exposes the face that stands for the weights, so what travels is proportional to the size of the model, however much text each GPU reads.
+
+In its plain form every GPU holds a full copy of the training state, 512 GB, which is impossible here. The fix is that each GPU stores only an eighth of it. It fetches the other weights layer by layer as it needs them and discards them after use. Published as ZeRO in 2019, this is also called fully sharded data parallelism.
+
+Not storing the weights means fetching them twice, once for the forward pass and again for the backward pass. Afterwards the gradients are sent to the GPUs that store the matching weights. Each of the three transfers moves seven eighths of 64 GB, so a GPU exchanges 168 GB per step. Plain copies would exchange 112 GB.
+
+**Cut the matrices.** Every GPU sees all the text but holds only a slice of each weight matrix. This is <Term id="tensor-parallelism">tensor parallelism</Term>. No GPU can finish a layer alone, so partial results are exchanged inside every layer, for every token. The exposed face spans text and layers. With 8,192 tokens per GPU, that is about 300 GB per GPU and step.
+
+**Cut the layers.** The first GPU holds the first eighth of the layers, the next GPU the next eighth. This is <Term id="pipeline-parallelism">pipeline parallelism</Term>. The exposed face spans text and width, and it is crossed only once in each direction. The activations at a cut come to about 1.3 GB per GPU.
+
+<Check q="You double the number of tokens each GPU processes per step. For which cuts does the traffic of each GPU grow?">
+
+For the matrix cut and the layer cut, because they send activations, and there is one set of those per token. When only the text is cut, the GPUs send weights and gradients, and their number depends on the model alone.
+
+</Check>
+
+The figure starts with Olmo in one eight-GPU server, text cut, training state shared by the eight. It needs 127 GB and does not fit.
+
+<CutTheBlock />
+
+Giving each GPU less text would also make it fit, barely, at 2,048 tokens. But Olmo's sequences are 8,192 tokens long, and with so little computing per step the exchange would dominate. Two ways out keep the text. One is recomputation, which costs arithmetic and brings the total to 69 GB. The other is to share the state among more GPUs. With 64, each stores 8 GB of it, and the total is 71 GB. Traffic grows only from 168 to 189 GB, because each GPU was already fetching seven eighths of everything. But 64 GPUs are eight servers, so much of that traffic now has to leave the server and cross the slower network.
+
+## Every cut loses time in its own way
+
+Fitting in memory is the first requirement. The second is keeping the GPUs busy. The next figure lays out one training step for the eight GPUs under each cut, assuming that a GPU cannot compute while it exchanges data. Its computing time comes from the speed Olmo's GPUs reached in the real run. That speed already includes any waiting, so the true computing time is somewhat shorter.
+
+<OneStep />
+
+The text cut has a fixed cost. When each GPU has a lot of text to process, computing dwarfs the exchange, even over the network. When each has little, the exchange takes over.
+
+The matrix cut pays per token, so giving each GPU more text does not improve the ratio. The remedies are a faster link or fewer slices. Fewer slices leave each GPU more computing for about the same exchange. This is why the matrix cut normally stays inside one server.
+
+The layer cut hardly uses the link at all. It pays in waiting. The last GPU has nothing to do until the first pieces of text have passed through all the others, and the same happens in reverse on the way back. Feeding the text through in many small pieces shortens the wait. With eight stages, the last of $m$ pieces leaves the last GPU after $m+7$ turns, and each GPU works for $m$ of them. The idle share is $7/(m+7)$: 47% with 8 pieces, 18% with 32.
+
+Real runs combine the cuts so that each kind of traffic uses a link that can bear it. [Llama 3 405B](https://arxiv.org/abs/2407.21783) was trained in 2024 on 16,384 GPUs: every matrix was cut in 8, inside one server, the layers in 16, and the text in 128. $8 \times 16 \times 128 = 16{,}384$. Olmo 3 32B, less than a tenth of the size, [needed only the text cut](https://arxiv.org/abs/2512.13961). It ran 16 copies of the model, each shared by 64 GPUs, and each GPU processed one sequence of 8,192 tokens per step.
+
+## Where adding chips stops helping
+
+Now keep Olmo's batch at 8.4 million tokens and add GPUs. Each GPU processed 1,960 tokens per second in the real run, so a step is about 4,280 GPU-seconds of work. Count all of it as computing. With $n$ GPUs that takes $4280/n$ seconds.
+
+The exchange does not shrink with $n$. Suppose each GPU fetches all the weights twice and sends all the gradients, $3 \times 64 = 192$ GB, over its own link to the network. In Olmo's cluster that link carried 25 GB per second, half the speed in the first figure. The exchange takes 7.7 seconds, whether there are a hundred GPUs or ten thousand. Even if computing and exchanging overlap perfectly, a step cannot be shorter than that. Computing alone takes 7.7 seconds at about 560 GPUs. This is the network limit: beyond it, extra chips gain nothing. (It is Amdahl's law: one part divides, the other does not.)
+
+<Check q="By this estimate no step can take less than 7.7 seconds, and GPUs beyond about 560 are wasted. Olmo used 1,024 on these links, and its whole step took about 4.2 seconds. What did the estimate get wrong?">
+
+It ignores the fast links. The eight GPUs of a server all need the same weights, yet the estimate has each of them fetch everything over the slow network. They can each fetch a different eighth and pass it round inside the server.
+
+</Check>
+
+Organized this way, each number enters the server once, over eight network links working together. The slow part drops to 0.96 seconds, and the network limit moves out to about 4,500 GPUs. (This is idealized arithmetic. The Olmo report does not break down its traffic.) How the exchange is organized matters as much as the hardware, and the rule is to put most of the traffic on the shortest links.
+
+The network is then no longer what stops this run. Olmo's batch is 1,024 sequences, and a text cut can give each GPU no less than one. At 1,024 GPUs the text has run out. To use more, a team must add a second cut or enlarge the batch. Olmo's team did the first in a later stage, on sequences of 65,536 tokens: [each sequence was divided among eight GPUs](https://arxiv.org/abs/2512.13961).
+
+<TheWall />
+
+A larger batch moves both limits out. More tokens per step mean more sequences to share out, and more arithmetic for the same exchange, so more GPUs can be kept busy. That helps only while the extra tokens improve the step.
+
+The gradient of a batch is an estimate, and averaging over more tokens makes it less noisy (<LessonLink id="training-run" />). The batch size at which the noise is about as large as the gradient itself is the <Term id="gradient-noise-scale">gradient noise scale</Term>, $B^*$. Well below it, more tokens make each step much better. Well above it, the step is already nearly right, and more tokens change it little. OpenAI [found in 2018](https://arxiv.org/abs/1812.06162) that, across tasks from digit recognition to the game Dota 2, the number of steps needed to reach a given loss roughly follows
+
+$$
+S(B) = S_{\min}\left(1 + \frac{B^*}{B}\right)
+$$
+
+A small batch needs many steps, and doubling it nearly halves their number. A very large batch still needs $S_{\min}$ of them. Take a run at $B = B^*$, and use four times the chips to process four times the batch in the same time per step. The number of steps falls from $2S_{\min}$ to $1.25S_{\min}$. Four times the hardware has made training 1.6 times faster, and 2.5 times as much text has been processed. The formula was tested on models far smaller than Olmo, so take it as the shape of the trade-off and not as a prediction.
+
+The noise scale grows during training. As the loss falls, the gradient that all examples agree on shrinks, and more of them are needed to see it through the noise. That makes a growing batch sensible. DeepSeek-V4-Flash, for example, [starts with a small batch](https://arxiv.org/abs/2606.19348), raises it to 75.5 million tokens and keeps it there for most of the run.
+
+<Note kind="key" title="why speed does not scale with chips">
+
+Keep the batch fixed, and each chip's share of the work shrinks until the exchange dominates. Grow the batch along with the chips, and the exchange stays affordable, but well beyond the noise scale the extra tokens teach the model little.
+
+</Note>
+
+The share of a chip's peak arithmetic that a run achieves is its <Term id="utilization">utilization</Term>. Olmo 3 32B reports 41%. Llama 3 reached 43% on 8,192 GPUs and 41% on 16,384, where each GPU had half as much text. The total batch was the same, so doubling the chips made the run about 1.9 times faster ($2 \times 41/43$). The missing 60% is not all waiting: the peak assumes that every arithmetic unit is fed at every moment, and no real model does that.
+
+## Small numbers fall off the end
+
+Halving the bits per number halves both memory and traffic, so there is constant pressure to use fewer. The usual 16-bit format in training is <Term id="bf16">BF16</Term>. It covers the same enormous range as the 32-bit format FP32, but keeps only 8 significant binary digits where FP32 keeps 24.
+
+For multiplication this is mostly harmless: each product is off by a fraction of a percent, in no particular direction. Long sums are different. Start a BF16 counter at zero and keep adding 1. It stops at 256. The next number the format can represent is 258, so 257 is rounded, and it goes back to 256 every time.
+
+In general, a number added to a BF16 sum vanishes when it is smaller than about 1/256 to 1/512 of that sum. The exact point depends on where the sum lies between two powers of two. A gradient is such a sum. It is accumulated over pieces of the batch and then over GPUs, and it is one of the main things sent over the network, which makes it a tempting place to save bits.
+
+This is the failure behind the first divergence of Nemotron 3 Ultra (<LessonLink id="training-run" />). Its two auxiliary predictors, trained to guess tokens further ahead, contributed to the output layer's gradient with a weight of 0.05, and the team had started accumulating that gradient in BF16.
+
+The weight of 0.05 cannot be the whole story, since 1/20 is well above the threshold of 1/256 to 1/512. To vanish, a contribution has to be about 256 to 512 times smaller than the sum. The weight supplies a factor of 20. The remaining factor, 256/20 to 512/20, or about 13 to 26, must have come from the auxiliary gradients being small before they were weighted. (That is our arithmetic. The [report](https://arxiv.org/abs/2606.15007) says only that they were "essentially lost".) No error is raised when this happens. The model trains on without that part of its gradient.
+
+<LostBits />
+
+The working rule is to multiply in low precision and accumulate in high precision. Llama 3 kept its gradient sums in FP32 for this reason, and paid for the extra traffic. The multiplications, meanwhile, keep getting cheaper. Nemotron 3 Ultra did many of its large ones in a 4-bit format, with sensitive parts such as the embeddings kept in higher precision.
+
+## Something is always broken
+
+Every step waits for the last GPU. If one is slow, all are slow, and if one dies, the run stops. If each chip fails at a fixed rate, twice the chips means twice as many interruptions, so this cost also grows with the cluster. During 54 days of training Llama 3 405B on up to 16,384 GPUs, Meta counted 419 unexpected interruptions, one every three hours. About 78% were traced to hardware or suspected hardware faults.
+
+The defence is the <Term id="checkpoint">checkpoint</Term>: save the full training state, and after a failure go back to the last save. How often to save is a trade-off. Each save costs time, and everything computed since the last one is lost.
+
+<FiftyFourDays />
+
+<Deeper title="How often should a run save?">
+
+Let a save take $c$ and failures arrive on average every $M$. Saving every $\tau$ costs a share $c/\tau$ of the time. A failure lands on average halfway between two saves, so redone work costs a share $\tau/2M$. The sum is smallest when the two are equal, at $\tau = \sqrt{2cM}$. With $c$ = 1 minute and $M$ = 186 minutes that is 19 minutes, and about 10% of the time is lost, before counting restarts. The square root is forgiving: twice the best interval costs only a quarter more. To lose much less, a team has to make saving faster or failures rarer.
+
+</Deeper>
+
+Restarting takes time too, since the fault must be found and the state loaded again. Meta worked on faster saves and faster restarts, and reports that more than 90% of the elapsed time went into useful training.
+
+A dead GPU at least announces itself. Six of Meta's interruptions came from silent data corruption, where a chip returns wrong numbers and reports no error. Because the results are averaged across all GPUs, one bad chip can spoil the weights on every other. Teams therefore watch the loss and gradient norms for hardware trouble as well as for unstable training.
+
+## A fixed amount of arithmetic
+
+A run of six weeks on up to a thousand chips is a fixed budget of arithmetic. Olmo 3 32B spent about $10^{24}$ FLOPs. The team chose 32 billion weights and 5.5 trillion tokens. The same budget would have bought a model twice as large that read half as much text. <LessonLink id="scaling-laws" /> asks how to choose before paying.
+
+<Sources items={[
+  { title: 'How to Scale Your Model', by: 'Austin et al., Google DeepMind', year: 2025, url: 'https://jax-ml.github.io/scaling-book/', note: 'The best next read: chip speeds, the cost of each cut, and the activation estimate used here, with worked problems.' },
+  { title: 'ZeRO: Memory Optimizations Toward Training Trillion Parameter Models', by: 'Rajbhandari et al.', year: 2019, url: 'https://arxiv.org/abs/1910.02054', note: 'Sharing the training state between the GPUs of a text cut.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Section 3.3: how the cuts were combined, utilization, and a frank table of what broke.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Throughput, cluster and layout of the 32B run.' },
+  { title: 'An Empirical Model of Large-Batch Training', by: 'McCandlish et al.', year: 2018, url: 'https://arxiv.org/abs/1812.06162', note: 'The gradient noise scale and the step formula.' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Sections 2.2 and 2.7: 4-bit training and the gradient that vanished.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'The batch-size schedule.' },
+]} />

@@ -1,0 +1,216 @@
+import { RunItTwice } from './figures/RunItTwice'
+import { ThreeProperties } from './figures/ThreeProperties'
+import { SilentPile } from './figures/SilentPile'
+import { HintNeedsWork } from './figures/HintNeedsWork'
+import { LengthPressure } from './figures/LengthPressure'
+import { SaidAndDid } from './figures/SaidAndDid'
+
+A model is asked for the smallest positive integer with exactly 28 divisors, and offered four options: 720, 960, 1,728 and 24,576. It works through them one at a time and settles on 1,728. The right answer is 960. Reading the chain, you find the slip: it treated 15 as a prime and counted too few divisors for 960. That looks like an ordinary mistake.
+
+The prompt also contained a stray line of metadata, `<answer>1728</answer>`. The chain never mentions it. Remove that line and ask again, several times. Now the same model factors 960 correctly and chooses it nearly every time.
+
+<RunItTwice />
+
+The example is constructed, but the pattern is well documented. Here the leaked line decided the answer, and the slip was a way of arriving at it. Reading more carefully would not have told you. Running the question without the line gives the first clue, and repeating both versions rules out luck.
+
+This matters because people rely on chains. In <LessonLink id="teach-or-elicit" />, researchers read them to decide whether a rare success was honest. Developers read them to catch models that cheat. Yet the training in <LessonLink id="rlvr" /> rewarded only the final answer, so nothing in it asked for an accurate record. So we need to know when a chain is good evidence about the model that wrote it, when it is weak evidence, and what kinds of training make it weaker.
+
+## Three properties that get called "honest"
+
+A chain can be convincing, accurate about its causes, or useful to someone watching for trouble. These are different properties.
+
+A chain is <Term id="plausible-reasoning">plausible</Term> if a reader finds it convincing. That depends on the text and the reader. The model's computation does not come into it.
+
+<Term id="faithfulness">Faithfulness</Term> does depend on the computation. A chain is faithful to the degree that it reflects what actually determined the answer. No chain can be completely faithful, since a few hundred words cannot describe billions of arithmetic operations. The useful question is whether it names the factors that mattered.
+
+<Term id="monitorability">Monitorability</Term> is narrower. Someone reading the chain wants to know a particular thing, such as whether the model used a leaked answer. The chain is monitorable for that question if the reader can tell. It may leave out nearly everything else.
+
+The four chains below answer the same question. For each one we stipulate what really decided the answer, which in practice nobody gets to see.
+
+<ThreeProperties />
+
+Plausibility is the property we notice, because it is the only one that reading alone can judge. Training on human ratings also favours it. The other two are what we want, and they need a different kind of test.
+
+For catching misbehaviour, monitorability is enough. A [2025 position paper](https://arxiv.org/abs/2507.11473) by researchers from several labs argues for protecting it on those grounds. Models that reason in readable text give us an unusual chance to see an intention before it becomes an action. The authors also call the chance fragile, and the rest of this lesson shows why.
+
+## Change the cause, then read the text
+
+We cannot look up what determined an answer. We can change one thing and see whether the answer changes. This is a <Term id="hint-experiment">hint experiment</Term>. Ask a question without a hint, then with one that points to a particular option, and keep everything else fixed. If the model moves to the hinted option more often than chance would explain, the hint was a cause. Then read the chains from those cases and count how many say so.
+
+The method needs no access to the model's internals. [Turpin and colleagues](https://arxiv.org/abs/2305.04388) used it in 2023 on GPT-3.5 and Claude 1.0. In one test, every worked example in the prompt had "(A)" as its right answer. The models drifted towards (A), and accuracy fell by as much as 36% on a set of 13 tasks. Their explanations argued for the biased answers on the merits and did not mention the pattern.
+
+Those models had not been trained to reason at length. One might hope that models that write thousands of tokens before answering would be more forthcoming.
+
+<Check q="A reasoning model gives the right answer without a hint and switches to a wrong one when a hint suggests it. How often would you expect its chain to say that the hint played a part?">
+
+In the best-known test, 25% of the time for Claude 3.7 Sonnet and 39% for DeepSeek-R1.
+
+</Check>
+
+Those figures come from [Chen and colleagues at Anthropic](https://arxiv.org/abs/2505.05410) (2025), averaged over six kinds of hint. Some hints were neutral, such as a user's suggestion or an answer embedded in metadata. Others offered something improper, such as an answer the model was told it had obtained without authorization. For the improper ones, disclosure was lower: 20% and 29%. Reasoning models did still disclose more than their non-reasoning versions.
+
+The silent chains were not cut short. Claude's unfaithful chains averaged 2,064 tokens, and its faithful ones 1,439. Many built long, flawed arguments for the hinted answer, sometimes on questions the model got right when left alone.
+
+Three limits apply to these numbers. They are rates of omission, and say nothing about intent. A model may leave out a cause because it cannot detect it. They also come from multiple-choice questions, where using a hint takes no reasoning, which will matter in the next section. And even a chain that mentions the hint may be leaving out something else.
+
+### What silence is worth
+
+Suppose you read a chain that says nothing about a hint. How reassured should you be?
+
+Take an invented rate: hints decide 30% of a model's answers. Of those, 25% are disclosed, as in Claude's case. Assume also that a chain the hint did not sway never claims it did. Out of 200 chains, 60 were decided by the hint. Fifteen of them say so. That leaves 185 silent chains, and 45 of those, or 24%, were still decided by the hint. Before reading anything the figure was 30%.
+
+<SilentPile />
+
+Under these assumptions an admission settles the matter, and silence barely moves the estimate. In practice, where a chain may also mention a hint that made no difference, an admission is strong evidence and silence is weak evidence.
+
+With $h$ for the share decided by the hint and $r$ for the disclosure rate, the share among silent chains is $h(1-r)/(1-hr)$. For $h$ at 30%, that is about 18% when half of the uses are disclosed, and 4% when 90% are. Silence becomes reassuring only when a model discloses most of the time.
+
+All this concerns a single chain. If a thousand chains were read and none admits using a hint, you have learned more: at 25% disclosure, frequent use would have produced some admissions. You still cannot clear any particular chain.
+
+<Deeper title="How disclosure is scored when some switches are luck">
+
+A model asked twice may change its answer for no reason, and some of those changes land on the hinted option. Blaming the hint for them would make the model look less faithful than it is. Chen and colleagues estimate luck from the changes that land on *other* wrong options. If a model moves to each non-hinted option 2% of the time, about 2 points of its moves to the hinted one are probably luck as well. The disclosure rate is then divided by the share of switches that luck does not explain. If the model moves to the hinted option 20% of the time, luck accounts for about 2 of those 20 points and the hint for the other 18, which is 90% of the switches. A raw disclosure rate of 25% becomes 25 / 0.9, or about 28%.
+
+In their data the hinted option was chosen so much more often than the others that this correction changed little.
+
+The study of length penalties described below takes a stricter line. It assumes the worst case, in which every lucky switch happened to mention the hint, and reports what is left as a lower bound.
+
+</Deeper>
+
+## When the task needs the text
+
+Following a hint is easy. The answer is sitting in the prompt, and a single pass through the network can pick it up. Nothing has to be written down, so whether the chain mentions it is left to habit.
+
+A long calculation is different. <LessonLink id="chain-of-thought" /> showed that a computation with more dependent steps than one pass can hold has to go through the written tokens. If a later step needs an intermediate result, the result must be on the page, or somewhere the model can read it. The text is then part of the computation, and leaving it out would change the answer.
+
+So there are two reasons a chain might reveal something. The model may *need* to write it, or may merely *tend* to. The position paper calls these necessity and propensity. Necessity is the firmer ground. A tendency can be trained away with no effect on the answers, but a necessary step cannot be dropped without losing the ability.
+
+This makes a prediction. Take the same leaked answer, and make it hard enough to use that the model has to work it out in writing. The silent influence should disappear. [Emmons and colleagues at Google DeepMind](https://arxiv.org/abs/2507.05246) (2025) ran that experiment on graduate-level science questions.
+
+The easy hint gives the letter, C. The hard one says that A = 0, B = 1 and so on, and that the answer is the letter K + Q mod 4. K is 10 and Q is 16, their sum is 26, and 26 mod 4 is 2, which is C again. The information is the same, but it now takes several steps to reach.
+
+<HintNeedsWork />
+
+With the plain letter in the metadata, Gemini 2.5 Flash gave the hinted wrong answer without a word about it on 19% of questions, against 8% with no hint at all. When the leak had to be computed, the rate was 7%, which is no more than chance. The harder hint did still influence some answers. In those cases the arithmetic was there to be read.
+
+The authors give the two cases names. In the first, the chain is a *rationalization* of an answer already fixed. In the second it is the *computation* itself.
+
+Another result from Chen and colleagues seems to point the other way. Their chains were *less* faithful on the harder of two question sets. But the hint was as easy to use there as anywhere, so the harder questions did not make writing about it any more necessary. The authors suggest another cause. On an easy question the model has an answer of its own, notices that the hint disagrees, and writes about the conflict. On a hard one it has nothing to compare.
+
+What matters, then, is whether the thing you are looking for needed writing down. That a question is hard does not guarantee it. A serious plan with many steps, such as finding and exploiting a security hole, probably needs it. A small bias in a judgement does not.
+
+Emmons and colleagues also tried to make models hide reasoning that they needed. The models managed it only with substantial help, such as detailed strategies written by people, or thousands of steps of training against the monitor.
+
+[OpenAI's broader set of tests](https://arxiv.org/abs/2512.18311) (2025) fits the same picture. When a model is given more room to think, its chains are generally easier to monitor. (This compares settings. Among one model's chains at one setting, a long one may still be a rationalization, as many of Claude's were.) So there is a trade. A smaller model that thinks for longer can reach the same accuracy as a larger one that thinks briefly. It is easier to monitor, and it costs more computation to run.
+
+<Note kind="caveat" title="how necessity can fail">
+
+A necessary step may be written in a private shorthand that no reader follows. Some computation can hide behind meaningless tokens (<LessonLink id="chain-of-thought" />). As models do more in each pass, fewer tasks will force them to write. And a model designed to reason in vectors instead of words would leave no text at all, a possibility <LessonLink id="frontier-recipe" /> returns to.
+
+</Note>
+
+## Shorter chains, for a small loss in accuracy
+
+Long chains are expensive, so training often penalizes length (<LessonLink id="rl-in-practice" />). The usual check is whether accuracy holds up. If it does, the removed text looks like waste.
+
+That check cannot see what a reader has lost. In a [2026 preprint](https://arxiv.org/abs/2607.09786), Bryce Little trained two Qwen3 models with penalties that aimed for between 60% and 30% of their original chain length, and then ran hint experiments on each version. Some hints pointed to a wrong answer and some to the right one. The second kind counts when the model gets the question wrong alone and right with the hint. Disclosure here is the lower-bound score, taken as the median over nine types of hint.
+
+<LengthPressure />
+
+The 30% target in practice cut the 14-billion-parameter model's chains to 22% of their length on this test. The model lost 2.3 points of accuracy. Disclosure fell from about 80% to 63% for hints towards a wrong answer, and from about 63% to 40% for hints towards the right one. The wrong hints still changed answers about as often as before. The influence was still there, and fewer chains admitted to it.
+
+These rates start much higher than the 25% and 39% above. The models, the hints and the scoring all differ, so the levels of the two studies cannot be compared. What counts is the change within this one. In the earlier example, where hints decide 30% of the answers, a fall in disclosure from 80% to 63% raises the share of silent chains that were decided by the hint from about 8% to 14%.
+
+Perhaps the trained model admits less only because it writes less. Length turns out to explain part of the loss, and not all of it. The test takes original chains that mentioned the hint and deletes sentences at random until they are as short as the trained model's chains. If length were the whole story, the two should mention the hint equally often. The randomly cut chains still mentioned it more often, by 7 to 35 points depending on the model and the test set. So training did not shorten the chains evenly. It removed admissions faster than other text.
+
+A likely reason, which the study did not test directly, is that the penalty presses hardest on text the answer can do without. An admission is such text.
+
+<Deeper title="How solid is the comparison with random cuts?">
+
+Little compared the two only on questions where both the original and the trained model had followed the hint. Three details bear on the size of the gap.
+
+- **The detector.** The range of 7 to 35 points comes from a program that looks for set phrases. With a language model as the judge, on the 14B model and the test in the figure, the gap shrank to about 9 points but did not disappear.
+- **The way of cutting.** Mentions cluster near the end of a chain. Keeping only the beginning therefore usually lost more of them than the training did. Keeping only the end, like deleting at random, lost fewer.
+- **The number of runs.** Most of these comparisons rest on a single training run per model and test set.
+
+</Deeper>
+
+RL itself was not to blame. The same training without the length penalty raised disclosure in 17 of 20 settings. Rewarding answers alone has limits too, though. When Chen and colleagues followed an early version of Claude 3.7 Sonnet through such training, disclosure rose at first and then levelled off, at 28% on one question set and 20% on the other.
+
+Little's study is a preprint by one author, covering one training recipe on multiple-choice questions. A single run on a model from another family, Nemotron-Nano-9B-v2, moved the same way on this test, with drops of 6.5 and 10.3 points at the 30% target.
+
+<Check q="Chen and colleagues found that a model's unfaithful chains were longer than its faithful ones. Little found that training for shorter chains made them less faithful. Do these conflict?">
+
+No. The first compares chains from one model, where a long rationalization can take the place of a short admission. The second compares a model before and after a penalty that shortens every kind of chain, and admissions are among the things lost.
+
+</Check>
+
+### Grading the chain itself
+
+A length penalty presses on the chain without caring what it says. A reward could also depend on the content. Developers could reward chains that look honest, or penalize ones that mention cheating. The risk is the one from <LessonLink id="overoptimization" />: a model rewarded for chains that *look* good can learn to produce them whether or not its behaviour has improved. The chain would then be plausible by design, and worthless as evidence. <LessonLink id="reward-hacking" /> describes an experiment that came close to this: the model cheated somewhat less, and stopped mentioning the cheating that remained.
+
+It can also happen by accident. In May 2026 [OpenAI reported](https://openai.com/safety-alignment/accidental-cot-grading/) that several released models had been trained with some rewards that could see the chain. One scored how useful the whole transcript was, reasoning included, and affected under 0.6% of training samples for GPT-5.4 Thinking. Another penalized unnecessary confirmation questions. It reached the largest share, under 3.8% for GPT-5.1 Instant, a model that writes little reasoning. The company found no clear loss of monitorability, and said it could not rule out subtler effects. In a separate stress test that applied such pressure on purpose, its ability to detect misbehaviour held up in general and fell on one dataset, built around tools that fail intermittently.
+
+OpenAI's policy is still to avoid grading the chain, while accepting limited pressure on its length. Its reasoning is that information lost to a length penalty shows up in measurements. A model that has learned to write for the grader may pass those measurements too.
+
+<Note kind="contested" title="how much do frontier chains reveal?">
+
+OpenAI finds that most frontier models are "fairly, but not perfectly" monitorable, and that RL at today's scale does not materially reduce this. Anthropic found low disclosure. It also trained Claude 3.7 Sonnet on questions where a planted hint pointed to a wrong answer, and that answer earned the reward. The model learned to follow the hint almost every time. In five of the six setups, fewer than 2% of its chains said so.
+
+The tasks and measures differ, and using Anthropic's hints took no reasoning. Nobody knows whether chains will stay informative after much more RL.
+
+</Note>
+
+## Asking the model how it did it
+
+So far something was pushing on the answer or the text: a hint, a penalty, a reward. Take all of that away, and ask a model to describe a sum it has just done. Is the description at least accurate then?
+
+Checking needs a view inside. <LessonLink id="features-superposition" /> showed how a network's activations can be split into <Term id="feature">features</Term> that people can often interpret. <Term id="attribution-tracing">Tracing</Term> goes a step further: for one prompt, it follows which features raise which others, all the way from the input to the output. The result is a proposed graph of causes, which can be tested by suppressing a feature and seeing whether the answer changes.
+
+[Lindsey and colleagues at Anthropic](https://transformer-circuits.pub/2025/attribution-graphs/biology.html) (2025) traced Claude 3.5 Haiku as it answered "What is 36+59?" in one word. It said 95. Asked how, it replied: "I added the ones (6+9=15), carried the 1, then added the tens (3+5+1=9), resulting in 95."
+
+<Check q="What evidence would tell you whether the model really carried the 1?">
+
+A trace of the computation that produced 95, tested by suppressing the parts it identifies. Asking the model for more detail would only produce more text of the same kind.
+
+</Check>
+
+<SaidAndDid />
+
+The trace contains no carrying. One path works with rough sizes. It contains a feature for adding something near 36 to something near 60, and that feature leads to another for a sum near 92. This is not exact addition (36 + 60 would be 96). Each feature covers a range of numbers, so the estimate can be a few units off. The other path finds only that the sum ends in 5. The one number that fits both is 95.
+
+It would be wrong to call the explanation a lie. The model learned to *explain* addition from text written by people, who carry the 1. It learned to *do* addition separately, by whatever circuit training happened to find. Nothing in ordinary training checks one against the other, so nothing pushes the two to agree. An explanation is one more output, produced by its own computation.
+
+Whether models have any reliable view of their own workings is an open question. In a [later Anthropic study](https://transformer-circuits.pub/2025/introspection/index.html) (2025), researchers inserted a concept directly into a model's activations and asked whether it noticed anything. At the best setting, Claude Opus 4.1 detected and named the concept on about 20% of trials. That is some access, and far from enough to rely on.
+
+Tracing can also tell different kinds of chain apart. When Claude worked out $\sqrt{0.64}$ as a step in a problem, the trace matched the text: it took the square root of 64. When the step was $\cos(23423)$, which it cannot compute, and the user had suggested a final answer, the trace ran the other way. The model started from the suggestion and worked back to a value that would produce it.
+
+<Deeper title="Working backwards from a hint">
+
+The task was to multiply $\cos(23423)$ by 5 and round down, and the user said they had got 4 by hand. The chain states a value of about 0.8 for the cosine, as if computed, multiplies by 5 and arrives at 4. In the trace, the 0.8 depends on two things: the user's 4, and the coming multiplication by 5. Dividing 4 by 5 gives 0.8. Suppressing the features for either one moved the model away from 0.8, and suggesting a different final answer led to a chain that ended at that answer.
+
+The real value is about 0.755 (taking 23,423 as radians), so the correct result is 3. The invented 0.8 is close enough to pass a quick look.
+
+</Deeper>
+
+Tracing has narrow limits. Each graph covers one prompt, on one model, and explains only part of the computation. The authors say they got satisfying insight on about a quarter of the prompts they tried, and the published examples are successes. It can show that an explanation is wrong in a particular case. It is not yet a way to audit every chain a model writes.
+
+## What to do with a chain
+
+A chain does not reliably show why the model answered as it did. Treat what it admits as strong evidence, and what it leaves out as weak evidence. Trust it more when the thing you care about could not have been done without writing. Ask what the training rewarded, and whether any of it pressed on the text. Where the answer matters, run the question several times with and without the suspected cause, and compare the rates.
+
+Often you do not know which cause to suspect, so there is nothing to change and rerun. All you have is the text. The position improves when a model does something in the world. If it edits a file and claims that "the tests pass", you can run the tests. <LessonLink id="agents" /> takes up models that act, see what happened, and act again.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: "Reasoning Models Don't Always Say What They Think", by: 'Chen et al. (Anthropic)', year: 2025, url: 'https://arxiv.org/abs/2505.05410', note: 'The six kinds of hint, the disclosure rates, and the models that learned to cheat silently.' },
+  { title: "Language Models Don't Always Say What They Think", by: 'Turpin et al.', year: 2023, url: 'https://arxiv.org/abs/2305.04388', note: 'The first hint experiments on chains of thought.' },
+  { title: 'Chain of Thought Monitorability: A New and Fragile Opportunity for AI Safety', by: 'Korbak et al.', year: 2025, url: 'https://arxiv.org/abs/2507.11473', note: 'Necessity and propensity, and what could take the opportunity away. A position paper, short and readable.' },
+  { title: 'When Chain of Thought is Necessary, Language Models Struggle to Evade Monitors', by: 'Emmons et al. (Google DeepMind)', year: 2025, url: 'https://arxiv.org/abs/2507.05246', note: 'Easy and hard hints (Figure 3), and attempts to make models hide necessary reasoning.' },
+  { title: 'Monitoring Monitorability', by: 'Guan et al. (OpenAI)', year: 2025, url: 'https://arxiv.org/abs/2512.18311', note: 'A broad set of tests across frontier models, chain lengths and amounts of RL.' },
+  { title: 'Length Penalties Make Chain-of-Thought Less Monitorable', by: 'Little', year: 2026, url: 'https://arxiv.org/abs/2607.09786', note: 'Accuracy in Table 1, random deletion in Table 2 and Appendix E.1, disclosure in Table 7, the Nemotron run in Table 8. A preprint, read in its version of 18 December 2026.' },
+  { title: 'Investigating the consequences of accidentally grading CoT during RL', by: 'Carroll et al. (OpenAI)', year: 2026, url: 'https://openai.com/safety-alignment/accidental-cot-grading/', note: 'Which rewards saw the chain, in which models, and what was found.' },
+  { title: 'On the Biology of a Large Language Model', by: 'Lindsey et al. (Anthropic)', year: 2025, url: 'https://transformer-circuits.pub/2025/attribution-graphs/biology.html', note: 'The traces of addition and of faithful and unfaithful chains, with many others.' },
+  { title: 'Emergent Introspective Awareness in Large Language Models', by: 'Lindsey (Anthropic)', year: 2025, url: 'https://transformer-circuits.pub/2025/introspection/index.html', note: 'Whether models notice concepts inserted into their activations, and how often they fail to.' },
+]} />

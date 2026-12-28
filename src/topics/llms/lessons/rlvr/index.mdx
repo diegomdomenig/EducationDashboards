@@ -1,0 +1,171 @@
+import { CheckerView } from './figures/CheckerView'
+import { ThreeSources } from './figures/ThreeSources'
+import { GroupStep } from './figures/GroupStep'
+import { SignalArch } from './figures/SignalArch'
+import { ResponseLengths } from './figures/ResponseLengths'
+
+What is the smallest positive integer with exactly 28 divisors? Our model answers 960, correctly, in 30% of its attempts (an invented rate). <LessonLink id="inference-time-compute" /> got more out of that 30% by sampling many answers and choosing one. The choosing was the hard part, because at that point nobody knows the answer.
+
+Training does not have that problem. We pick the training questions, so we can pick ones whose answers are already known, and then the check is one line of code: `answer == 960`. Run it on the model's own attempts, make the ones that pass more likely, and perhaps 30% becomes 90% for good. The aim is not this one answer, which we already have. It is that whatever working led to it becomes more likely on new questions too.
+
+By the end you will be able to say what is left of the RLHF loop when a program gives the reward, how a model learns from its own wrong attempts, why some problems teach nothing at all, and what DeepSeek's best-known experiment did and did not show.
+
+## A program takes the place of the reward model
+
+"Explain why 360 has 24 divisors" had many correct replies, and only a preference could rank them. That is why RLHF needed a learned judge (<LessonLink id="reward-models" />). The 28-divisor question has one correct reply, and a program can recognize it. Reinforcement learning on such questions is called <Term id="rlvr">RL with verifiable rewards</Term>, or RLVR. In the terms of the last lesson, the <Term id="verifier">verifier</Term> is now a program. We will call it the checker, to keep it apart from learned verifiers.
+
+The loop is the one from <LessonLink id="rlhf" />: the policy writes answers, something scores them, and better-than-expected answers become more likely. Only the scorer has changed. The name comes from [Tülu 3](https://arxiv.org/abs/2411.15124) (2024), where a right answer earned 10, anything else earned 0, and the training set was about 30,000 prompts. Half were maths problems with a known answer. The other half were instructions with a condition that code can test, such as a minimum number of words. For programming problems, the checker runs a set of tests.
+
+A comparison with 960 has no preferences. In <LessonLink id="overoptimization" />, padded answers gained points from a scorer that liked length. This checker gives nothing for length, confidence or flattery in themselves. DeepSeek gives this as [its reason](https://arxiv.org/abs/2501.12948) for keeping learned reward models out of its reasoning runs: it had seen them exploited when RL was run at scale. The Tülu 3 team tried adding a reward model's score to the verified reward. In a test on grade-school math problems, the result was worse and noisier than with the verified reward alone.
+
+The price is that the checker sees very little.
+
+<CheckerView />
+
+RLVR therefore does not reward good reasoning. It rewards right final answers, and good reasoning only as far as it leads to them. Over many attempts and many problems that is often enough, since sound methods end in the right place more often than unsound ones. It fails where a right answer is easy to reach by accident. On a five-way multiple-choice question, a guess with no reasoning behind it is rewarded one time in five. "960" is much harder to hit by luck, which is one advantage of problems with a specific numerical answer.
+
+Checkers also make plain mistakes, such as rejecting `2^6 * 3 * 5`. <LessonLink id="rl-in-practice" /> and <LessonLink id="rl-environments" /> deal with those. For now, assume that the verdict on the final answer is right.
+
+## Learning from your own right answers
+
+There is a simpler way to use a checker, and it shows what RL adds.
+
+Start from <LessonLink id="supervised-fine-tuning" />: take a stronger model's worked solutions and train on them. That works, but it needs a stronger model, and as <LessonLink id="limits-of-imitation" /> showed, the solutions suit the abilities of whoever wrote them.
+
+A checker removes the need for a teacher. Let the model attempt every problem, keep the attempts whose final answer is right, and fine-tune on those. The improved model then writes the next set of solutions, the original model is fine-tuned on that set, and so on. This is <Term id="star">STaR</Term>, [published in 2022](https://arxiv.org/abs/2203.14465). Every solution in the training set is one that the model was able to write itself. On CommonsenseQA, the loop took GPT-J, a 6-billion-parameter model, to 68.8%. The same model fine-tuned to give the answer without reasoning reached 60.0%. With one refinement, described below, STaR reached 72.5%, close to the 73.0% of a fine-tuned GPT-3 about 30 times its size.
+
+<Deeper title="What STaR does with problems it cannot solve">
+
+The authors found that the plain loop eventually stops solving new problems, because a problem the model always fails never enters the training set. Their remedy is to show the model the right answer and ask for reasoning that leads to it. This raised the share of problems with a usable solution from 69.7% to 86.7%, and the score from 68.8% to 72.5%. The price is that reasoning written towards a known answer need not be how anyone would find it. <LessonLink id="reasoning-faithfulness" /> returns to that gap.
+
+</Deeper>
+
+STaR is already close to a <Term id="policy-gradient">policy gradient</Term>. Training on your own samples when they are right, and skipping them when they are wrong, means weighting each sample's log-probability by a reward of 1 or 0. What it lacks is a <Term id="baseline">baseline</Term>. Every right attempt gets the same full push, whether the problem is one the model always solves or one it has solved for the first time. No wrong attempt gets any push. It loses probability only indirectly, when something else gains.
+
+As <LessonLink id="policy-gradients" /> showed, a baseline does not change the direction of the average update. It removes noise. Take a problem the model always solves. It has nothing left to teach. Without a baseline, every sampled attempt is still pushed up by the full reward of 1, and these pushes cancel only over many samples. With a baseline of 1, the reward such a problem always earns, every push is exactly zero.
+
+<ThreeSources />
+
+## The other attempts are the baseline
+
+The baseline should be the reward we expected on *this* problem. A right answer to a question the model always gets right is no news. A right answer to one it nearly always fails is worth a lot. RLHF paid for this expectation with a value model, a second network [usually about as large](https://arxiv.org/abs/2402.03300) as the policy.
+
+There is a cheaper estimate. Ask the model the same question several times and take the average reward of the group. This is the <Term id="group-baseline">group baseline</Term>, and with it the <Term id="advantage">advantage</Term> of attempt $i$ in a group of $G$ is
+
+$$
+A_i = r_i - \frac{1}{G}\sum_{j=1}^{G} r_j
+$$
+
+In words: how much better did this attempt do than the model's attempts at this problem did on average? Suppose three of eight attempts say 960. The average reward is 3/8, or 0.375. Each right attempt gets $1 - 0.375 = +0.625$ and each wrong one $0 - 0.375 = -0.375$. The eight numbers sum to zero: every push up is matched by a push down, and probability moves from the wrong attempts to the right ones.
+
+<Check q="In another group, one attempt of eight is right. Which is pushed harder, the right attempt or a wrong one?">
+
+The right one, by a factor of seven: +0.875 against −0.125 for each wrong attempt. When success is rare, a success is the informative event. When seven of eight are right, the single failure gets −0.875.
+
+</Check>
+
+<GroupStep />
+
+The policy in the figure has five possible answers and one logit for each. Learned this way, 960 would only be memorized. In a real model, what is reinforced is an entire chain of reasoning, and steps such as splitting 28 into 7·2·2 also serve other divisor questions.
+
+All the tokens of an attempt get the same number, the wasted ones included. As in <LessonLink id="policy-gradients" />, the sorting happens across many samples. A step that tends to appear in right attempts rises on average, and one that appears equally in both does not.
+
+The best-known method built on this idea is <Term id="grpo">GRPO</Term>, introduced with [DeepSeekMath](https://arxiv.org/abs/2402.03300) in 2024. It keeps PPO's clipped ratio from <LessonLink id="rlhf" />, replaces the value model with the group average, and in its original form also divides by the group's standard deviation. In that paper the scores still came from a learned reward model, itself trained on correctness labels, and GRPO took a 7B model that had already been fine-tuned for math from 46.8% to 51.7% on the MATH benchmark.
+
+GRPO and RLVR are therefore separate choices. GRPO was first used with a learned reward, and Tülu 3 did RLVR using PPO with a value model. They are often combined because the value model is expensive and also fits poorly here. It has to predict, partway through an answer, how the answer will end. DeepSeek argues that this is hard in long reasoning, where the model may later revise or contradict what it has written so far.
+
+This is what remains of the four networks in the RLHF loop. The policy is always needed. The reward model has become a program. The value model can become an average. The reference model, which keeps the policy close to where it started, is optional.
+
+<Deeper title="What dividing by the standard deviation does">
+
+With three of eight right, the standard deviation is 0.484, so the advantages become +1.29 and −0.77. With one of eight right it is 0.331, and they become +2.65 and −0.38. The rescaling gives the most extra weight to groups that are nearly all wrong or nearly all right. Liu and colleagues call this a [difficulty bias](https://arxiv.org/abs/2503.20783) and remove the division in their variant, Dr. GRPO.
+
+</Deeper>
+
+## No disagreement, no lesson
+
+If all eight attempts are right, the average is 1 and every advantage is $1 - 1 = 0$. If all eight are wrong, every advantage is $0 - 0 = 0$. The group was generated, checked and paid for, and nothing is learned from it.
+
+<Check q="The model solves a problem in 1% of its attempts. You sample eight. How often does the group teach anything?">
+
+About 8% of the time. In the other 92%, all eight are wrong. A problem solved 99% of the time is just as unproductive, for the opposite reason.
+
+</Check>
+
+For a problem the model solves with probability $p$, a group of $G$ contains both outcomes with probability
+
+$$
+1 - p^G - (1-p)^G
+$$
+
+Here $p^G$ is the chance that every attempt is right and $(1-p)^G$ the chance that every attempt is wrong. What is left is the chance of a mixed group. With groups of eight, it is 94% at a success rate of 30%, and 34% at a success rate of 5%.
+
+Learning happens on problems the model solves sometimes, and which problems those are depends on the model. A problem set that is ideal for one model is useless to a much weaker or much stronger one. It also stops being ideal for the same model as training succeeds. The figure trains on 72 problems at once and shows how the useful ones run out.
+
+<SignalArch />
+
+The simulation treats each problem separately. In a real model they share weights, so progress on one problem can also bring another within reach.
+
+Larger groups widen the useful range, but each added attempt costs as much as the first. DeepSeek used 16 per question. The other way is <Term id="difficulty-filtering">difficulty filtering</Term>: measure the model's own success rate on each problem and keep those where it is neither 0 nor 1. Because training changes the success rates, the measurement has to be repeated.
+
+[GLM-5](https://arxiv.org/abs/2602.15763) (2026) used a related rule. Its math and science problems were those that the previous model, GLM-4.7, solved rarely or never *and* that stronger models from other labs could solve. The success rate here is the predecessor's. A problem GLM-4.7 never solved can still be one that the stronger GLM-5 solves now and then, and a group of 32 attempts gave it more chances to. If it never does, the problem teaches nothing.
+
+The first condition removes problems that are too easy. The second is evidence that a problem has a solution and that its answer key is right, which matters because a wrong key looks exactly like a very hard problem.
+
+Filtering cannot remove a limit that policy gradients have always had. A checker can recognize an answer the model never gives, but it cannot supply one. Something must already produce a right attempt now and then.
+
+## What happened when DeepSeek tried it on a base model
+
+In January 2025 DeepSeek published R1-Zero, a test of how far this signal goes almost alone. Training started from DeepSeek-V3-Base, a pretrained model with no supervised fine-tuning, and used a template asking for reasoning first and an answer second. The reward had two equally weighted parts, one for a right answer and one for putting the reasoning between the required tags. Nothing in it mentioned length, method or checking one's work.
+
+On AIME 2024, average accuracy on a single attempt rose from 15.6% to 77.9%. Responses grew from hundreds of tokens to thousands.
+
+Length earned nothing, so the growth needs an explanation. The usual one starts from <LessonLink id="chain-of-thought" />: on hard problems, working through more steps can make a right answer more likely. If the longer attempts within a group are right more often, they get positive advantages more often, and the reward favours length without ever measuring it. This has not been measured directly for R1-Zero.
+
+It is probably not the whole explanation either. A detail in how GRPO averages its loss also favours long wrong answers, as <LessonLink id="rl-in-practice" /> shows. And about four-fifths of the way through, DeepSeek doubled the maximum response length. Both length and score jumped at that point.
+
+### Did it learn to check itself?
+
+The behaviour that made R1-Zero famous is self-correction. An example from the middle of training reads: "Wait, wait. Wait. That's an aha moment I can flag here." DeepSeek counted ten reflective words, such as "mistake" and "verify", and the total rose five- to sevenfold over training. "Wait" was nearly absent early on and spiked after step 8,000, close to where the length limit was raised. DeepSeek described the model as developing advanced strategies on its own.
+
+That count needs care. Responses also grew several times longer, so part of the rise may come from there being more text.
+
+Nor was the starting point a blank one. DeepSeek's own report says that the base model had already read a large amount of reasoning text, and that some of the web pages in its data contained answers written by OpenAI models.
+
+Liu and colleagues [tested the self-correction claim](https://arxiv.org/abs/2503.20783) by running the original base model on 500 MATH problems. It already reflected on its own work, "aha" and "wait" included, before any RL. They then took questions where R1-Zero sometimes reflected and sometimes did not, sampled 100 responses to each, and compared the two kinds. On nearly half of the questions, the responses that reflected were no more accurate than the ones that did not. That is close to what you would see if reflecting made no difference. The authors add that reflection may still have helped during training, by making the model explore more.
+
+Length is no better as a sign of a right answer.
+
+<ResponseLengths />
+
+The wrong answers are longer than the right ones, before RL and after it. This does not contradict the argument above. That argument compared attempts at the same question, and this figure pools 500 questions. The authors suspect that hard questions both draw out long responses and cause more mistakes, which would make wrong answers longer on average even if extra steps help on each question. So a long, careful-looking response is not by itself a sign of a right one.
+
+<Note kind="contested" title="what R1-Zero showed">
+
+It is established that a reward for right answers, with almost nothing else, can raise accuracy on math and code by a large amount. It also made long, self-checking responses common. The evidence does not show that it invented them, or that the self-checking is what raised the accuracy. Whether RL creates abilities or brings out existing ones is the question of <LessonLink id="teach-or-elicit" />.
+
+</Note>
+
+### One stage among several
+
+R1-Zero was not a finished product. It mixed languages within a response and was hard to read, faults that no checker of final answers can notice. R1, the model meant for general use, was trained in stages:
+
+1. Supervised fine-tuning on a few thousand readable solutions.
+2. RLVR, with an added reward for staying in one language.
+3. A fresh start from the base model, fine-tuned on about 800,000 examples. Most were solutions sampled from the stage 2 model and filtered. As in STaR, the skill passes on through the text, and the stage 2 weights are set aside.
+4. A final round of RL that mixes in general prompts scored by learned reward models. Those were used only in the last 400 of 1,700 steps, because over longer training the model began to exploit them.
+
+A model trained this way to write a long chain of thought before it answers is called a <Term id="reasoning-model">reasoning model</Term>. OpenAI had released the first widely known one, o1-preview, in September 2024 and said that it was trained with reinforcement learning, but not how. R1 gave everyone else a recipe to study. The training problems and difficulty filters behind most current models are still undisclosed.
+
+## A short recipe with long runs
+
+Sample a group, check the answers, subtract the average, update. This needs fewer parts than RLHF, and a run is easy to start. Keeping it improving is harder. Many runs stop improving early, settle into one way of answering, or write ever longer responses that are no better. <LessonLink id="rl-in-practice" /> explains why each of these follows from the loop you have just seen, and what labs do about it.
+
+<Sources items={[
+  { title: 'DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2501.12948', note: 'R1-Zero and R1. Section 2 for the setup, Section 3 for the stages of R1, Supplementary A.3 on GRPO and value models, C.2 on reflective words.' },
+  { title: 'Understanding R1-Zero-Like Training: A Critical Perspective', by: 'Liu et al.', year: 2025, url: 'https://arxiv.org/abs/2503.20783', note: 'Self-reflection in the base model, response lengths (Table 5), and two biases in GRPO.' },
+  { title: 'DeepSeekMath', by: 'Shao et al.', year: 2024, url: 'https://arxiv.org/abs/2402.03300', note: 'Introduces GRPO.' },
+  { title: 'Tülu 3: Pushing Frontiers in Open Language Model Post-Training', by: 'Lambert et al.', year: 2024, url: 'https://arxiv.org/abs/2411.15124', note: 'Section 6 names RLVR and tests design choices, including adding reward model scores.' },
+  { title: 'STaR: Bootstrapping Reasoning With Reasoning', by: 'Zelikman et al.', year: 2022, url: 'https://arxiv.org/abs/2203.14465', note: 'Training on filtered samples of one\'s own.' },
+  { title: 'GLM-5: from Vibe Coding to Agentic Engineering', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Section 3.2: GRPO at scale and the difficulty filter.' },
+]} />

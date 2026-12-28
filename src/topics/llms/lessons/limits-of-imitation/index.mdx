@@ -1,0 +1,155 @@
+import { KnownUnknown } from './figures/KnownUnknown'
+import { Relabelled } from './figures/Relabelled'
+import { WhenToAnswer } from './figures/WhenToAnswer'
+import { StyleGap } from './figures/StyleGap'
+import { OffThePath } from './figures/OffThePath'
+
+Here are two demonstrations of the kind used in <LessonLink id="supervised-fine-tuning">supervised fine-tuning</LessonLink>. "Who founded Science of Mind?" "Ernest Holmes." And: "Where is Benedict located?" "Hubbard County." Both answers are correct. Researchers at Google [asked a base model](https://arxiv.org/abs/2405.05904) both questions many times before training it on anything of the kind. It always got the first one right. To the second it said Louisiana, New Mexico, Washington, Texas, and never Hubbard County.
+
+The training loss treats the two examples alike. In the first, it asks the model to say something it knows. In the second, it asks for a confident answer the model does not have. This lesson explains what the second kind does to a model, why some false statements would appear even without it, and why the usual way of scoring models rewards them. Two further cases, copied style and unfamiliar mistakes, have the same root: the right answers were written without reference to the model being trained.
+
+## A true answer can teach guessing
+
+A plausible, confident statement that is false or unsupported is called a <Term id="hallucination">hallucination</Term>. To see how a true <Term id="demonstration">demonstration</Term> can encourage one, consider what gradient descent can change to make "Hubbard County" more likely.
+
+If the fact is already stored in the weights, the easiest change is to strengthen the route from the question to the fact. That helps with other questions too, because the model gets better at using what it has. If the fact is not stored, two changes lower the loss. The model can memorize this one pair. Or it can become more willing to name a specific place when nothing it has stored supports one. The second change would carry over to other questions the model cannot answer, and there it produces inventions. John Schulman, a co-founder of OpenAI, gave this explanation in 2023. It is a hypothesis, and has not been traced inside a model.
+
+Memorizing the pair has a possible cost of its own. The new fact has to be written into the same weights that hold the old ones, and it may disturb them.
+
+<Check q="You fine-tune on several thousand correct question-and-answer pairs, all of them facts the model does not know, until it reproduces every one. What happens to its accuracy on different questions that it could answer before?">
+
+It falls, and by a lot. The next figure has the measurements.
+
+</Check>
+
+Gekhman and colleagues (2024) sorted questions by how well PaLM 2-S, a mid-sized base model from Google, already knew the answers. They then fine-tuned it on 6,142 examples from one group at a time and tested it on questions that were not in training. The figure shows accuracy at two moments: when it peaked on held-out data, and after 50 passes, when every training example had been memorized.
+
+<KnownUnknown />
+
+Look at the questions the base model had always answered correctly. After 50 passes over unknown facts, the model got 56% of them right, against 98% for the model trained on facts it already knew. Neither had been shown an example of declining, so a miss here is a confident false statement.
+
+A habit of guessing does not fully explain this. It would produce inventions where the model has no fact, but these facts had been retrievable before. The experiment could not separate guessing from damage to what was stored. [A later study](https://arxiv.org/abs/2604.15574) by Kaplan, Gekhman and others (2026) could. They taught a small open model invented facts about which country a place is in. In one version the places had names that resemble real ones, such as "Bergadena". In the other they were meaningless codes, such as "Loc_fcfb42".
+
+In both versions the model was trained to state facts it had not known, and it learned all of them. If the harm came from learning to guess, it should be about the same in both. If it came from overwriting neighbours, it should appear mainly where the new places resemble ones already stored. The second is what happened. Accuracy on real facts outside the training set fell by up to 39 points with the names, at a million new facts, and by at most 4 with the codes. The authors conclude that interference is a main cause: a new fact about a name is stored in a way that overlaps with facts about similar names, and learning it disturbs them.
+
+So a true answer the model does not know can do harm in two ways, and each has its own remedy. The damage to stored facts can be limited by stopping early. Unknown facts are learned much more slowly than known ones, so an early stop protects the old facts by leaving the new ones mostly unlearned. If the new facts are needed, the loss can also penalize changes in the model's own earlier outputs. The 2026 study tested this on real facts from Wikipedia, using a training set in which half the facts were new to the model. Ordinary fine-tuning cost about 15 points of accuracy on known facts outside the set. With the penalty the cost was about 2 points, and the new facts were learned almost as well. Facts can also be supplied without fine-tuning, as documents in the prompt.
+
+The guessing can be addressed by changing the target. For a mixture that was half known and half unknown, Gekhman and colleagues replaced the answer to every unknown question with "I don't know". Declining to answer is called <Term id="abstention">abstention</Term>.
+
+<Relabelled />
+
+The target controls whether the model answers at all. But to build the relabelled training set, the researchers first had to find out what this model knew. The right target for the Benedict question is "Hubbard County" for one model and "I don't know" for another, so no annotator can write it from the question alone. Meta did something similar for [Llama 3](https://arxiv.org/abs/2407.21783): the model was quizzed on snippets of its own pretraining data, and where its answers were consistently wrong, it was trained to decline.
+
+## Some errors come before fine-tuning
+
+Fine-tuning can add false statements, but a base model already makes them. In May 2025 the computer scientist Adam Kalai [asked a leading model for his own birthday](https://arxiv.org/abs/2509.04664), requesting an answer only if it knew. In three attempts it gave three dates: 3 July, 15 June and 1 January. His birthday is in autumn.
+
+False statements in the training text are not enough to explain this. Kalai and his co-authors argue that errors would remain even if every sentence in the corpus were true. Spelling follows patterns, so a model can spell words it has rarely seen. Birthdays follow none. Knowing a million birthdays says nothing about the next person's.
+
+How many such facts will a model lack? An idea from Alan Turing, published by I. J. Good in 1953, gives an estimate. In any sample, the share of observations that were seen exactly once estimates the chance that the next observation is something never seen before. To see why, remove one observation at random and ask whether the rest of the sample contains it. It does not exactly when that observation was the only one of its kind, so the share of such observations is the rate at which a held-out one turns out to be new.
+
+Here an observation is one mention of a birthday in the corpus, and the share of mentions that are the only mention of their fact is the <Term id="singleton-rate">singleton rate</Term>. If 20% of all birthday mentions are of a person whose birthday is mentioned only once, then about 20% of birthday questions drawn from the same source concern people whose birthdays the corpus never gave. A model that answers those will be wrong on nearly all of them, since a guess is right one time in 365. It does tend to answer, because in its training text a sentence that begins "Her birthday is" goes on to a date, and almost never to an admission that the writer does not know.
+
+The conclusion has conditions. It applies to facts with no pattern, and to a model that reproduces the statistics of its training text, as the pretraining loss encourages. A model that always said "I don't know" would make no errors, but it would be a poor predictor of text.
+
+<Deeper title="The bound itself">
+
+Write $\mathrm{err}$ for the share of the model's generated answers that are wrong, $N$ for the number of training examples (mentions), $\mathrm{sr}$ for the singleton rate, which is the number of facts seen exactly once divided by $N$, and $|\mathcal{E}|$ for the smallest number of wrong answers any question has. With high probability,
+
+$$
+\mathrm{err} \;\ge\; \mathrm{sr} - \frac{2}{|\mathcal{E}|} - \frac{35 + 6\ln N}{\sqrt{N}} - \delta
+$$
+
+For birthdays $|\mathcal{E}| = 364$, so the second term is tiny, and the third vanishes with enough data. The last term, $\delta$, measures one kind of miscalibration: taking the answers to which the model gives more than a set probability, how far their total probability under the model differs from their total under the training distribution. A model can therefore escape the bound, but only by departing from what the pretraining loss asks for. The authors also show that the bound is nearly tight: some algorithm reaches an error close to $\mathrm{sr}$.
+
+</Deeper>
+
+So the model arrives at post-training with gaps it cannot avoid. Post-training could teach it to admit them.
+
+## Under accuracy scoring, guessing always pays
+
+Whether admitting a gap is worthwhile depends on how answers are scored. Suppose a right answer earns 1 point, "I don't know" earns 0, and a wrong answer loses $\lambda$ points. A model that is right with probability $p$ expects this from answering:
+
+$$
+p - \lambda(1-p)
+$$
+
+Answering beats abstaining when this is above zero, which happens when $p > \lambda/(1+\lambda)$. With a penalty of 1, the threshold is 50%. With 3 it is 75%, and with 9 it is 90%.
+
+Plain accuracy is the case $\lambda = 0$. The threshold is then zero, so any guess with the slightest chance of being right beats honesty.
+
+<Check q="Right answers score 1 and everything else scores 0. You are 5% sure of an answer. Should you give it?">
+
+Yes. Guessing is worth 0.05 on average and "I don't know" is worth 0. A model selected on this score is being selected to guess.
+
+</Check>
+
+Most benchmarks use plain accuracy, with no penalty. Kalai and colleagues reviewed ten widely used ones. Nine gave no credit at all for abstaining, among them GPQA (graduate-level science questions) and SWE-bench (repairing real software). The tenth gave partial credit. Some human exams have been more careful: the American SAT used to deduct points for wrong answers.
+
+The scoring rule also decides which of the two models from the first section, original or relabelled, is better. On accuracy the relabelled model loses, 34.4 to 38.8. With a penalty it scores $34.4 - 21.2\lambda$ against $38.8 - 61.2\lambda$, and it leads as soon as $\lambda$ exceeds 0.11. If a wrong answer costs even an eighth of what a right one earns, the relabelled model is the better one.
+
+To use the threshold, a model needs a confidence that means something. This property is <Term id="calibration">calibration</Term>: of the answers it gives with 70% confidence, 70% should be right. The figure applies the rule to 100 questions sorted by confidence. The height of the diagonal is the average score from answering at that confidence, and the horizontal line at 0 is the score for "I don't know". They cross at the threshold.
+
+<WhenToAnswer />
+
+With inflated confidence, the same cut accepts answers that are right less often than the model says, so the threshold no longer protects the score.
+
+Models often have more calibration than their answers show. Kadavath and colleagues at Anthropic (2022) [found large models well calibrated](https://arxiv.org/abs/2207.05221) on multiple-choice questions, given a suitable format. So a model may carry a usable signal that it is guessing, while nothing in its training asks it to act on that signal.
+
+<Note kind="contested" title="how much each cause contributes">
+
+Unknown facts in fine-tuning, rare facts in pretraining and accuracy scoring can each produce false statements. How much of the hallucination in deployed models comes from each has not been measured. The argument about scoring is about incentives, and the fine-tuning results come from short factual questions.
+
+Post-training can damage calibration too. [GPT-4](https://arxiv.org/abs/2303.08774) was well calibrated on multiple-choice questions before it and less so after. In an earlier Anthropic model, rescaling the output probabilities undid much of this damage, so the information had not all been lost.
+
+</Note>
+
+## Manner is easier to copy than ability
+
+The same problem appears when the demonstrations come from a stronger model. After ChatGPT was released, many groups fine-tuned small open models on its answers, and early results looked close to the original. Gudibande and colleagues (2023) [tested this](https://arxiv.org/abs/2305.15717) with models of up to 13 billion parameters and up to 150 million tokens of ChatGPT conversations. Crowd workers rated about 70% of the imitations as good as or better than ChatGPT's own answers.
+
+Then the authors measured style and knowledge separately.
+
+<StyleGap />
+
+The gap in style closed almost completely, much of it within the first 20 million tokens. Accuracy on Natural Questions (real queries people typed into Google) fell from 20% to 15%, while ChatGPT scored 31%. The raters saw answers with the right structure and an assured tone, and a wrong date does not look wrong to someone who has not checked it.
+
+The last row of the figure matters too. When the training data was 6,000 question-and-answer pairs in the style of the test, accuracy rose well above the starting point. Imitation can improve a narrow task. What broad imitation did not do was supply the wide knowledge behind the teacher's answers. The training target is what the teacher would say, and nothing in the loss asks whether the student has grounds for saying it.
+
+These are results from 2023, about ordinary chat answers. Long worked solutions, which write out each step, can transfer far more ability (<LessonLink id="supervised-fine-tuning" />).
+
+## Off the demonstrated path
+
+The third case concerns procedures. A model that writes a long answer reads its own earlier tokens as it goes. The demonstrations contain only situations that a competent author got into. The model will get into others.
+
+Take the number 360 and its divisors. A model starts to factorize and writes $360 = 2^2 \times 3^2 \times 5$, which is 180. In a set of clean expert solutions, this line never occurs, so no example shows what to do after it. The likeliest continuation is the one that follows a correct factorization: apply the counting rule and report the result, 18. The right answer is 24. This movement into situations that no demonstration covers is called <Term id="imitation-drift">drift</Term>.
+
+The problem was known before large language models. In 2011 Ross, Gordon and Bagnell trained a program to play [Super Mario Bros.](https://arxiv.org/abs/1011.0686) by copying a near-perfect player, itself a planning algorithm. The copy kept getting stuck against obstacles. The expert always jumped well before reaching one, so the data never showed what to do when standing right up against it. More expert play did not help, because it held more of the same situations.
+
+In the figure, a teacher knows a path and steers back to it from anywhere. The student sees ten of the teacher's runs. At each point, it finds the five nearest states it has seen and copies the average move made there.
+
+<OffThePath />
+
+Pushed off the path, the student still finds its nearest examples, but all of them lie close to the path, where the teacher's moves run along it. Copying their average carries the student roughly parallel to the path, with little to pull it back. The button in the figure adds corrections, the teacher's own moves from the states the student reached. They change only which states the student has examples for. Its rule stays the same. Ross and colleagues' method works this way: let the student act, ask the teacher what it would have done in the states the student reached, add those answers to the data, and train again.
+
+They also showed why this matters more for longer tasks. Suppose the student errs at a rate $\varepsilon$ in the teacher's situations. Over $T$ steps, the chance that it slips at all is up to about $T\varepsilon$. If a slip leaves it lost for the rest of the task, it costs up to $T$ further mistakes, so the expected total can reach about $T^2\varepsilon$. With training on the student's own situations, and errors that can be recovered from, the cost grows only as $T\varepsilon$.
+
+For language models, a partial remedy is to put mistakes and their repair into the demonstrations. The developers of [GLM-5](https://arxiv.org/abs/2602.15763) (2026) keep faulty segments in their fine-tuning examples of coding and agent work, but mask them from the loss. The model reads the error and is trained only on what follows, so it learns the correction without being taught to make the mistake. These are still somebody else's mistakes, though. The ones this model makes may be different.
+
+## What the three cases share
+
+In each case, the right training target depends on the model being trained: which facts it holds, how sure it is, whether it has the knowledge behind a confident tone, and where its own steps have taken it. A set of answers written in advance cannot contain that information. Stopping early or showing somebody else's repaired mistakes helps without it, within limits. The remedies that addressed the problem directly had to collect it from the model: by quizzing it before writing its targets, by holding it to its own earlier outputs, by charging for its wrong answers, or by correcting it in the states it reached.
+
+The training signal therefore has to respond to what the model itself produces. The natural form for such a signal is a judgement: the model answers, and something says how good the answer was. A judgement does not say what the answer should have been, so there is no target text to train on. <LessonLink id="policy-gradients" /> shows how to learn from it anyway.
+
+<Sources items={[
+  { title: 'Does Fine-Tuning LLMs on New Knowledge Encourage Hallucinations?', by: 'Gekhman et al.', year: 2024, url: 'https://arxiv.org/abs/2405.05904', note: 'The known and unknown categories, their effect on accuracy (Table 2) and the "I don\'t know" relabelling (Table 3).' },
+  { title: 'Why Fine-Tuning Encourages Hallucinations and How to Fix It', by: 'Kaplan, Gekhman et al.', year: 2026, url: 'https://arxiv.org/abs/2604.15574', note: 'Interference against learned guessing, and training that limits changes in earlier outputs.' },
+  { title: 'Why Language Models Hallucinate', by: 'Kalai, Nachum, Vempala and Zhang', year: 2025, url: 'https://arxiv.org/abs/2509.04664', note: 'The singleton bound, the confidence threshold and the review of ten benchmarks.' },
+  { title: 'Language Models (Mostly) Know What They Know', by: 'Kadavath et al.', year: 2022, url: 'https://arxiv.org/abs/2207.05221', note: 'Calibration on multiple-choice questions. Section 3.3 covers the effect of post-training.' },
+  { title: 'GPT-4 Technical Report', by: 'OpenAI', year: 2023, url: 'https://arxiv.org/abs/2303.08774', note: 'Calibration before and after post-training (Figure 8).' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team, Meta', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Section 4.3.6 describes probing the model to decide what it should decline to answer.' },
+  { title: 'The False Promise of Imitating Proprietary LLMs', by: 'Gudibande et al.', year: 2023, url: 'https://arxiv.org/abs/2305.15717', note: 'Style against factual accuracy in models trained on ChatGPT output (Tables 1 and 2).' },
+  { title: 'A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning', by: 'Ross, Gordon and Bagnell', year: 2011, url: 'https://arxiv.org/abs/1011.0686', note: 'The growth of errors under imitation, and the method of labelling the learner\'s own states (DAgger).' },
+  { title: 'GLM-5', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Faulty segments kept in fine-tuning trajectories and masked from the loss.' },
+]} />

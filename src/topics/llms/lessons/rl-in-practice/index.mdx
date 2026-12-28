@@ -1,0 +1,216 @@
+import { Tapestry } from './figures/Tapestry'
+import { AnswerKey } from './figures/AnswerKey'
+import { PushSkyline } from './figures/PushSkyline'
+import { BudgetLine } from './figures/BudgetLine'
+import { Forecast } from './figures/Forecast'
+import { FlatCurves } from './figures/FlatCurves'
+
+In 2025 a team at ByteDance trained Qwen2.5-32B with a plain version of the loop from <LessonLink id="rlvr" />: sample a group of attempts, check them, compare each with the group's average, update. On AIME 2024 the model averaged 30%. Then they [made a handful of changes](https://arxiv.org/abs/2503.14476). The base model and the task stayed the same, right answers still earned the reward, and the score reached 50%. They called the result DAPO.
+
+Where had the missing 20 points gone? Take a familiar question, the smallest positive integer with exactly 28 divisors, and look at a group of eight attempts from a run that has stopped improving. All eight may be nearly word-for-word alike. They may all say 960 while half are marked wrong. They may be 6,000 tokens long and cut off before the answer. In each case the reward curve looks the same: flat.
+
+The three failures have different causes and different repairs. This lesson takes them in turn, then asks how to tell them apart from a run that has reached its limit. The section on length also shows how a repair for rambling became the way labs build models with adjustable thinking effort.
+
+## A run uses up its own variety
+
+RL with a checker learns from disagreement. If all eight attempts get the same reward, each one equals the group's average, every advantage is zero and nothing changes. So a run needs attempts that differ, and the trouble is that training makes them alike.
+
+That is expected when one attempt is right and another wrong. It is less obvious that it also happens among attempts that are *all right*. Suppose a model has two sound methods for our question. Method A works from the factorization $28 = 7 \cdot 2 \cdot 2$, so try $2^6 \cdot 3 \cdot 5$. Method B searches upward from small numbers. The model uses A in 30% of attempts and B in 10%, and both always succeed. The other 60% are wrong.
+
+<Check q="Methods A and B are both right every time, so both always earn the same reward. After a few hundred updates, what has happened to B's share?">
+
+It has shrunk, from 10% to a few percent. The reward treats A and B alike, but A is sampled three times as often, so it is reinforced three times as often. At first both can grow, because the wrong attempts are giving up their share. When few wrong attempts are left, each remaining update still raises A more than B, and most of A's gain now comes out of B. The updates stop only when no group contains a wrong attempt.
+
+</Check>
+
+The size of a method's average push is its share of the samples times its advantage. The advantages of A and B are equal, so whichever is more common gains on the other with every update. This is the pattern from <LessonLink id="policy-gradients" />, where a common second-best answer outran a rare better one. Here both answers are equally good, and the rarer one still loses.
+
+On this problem, that is no loss. Nearly every attempt is now right. The damage shows on *other* problems, where the factorization shortcut is no use and only the search works. All problems share one set of weights, so a habit learned on the first kind can carry over to the second.
+
+The figure plays this out with a toy policy that has one preference for each method and uses it on every problem. That is the extreme case. A real model reads the problem and can learn to use A on one kind and B on another, so the carry-over is partial, and how large it is has to be measured.
+
+<Tapestry />
+
+A typical run ends with B at about 3%. At the start, 57% of groups on the second kind of problem contained at least one right attempt. By the end it is about 22%. The toy only tests these problems. If they were mixed into training, four groups in five would be all wrong and teach nothing, so recovery would depend on the fifth. Training on the first kind alone will not bring B back: its groups now agree, so the updates that could have changed the balance have stopped.
+
+The instrument that shows this happening is <Term id="policy-entropy">policy entropy</Term>, the uncertainty of the model's next-token distribution averaged over its own samples. In the toy, where a whole attempt is one choice among three, it falls from 0.90 nats, the equivalent of 2.5 equally likely choices, to about 0.17, the equivalent of 1.2. Some fall is what learning looks like: a model that has found the answer should be less uncertain. When it falls fast and nearly to the floor, so that attempts look alike long before the harder problems are solved, it is called <Term id="entropy-collapse">entropy collapse</Term>.
+
+Real runs do this early. Cui and colleagues (2025) [followed 11 base models](https://arxiv.org/abs/2505.22617) through 2,400 steps of training. On average, 73% of the entropy loss and 76% of the accuracy gain came in the first 200 steps, and the first 800 delivered over 93% of the gain. The two moved together so regularly that the authors describe the model as trading entropy for performance until the entropy is used up.
+
+<LessonLink id="rlhf" /> met the same loss of variety. There it cost some range in style. Here it ends exploration, and with it learning.
+
+### Three ways to keep the attempts apart
+
+**Let rare choices grow faster.** Recall the clip from <LessonLink id="rlhf" />, which stops counting an increase once a token is 1.2 times as likely as when it was sampled. For a token at 90% that is no limit at all. A token at 1% can reach only 1.2% before a new batch has to sample it again, and at 1% it may not be sampled. The clip is meant as a safety device, but it falls almost entirely on unlikely tokens, which are the ones that lead somewhere new. DAPO raises the upper limit and keeps the lower one. Cui and colleagues reach a similar end from the other side, by holding back updates to tokens that are already likely.
+
+**Throw away groups that agree.** DAPO discards every group that is all right or all wrong and samples more problems until the batch is full. This does not restore variety, but no part of the batch is spent on zeros. It was the largest single step in their results, from 42% to 50%. The price is extra sampling. In DAPO's runs total training time hardly changed, because fewer steps were needed, but the price rises as more groups agree.
+
+**Hold the policy near its start.** This is the <Term id="kl-penalty">KL penalty</Term>. In <LessonLink id="rlhf" /> it guarded against a scorer that cannot be trusted far from the starting model. A checker does not have that problem, but the penalty has a second effect that matters here. It charges a method for being more common than it was in the starting model, so A pays more than B as soon as A has grown faster. Turn it on in the figure: A and B now settle at 74% and 24%, close to their original three to one. Both kinds of problem end better than they started. The cost is that wrong attempts settle near 2% instead of under 1%, because the penalty also resists removing them completely. The penalty protects B here because both methods are right and the charge is the only thing that separates them.
+
+The toy follows the formula exactly, and real models need not. In the summarization study described in <LessonLink id="rlhf" />, a larger penalty *reduced* the variety of answers to a given prompt on two of three measures, for reasons that are unresolved. That was RL against a learned scorer. With a checker the effect could be different.
+
+For reasoning runs, this third remedy is disputed. DAPO removes the penalty, on the ground that learning to reason at length has to take the model far from where it began. ProRL (2025) [keeps it](https://arxiv.org/abs/2505.24864) and calls it a "stronger and more stable" defence than DAPO's measures. Part of the disagreement is about the starting point. ProRL begins with a model that already writes long reasoning, so staying close costs less. Even so, it has to move the reference forward from time to time, because otherwise the charge comes to dominate the update.
+
+<Note kind="contested" title="does low entropy cause the plateau?">
+
+Too much entropy is a fault as well: DAPO's authors associate it with gibberish and repetition. And high entropy is no guarantee of progress. In a [large study of RL scaling](https://arxiv.org/abs/2510.13786), two runs with different batch sizes had nearly identical entropy at every step, and one did much better on outside benchmarks. A collapsed policy cannot explore. A policy with healthy entropy may still be exploring nothing useful.
+
+</Note>
+
+<Deeper title="When does an update raise entropy?">
+
+For a softmax policy, a small update changes entropy by minus the covariance between a token's log-probability and the change in its logit. Reinforcing something already likely gives a positive covariance, and entropy falls. Reinforcing something unlikely raises it. Early in RL most right attempts are made of tokens the model already favoured, so the covariance stays positive and entropy keeps falling. The remedy of Cui and colleagues is to find the few tokens with the largest covariance and limit the update on those.
+
+</Deeper>
+
+## Right answers marked wrong
+
+The second failure needs no change in the model. The attempts differ, and the checker cannot tell.
+
+Suppose the answer key says `960` and the checker compares strings. An attempt that ends with `960` passes. One that ends with $2^6 \cdot 3 \cdot 5$ fails, although it is the same number. This is a <Term id="false-rejection">false rejection</Term>. The rejected attempt gets the push meant for wrong ones, so the model is trained away from sound work.
+
+<AnswerKey />
+
+The harm falls unevenly. Say a checker rejects 40% of right answers at random. On a problem the model solves half the time, a group of eight still contains an accepted attempt 94% of the time. On a problem it solves 5% of the time, that chance is 34% with a perfect checker and 22% with this one. A third of the few groups that could have taught something now show eight failures. Hard problems, where each success is rare, lose the most.
+
+This is common enough to matter. Xu and colleagues (2025) [examined a math dataset](https://arxiv.org/abs/2505.14625) made for RL. A widely used rule-based checker had marked 226,000 responses wrong. Two language models, asked to look again, agreed that 87,000 of them (38.5%) were right. (That is the share of right answers among the *rejected* ones. The chance that a right answer gets rejected is a different number, which the study does not give.) A small model that re-reads whatever the rules reject made training faster. On the authors' own set of hard-to-check answers it raised accuracy by 6 to 10 points. On standard benchmarks the changes were smaller and sometimes negative. The training problems had been picked because they provoke false rejections, so an ordinary dataset would probably gain less.
+
+There is a cheaper remedy: ask only questions whose answers cannot be misread. DAPO rewrote its problems so that every answer is an integer. If a problem's answer was $11 - 2\sqrt{6}$, it now asked for $k + m + n$ in the form $k - m\sqrt{n}$, which is 19. This produced a set of 17,000 problems that a trivial program can check. It also bends the training data toward what is easy to check. Xu and colleagues found that a model trained on easily checked questions made unsteady progress on questions with awkward answers.
+
+The opposite error, a checker that accepts wrong answers, causes a different kind of trouble. <LessonLink id="rl-environments" /> covers it.
+
+## Longer without being better
+
+Responses usually grow during this kind of training, for two reasons that have to be kept apart.
+
+The good reason is that written steps help (<LessonLink id="chain-of-thought" />). If longer attempts are right more often on hard problems, they earn positive advantages more often, and the model learns to write more.
+
+The other reason is an accident of bookkeeping. Plain GRPO averages the loss over the tokens of each response before averaging over responses. Each response then carries one fixed amount of push, shared among its tokens. The longer it is, the less each token gets.
+
+<PushSkyline />
+
+For a wrong response, the push is a punishment. A wrong answer of 400 tokens is pushed down hard at every token. One of 6,000 tokens is pushed down a fifteenth as hard. Among wrong answers, the update therefore favours the long ones. Among right answers it is the reverse, and the short ones gain most.
+
+Liu and colleagues, whose tests of R1-Zero appeared in <LessonLink id="rlvr" />, [removed this division](https://arxiv.org/abs/2503.20783) in their variant of GRPO, Dr. GRPO. They also removed the other one described there, by the group's standard deviation. Accuracy was similar or slightly better and responses grew less, and a separate comparison traced the shorter responses to the length term. On test problems, the wrong ones in particular became much shorter. They also found the same division in several popular implementations of other RL algorithms, where the published formula does not contain it, and suspect it was carried over from pretraining code. DAPO reports a related symptom. Long samples full of repetition escaped correction, because each of their tokens weighed so little.
+
+Length is expensive during training and afterwards. In the scaling study mentioned above, 64 of the 80 GPUs in a typical run did nothing but write attempts. After release, users pay for every token (<LessonLink id="inference-cost" />). And there is a limit on length, beyond which an attempt is cut off. If a cut-off attempt counts as wrong, sound reasoning is punished for being unfinished. When DAPO stopped learning from cut-off attempts, the score rose from 30% to 36%.
+
+<Deeper title="How DAPO got from 30 to 50">
+
+| Change, added in this order | AIME 2024 | Problem it addresses |
+|---|---|---|
+| Plain GRPO | 30 | |
+| Ignore attempts that were cut off | 36 | Unfinished work marked wrong |
+| Looser limit on increases | 38 | Entropy collapse |
+| Gradual penalty near the length limit | 41 | Overlong responses |
+| Weight every token equally | 42 | Length bias |
+| Discard groups that agree | 50 | Groups with no signal |
+
+The size of each step depends on the order. A change added first might have contributed more or less if added last.
+
+</Deeper>
+
+## Teaching a model how long to think
+
+Removing the accident leaves a real question. How long *should* the model think? The reward so far says nothing about cost, so an extra thousand tokens are worth it for any gain in accuracy, however small.
+
+The obvious repair is a <Term id="length-penalty">length penalty</Term>: subtract a small amount for every token. But the length a problem needs belongs to the problem. Charge 0.0002 per token. An easy sum with 500 wasted tokens loses 0.1 for them, a mild nudge to be brief. A proof that needs 6,000 tokens loses 1.2, more than the 1 it earns for being right, so the model does better not to attempt it. (These numbers are invented.)
+
+Kimi K3 (2026) [sets a limit for each problem](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf). Before this stage, an early version of the model is used to estimate how many tokens problem $x$ takes. That estimate is the <Term id="token-budget">token budget</Term>, $b_0(x)$. Then the reward for a response $y$ is
+
+$$
+r(y) = \begin{cases} -1 & \text{if } \text{tokens}(y) > \tau \cdot b_0(x) \\ \text{the usual reward} & \text{otherwise} \end{cases}
+$$
+
+For an ordinary question, $\text{tokens}(y)$ counts the thinking. For agent tasks it counts all output, tool calls included. Any response that uses more than $\tau$ times the problem's own budget scores −1, right or wrong. The multiplier $\tau$ is shared by all problems in a domain. Turning it down asks for less thinking everywhere, in proportion to what each problem needs.
+
+<Check q="Suppose the 28-divisor question has a budget of 800 tokens, $\tau$ is 1, and a wrong answer within the budget earns 0. Rank these by reward: right in 2,500 tokens, wrong in 500, right in 700. What might a model learn from the ranking?">
+
+Right in 700 earns 1, wrong in 500 earns 0, and right in 2,500 earns −1. If the model doubts that it can finish in time, a quick guess is safer than an honest attempt.
+
+</Check>
+
+With $\tau = 4$ the limit is 3,200 tokens and the same 2,500-token answer earns 1. With $\tau = 1$ it earns −1. (The budget and the token counts are invented. The K3 report does not state the reward for a wrong answer within budget, so the 0 is an assumption.)
+
+That ranking has a side effect. Say a careful attempt will be right if it finishes in time, and finishes in time with probability $q$. Its expected reward is $q - (1-q)$, which is negative whenever $q$ is below one half. A quick wrong guess earns 0. So on any problem the model would finish in time less than half the time, giving up pays better than trying.
+
+The figure applies the rule to forty problems, one attempt each. Lengths are measured in units of the problem's own budget, so one vertical line at $\tau$ cuts them all. In the small chart, the large dot is the model now, and the line shows the accuracy and average length that training at each $\tau$ would lead to. The three labelled points on it are example settings, because K3's values of $\tau$ are not published.
+
+<BudgetLine />
+
+Two features of K3's recipe would limit this side effect, though the report does not give that as their reason. The budget is set per problem, so hard problems do not all fall below the point where trying stops paying. And $\tau$ starts large and is lowered in stages, with people adjusting it for each domain.
+
+The earlier Kimi K2.5 [used a milder rule](https://arxiv.org/abs/2602.02276). An answer over budget scored 0, the same as a wrong one, so a quick guess was never the safer choice. Its authors worried about something else: "a premature sacrifice of quality for efficiency". They applied the budget only to problems the model already solved reliably, and they alternated between phases with and without the limit. They had seen that a model trained only under tight budgets could not use more tokens when it was later given them. With both precautions, responses became 25 to 30% shorter with little loss of accuracy.
+
+### From a repair to a product setting
+
+Each stage of K3's schedule leaves behind a model that thinks a different amount: a maximum version first, then high and low. What began as a way to stop rambling now yields the settings a user can choose from. The versions are merged into one model afterwards, by the methods of <LessonLink id="distillation" />, and the user's choice reaches that model as a sentence in its prompt that names the effort level.
+
+Other labs get there differently:
+
+| Method | Example | What the user's choice changes |
+|---|---|---|
+| Budget per problem, lowered in stages | Kimi K3 | A message stating the effort level |
+| A different length penalty and context window for each mode | [DeepSeek-V4](https://arxiv.org/abs/2606.19348) | The response format, plus a special instruction for the highest mode |
+| Fine-tuning on examples with full and with empty thinking | [Qwen3](https://arxiv.org/abs/2505.09388) | A `/think` or `/no_think` flag, or an empty thinking block |
+
+In all three the <Term id="reasoning-effort">effort</Term> setting selects a trained behaviour. It does not stop the model after so many tokens. A hard cut-off is also possible, and Qwen3 offers one, but a model that expects to be brief can plan for it, while one that is cut off leaves its work unfinished. How closed models implement their settings is mostly undisclosed.
+
+Shorter reasoning has one more possible cost. It may reveal less about how the answer was reached, which <LessonLink id="reasoning-faithfulness" /> examines.
+
+## Every run has a ceiling
+
+Suppose none of this goes wrong. The curve still flattens. A pass rate cannot exceed 100%, and in practice a run levels off well below that. How early can one see where?
+
+Pretraining loss follows a power law over many orders of magnitude (<LessonLink id="scaling-laws" />), so it is natural to fit one here. Khatri and colleagues (2025), the authors of the scaling study cited above, [tried](https://arxiv.org/abs/2510.13786), with over 400,000 GPU-hours of RL runs to learn from. On their longest run, a power law fitted to the points between 1,500 and 50,000 GPU-hours predicted that the pass rate would eventually reach 100%. Started at 5,000 instead, the same fit predicted 74%. The run was levelling off near 65%.
+
+They fit a curve that is S-shaped when compute is drawn on a logarithmic axis. The gain over the starting pass rate $R_0$ is
+
+$$
+R(C) - R_0 = \frac{A - R_0}{1 + (C_{\text{mid}}/C)^{B}}
+$$
+
+$C$ is the compute spent so far. $A$ is the <Term id="rl-ceiling">performance ceiling</Term>, the level the run approaches however long it continues. $C_{\text{mid}}$ is the compute at which half the possible gain has arrived, and $B$ sets how steep the climb is. Fitted to the first half of that run, the formula put the ceiling at 64.5%, with either starting point. The run was then extended to 100,000 GPU-hours and followed the prediction closely.
+
+The separation between ceiling and speed is what makes the formula useful. A recipe with a low $C_{\text{mid}}$ looks best in a short trial and may still have the lower ceiling. The figure fits both formulas to two invented recipes. The power law sees only the points from 1,000 GPU-hours on, since it cannot bend the way the earliest ones do.
+
+<Forecast />
+
+Early leads were overtaken in the study too. Small batches were ahead early and large batches ended higher. Allowing longer responses was also slower at first, with a higher ceiling. The choice of loss function moved the ceiling as well. Other popular choices, such as penalizing length or how advantages are normalized, mostly changed how fast a run approached its ceiling. It is the warning from <LessonLink id="loss-and-capability" /> again: a ranking at one scale need not hold at the next.
+
+One of the largest effects came from rounding. The machines that write the attempts and the machines that compute the updates run different code, so they assign slightly different probabilities to the same token, and the update learns from a policy that is not quite the one that wrote the text. Computing only the last layer in higher precision raised one recipe's fitted ceiling from 52% to 61%. It made little difference in the authors' final recipe, which uses a more stable loss.
+
+In mixture-of-experts models, the experts chosen for a token can also change. The Qwen team [reports](https://arxiv.org/abs/2507.18071) that after each update about 10% of the chosen experts differed for the same text, and that GRPO did not converge properly unless the original routing was replayed. A changed expert can shift the probability of a single token a great deal, while the probability of the response as a whole moves much less. That is the team's explanation for a second result: a loss defined on whole responses instead of single tokens trained normally without replay. <LessonLink id="long-horizon-rl" /> treats the general problem.
+
+<Note kind="caveat" title="how far the formula reaches">
+
+Most of the evidence comes from one study, on 8-billion-parameter models, mathematics, and test problems drawn from the same collection as the training problems. A [2026 study](https://arxiv.org/abs/2610.04158) found that predictions held up to twice the fitted compute on mathematics and were less reliable on code and planning. One of its two runs had not yet begun to bend, and a line that rises steadily with the logarithm of compute predicted it better. Nor is it settled whether the ceiling belongs to the recipe, the training data or the base model.
+
+</Note>
+
+## Reading a flat curve
+
+A flat reward curve can mean four things: the attempts have become alike, the checker rejects right answers, the attempts run into the length limit, or the recipe is near its ceiling. Each calls for a different response. The figure shows one run of each kind. Work out a diagnosis from the attempts before you open the instruments.
+
+<FlatCurves />
+
+Entropy separates the collapsed run (3) from the one near its ceiling (2). Re-checking a sample of rejected answers by hand, or with a stronger checker, exposes the faulty checker (4). Length, and the share of attempts that hit the limit, exposes the rambling run (1). A run that passes all of these and still flattens is probably near its ceiling, and more of the same training will buy little. What helps then is a different recipe, different problems or a better starting model.
+
+Suppose the run goes well. Entropy is managed, the checker is sound, length is under control, and accuracy has doubled. The reward never contained a method or a hint, only right or wrong. Did the model learn something, or was it steered to what it could already do? <LessonLink id="teach-or-elicit" /> takes up that question.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'DAPO: An Open-Source LLM Reinforcement Learning System at Scale', by: 'Yu et al.', year: 2025, url: 'https://arxiv.org/abs/2503.14476', note: 'The climb from 30 to 50 on AIME 2024 (Table 1), the clip arithmetic (Section 3.1) and the integer answers.' },
+  { title: 'The Entropy Mechanism of Reinforcement Learning for Reasoning Language Models', by: 'Cui et al.', year: 2025, url: 'https://arxiv.org/abs/2505.22617', note: 'Entropy and accuracy in 11 models, and the covariance account of why entropy falls.' },
+  { title: 'ProRL: Prolonged Reinforcement Learning Expands Reasoning Boundaries', by: 'Liu et al.', year: 2025, url: 'https://arxiv.org/abs/2505.24864', note: 'Section 2.3.1: the case for keeping the KL penalty, with a reference that is moved forward.' },
+  { title: 'TinyV: Reducing False Negatives in Verification Improves RL for LLM Reasoning', by: 'Xu et al.', year: 2025, url: 'https://arxiv.org/abs/2505.14625', note: 'How often a rule-based checker rejects right answers, and what re-checking gains.' },
+  { title: 'Understanding R1-Zero-Like Training: A Critical Perspective', by: 'Liu et al.', year: 2025, url: 'https://arxiv.org/abs/2503.20783', note: 'Section 3: the length bias and its removal.' },
+  { title: 'Kimi K3 technical report', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 4.1.2: the budget rule. The values of the multiplier are not given.' },
+  { title: 'Kimi K2.5: Visual Agentic Intelligence', by: 'Kimi Team', year: 2026, url: 'https://arxiv.org/abs/2602.02276', note: 'Alternating phases with and without a budget, and the problem they were meant to solve.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Three reasoning modes with separate length penalties and context windows.' },
+  { title: 'Qwen3 Technical Report', by: 'Qwen Team', year: 2025, url: 'https://arxiv.org/abs/2505.09388', note: 'Thinking and non-thinking examples in one model, and a token limit on thinking.' },
+  { title: 'The Art of Scaling Reinforcement Learning Compute for LLMs', by: 'Khatri et al.', year: 2025, url: 'https://arxiv.org/abs/2510.13786', note: 'The saturating curve, and which choices move its ceiling. Appendix A.4 compares it with a power law.' },
+  { title: 'Group Sequence Policy Optimization', by: 'Zheng et al.', year: 2025, url: 'https://arxiv.org/abs/2507.18071', note: 'Section 5.3: replaying the routing of mixture-of-experts models during RL.' },
+  { title: 'How RL Reshapes LLM Reasoning', by: 'Cheng et al.', year: 2026, url: 'https://arxiv.org/abs/2610.04158', note: 'Section 6: when fitted curves predict the rest of a run and when they do not.' },
+]} />

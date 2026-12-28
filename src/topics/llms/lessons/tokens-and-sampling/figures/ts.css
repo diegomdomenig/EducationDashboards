@@ -1,0 +1,32 @@
+.ts-bpe { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 20px 44px; align-items: start; }
+.ts-h { font-size: 14px; color: var(--ink-2); margin: 0 0 12px !important; }
+.ts-word { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 54px; } .ts-word > span:first-child { font-size: 14px; color: var(--ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+.ts-tiles { display: flex; gap: 4px; }
+.ts-tile { display: grid; place-items: center; height: 42px; min-width: 33px; padding: 0 9px; border-radius: 8px; font: 600 20px/1 var(--mono); color: var(--ink); background: var(--sunken); white-space: nowrap; } .ts-tile.m { background: color-mix(in oklab, var(--accent) 24%, var(--surface)); } .ts-tile.hot { box-shadow: inset 0 0 0 2px var(--accent); }
+.ts-new { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.ts-pairs { display: grid; gap: 7px; align-content: start; min-height: 192px; } .ts-pairs > div { display: grid; grid-template-columns: 92px minmax(0, 1fr) 20px; gap: 10px; align-items: center; font-size: 14px; color: var(--ink-2); } .ts-pairs code { font: 500 15px var(--mono); text-align: right; white-space: nowrap; background: none; padding: 0; } .ts-pairs i { height: 14px; border-radius: 0 4px 4px 0; background: var(--neutral); transition: width .3s; } .ts-pairs em { font-style: normal; font-variant-numeric: tabular-nums; } .ts-pairs .best { color: var(--ink); font-weight: 650; } .ts-pairs .best i { background: var(--accent); }
+.ts-vocab { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 45px; font-size: 14px; color: var(--ink-2); } .ts-vocab code { font: 600 15px var(--mono); color: var(--ink); background: color-mix(in oklab, var(--accent) 24%, var(--surface)); border-radius: 6px; padding: 4px 8px; }
+.ts-foot { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 12px; font-size: 14px; color: var(--ink-2); } .ts-foot b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.ts-lang { display: grid; gap: 15px; } .ts-lang > div { display: grid; grid-template-columns: 74px minmax(0, 1fr) 132px; gap: 16px; align-items: start; font-size: 14.5px; line-height: 1.1; } .ts-lang svg { display: block; } .ts-lang .n { white-space: nowrap; text-align: right; color: var(--ink-2); font-size: 13.5px; font-variant-numeric: tabular-nums; } .ts-lang .n b { font-size: 17px; color: var(--ink); font-weight: 650; }
+
+.ts-river { position: relative; } .ts-river svg { display: block; overflow: visible; }
+.ts-leaf { font: 500 13.5px var(--sans); fill: var(--ink-2); font-variant-numeric: tabular-nums; transition: opacity .2s; } .ts-leaf .big { font-size: 21px; font-weight: 700; fill: var(--ink); } .ts-dig { font: 700 20px var(--sans); fill: var(--ink); text-anchor: middle; } .ts-cap { font: 13px var(--sans); fill: var(--ink-2); }
+.ts-sub { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.ts-read { font-size: 14px; color: var(--ink-2); min-height: 21px; font-variant-numeric: tabular-nums; } .ts-read b { color: var(--ink); }
+
+.ts-page { display: flex; flex-direction: column; min-height: 236px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); } .ts-page .txt { font: 17px/1.6 var(--serif); white-space: pre-line; overflow-wrap: anywhere; } .ts-page mark { background: color-mix(in oklab, var(--accent) 17%, var(--surface)); color: var(--ink); padding: 2px 3px; border-radius: 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; } .ts-page .rest { font: 14px var(--sans); color: var(--ink-2); } .ts-page .ts-next { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: auto; padding-top: 14px; font-size: 13.5px; color: var(--ink-2); }
+.ts-dots circle { transition: transform .8s cubic-bezier(.3,.8,.3,1), fill .5s; } .ts-num { font: 650 15px var(--sans); fill: var(--ink); text-anchor: middle; font-variant-numeric: tabular-nums; } 
+.ts-sum { font: 650 15px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; } .ts-x { font: 12.5px var(--sans); fill: var(--ink-2); text-anchor: middle; } .ts-x.v { font-weight: 650; font-size: 15px; fill: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .ts-dots circle { transition: none; } }
+
+.ts-coin text { font: 13.5px var(--sans); fill: var(--ink-2); font-variant-numeric: tabular-nums; } .ts-coin .hd { font-weight: 650; fill: var(--ink); }
+
+.ts-pt { position: absolute; transform: translate(-50%, -50%); width: 30px; height: 30px; border: 0; background: none; padding: 0; display: grid; place-items: center; border-radius: 50%; } .ts-pt i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--surface); } .ts-pt[aria-pressed='true'] i { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5.5px var(--ink); }
+.ts-pt.human { z-index: 2; width: 16px; height: 16px; } .ts-pt.no { pointer-events: none; } .ts-pt.no i { background: var(--surface); box-shadow: inset 0 0 0 2px var(--c); width: 11px; height: 11px; }
+.ts-sample { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 16px; display: grid; } .ts-sample > div { grid-area: 1 / 1; } .ts-sample h5 { font-size: 15.5px; font-weight: 650; margin: 0 0 8px; } .ts-sample h5 small { font-weight: 400; font-size: 14px; color: var(--ink-2); margin-left: 8px; } .ts-sample p { font: 16px/1.65 var(--serif); margin: 0; } .ts-sample .given { color: var(--ink-2); } .ts-sample u { text-decoration: none; background: color-mix(in oklab, var(--bad) 20%, var(--surface)); border-radius: 3px; padding: 2px 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+@media (max-width: 700px) {
+  .ts-bpe { grid-template-columns: minmax(0, 1fr); gap: 22px; } .ts-tile { min-width: 27px; padding: 0 6px; font-size: 17px; height: 38px; } .ts-word { min-height: 46px; gap: 8px; grid-template-columns: 26px minmax(0, 1fr); }
+  .ts-lang > div { grid-template-columns: 1fr auto; gap: 6px; } .ts-lang .c { grid-column: 1 / -1; grid-row: 2; }
+  .ts-page { min-height: 330px; } .ts-page .txt { font-size: 15.5px; } .ts-sum { font-size: 13px; } .ts-x { font-size: 12px; } .ts-vocab { min-height: 111px; align-content: start; }
+}

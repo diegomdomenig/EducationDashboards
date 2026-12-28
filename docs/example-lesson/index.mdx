@@ -1,0 +1,22 @@
+import { Demo } from './figures/Demo'
+
+A model outputs <Term id="logit">logits</Term>, and [softmax](https://example.com) turns them into probabilities. See <LessonLink id="_demo" /> for more. The loss is $-\log p$.
+
+<Demo />
+
+## A heading that says something
+
+$$
+p_i = \frac{e^{z_i/T}}{\sum_j e^{z_j/T}}
+$$
+
+<Note kind="key">Lower temperature concentrates probability.</Note>
+<Note kind="caveat" title="small samples">Careful here.</Note>
+<Check q="What happens as $T \to 0$?">The largest logit takes all the mass.</Check>
+<Deeper title="Why the exponential">Maximum entropy.</Deeper>
+
+| Model | Parameters |
+|---|---|
+| GPT-2 | 1.5B |
+
+<Sources items={[{ title: 'Attention is all you need', by: 'Vaswani et al.', year: 2017, url: 'https://arxiv.org/abs/1706.03762' }]} />

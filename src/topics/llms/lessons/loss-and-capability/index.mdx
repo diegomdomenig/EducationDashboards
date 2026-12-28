@@ -1,0 +1,154 @@
+import { FourRules } from './figures/FourRules'
+import { Scoreboards } from './figures/Scoreboards'
+import { Forecast } from './figures/Forecast'
+import { Commit } from './figures/Commit'
+import { Bill } from './figures/Bill'
+
+<LessonLink id="scaling-laws" /> sized a run for a fixed recipe. In practice a team has two recipes, say a new data filter and the old one, and can spend a few percent of the final budget deciding between them. Three things stand in the way. Loss is always measured on somebody's choice of text. Users care about tasks, and loss is not a task. And the recipe that wins at small scale can lose at large scale.
+
+This lesson takes them in that order, and shows how teams choose between recipes all the same.
+
+## A loss is always a loss on something
+
+The loss of <LessonLink id="next-token-prediction" /> is the most sensitive instrument available. Averaged over millions of tokens of text the model has not trained on, it can separate two models whose difference no person reading their output would notice. This average is the <Term id="held-out-loss">held-out loss</Term>.
+
+The number belongs to one test text and one way of cutting it into tokens. Change the text and the loss changes. A model trained on more code will have lower loss on code, even if it is no better at anything else. Change the tokenizer and the loss per token changes, because the same text is divided into a different number of predictions. Two labs' losses are therefore almost never comparable. A fair comparison holds the text fixed and either uses one tokenizer or reports bits per character or per byte, which do not depend on it.
+
+OpenAI published a series of this kind in November 2026. On a fixed snapshot of its own internal codebase, [the loss was about 0.99 for GPT-3.5, about 0.91 for GPT-4 and about 0.76 for a recent model](https://openai.com/index/perplexity-and-intelligence/). GPT-3.5 and GPT-4 use the same public tokenizer, so the step between them is a fair comparison. Three things limit what else can be read from the series:
+
+- **Tokenizer.** Later public models from OpenAI use [a different tokenizer](https://github.com/openai/tiktoken/blob/main/tiktoken/model.py), and the post does not say whether the loss is corrected for that. Part of the drop to 0.76 could be a change of units.
+- **Log base.** The post states none, so the numbers cannot be converted to bits or set beside another lab's.
+- **Floor.** The post says the entropy floor of this text is unknown, so nobody can tell how much of the 0.76 is still model error.
+
+The post adds that writing out reasoning before answering does not lower this loss, although it makes models much more able. Part of what makes a model useful does not show up in the number.
+
+The post also makes a claim worth testing. Near the floor, progress on loss will slow, "but smaller gains on perplexity will correspond to larger leaps in model intelligence". (<Term id="perplexity">Perplexity</Term> is the loss exponentiated, so a gain in one is a gain in the other.) This is a prediction, from a lab that steers by this number. It depends on how loss per token turns into success on a task. To examine that, we first need a way to give a task to a model that only continues text.
+
+## Asking a model that only continues text
+
+A <Term id="benchmark">benchmark</Term> is a fixed set of tasks with a scoring rule. For a base model there are two ways to apply one.
+
+In <Term id="likelihood-scoring">likelihood scoring</Term>, nothing is generated. The question is placed in the context, each candidate answer is appended in turn, and the model's probability for each one is read off. The candidate with the highest probability is the model's answer. Longer strings are less probable just for being long, so the log-probability is usually divided by the answer's length in tokens, or in bytes to remove the tokenizer from the comparison. In few-shot generation, the prompt shows some solved examples, as in <LessonLink id="tokens-and-sampling" />, the model continues, and a script pulls the answer out of what it wrote.
+
+The two methods can disagree for the same model and task, so the scoring format is part of the result. In the measured case from <LessonLink id="tokens-and-sampling" />, after three solved examples, a small base model gives 18 a probability of 35% and the correct 24 a probability of 30%. The first two rules below mark an answer the model generates. The last two read its probabilities.
+
+<FourRules />
+
+The most likely answer scores 0, and the probability of the right answer scores 30%. Likelihood among offered choices scores 0 or 100% depending on whether 18 is offered, so whoever writes the wrong choices also sets the difficulty.
+
+A few test sets recur in reports and in this course. MMLU has multiple-choice exam questions in 57 subjects. ARC has school science questions, also multiple choice. HellaSwag asks for the sensible continuation of a description of an everyday scene. GSM8K has school word problems with a numerical answer. HumanEval asks for short Python functions and runs tests on them.
+
+Format matters on these sets too. Biderman and colleagues, who maintain a widely used evaluation tool, [collect examples](https://arxiv.org/abs/2405.14782). GPT-NeoX-20B scored about at chance on ARC and MMLU in one prompt format and much better in others, because in that format it did not produce answers in the expected form.
+
+Finite test sets add noise. With 300 questions and an accuracy near 60%, the standard error of the score is $\sqrt{0.6 \times 0.4 / 300} \approx 2.8$ points. A two-point gap between two models on such a test is often within error.
+
+## How smooth progress looks sudden
+
+Many tasks are scored by <Term id="exact-match">exact match</Term>: the answer counts only if all of it is right. Take the last ten tokens of a worked answer for 360, "each exponent: 4 · 3 · 2 = 24". Suppose the model samples its answer, puts probability $p$ on each right token, and makes its errors independently. Then an answer of $L$ tokens is entirely right with probability
+
+$$
+\text{exact match} = p^{L}.
+$$
+
+Raising a number below one to a power bends it. With $L = 10$, $p = 0.8$ gives 11%, 0.9 gives 35%, 0.95 gives 60% and 0.99 gives 90%. While per-token accuracy climbs slowly, the task score sits near zero and then rises steeply, and a longer answer makes the rise later and sharper. With $L = 1$ the same progress is a gentle slope.
+
+<Check q="Per-token accuracy rises from 90% to 95%. A task needs 20 correct tokens in a row. What happens to its score?">
+It rises from $0.9^{20} \approx 12\%$ to $0.95^{20} \approx 36\%$, about three times higher, from a five-point change per token.
+</Check>
+
+In the next figure each row is a larger model. Each column in a row is one attempt at the whole worked answer, 30 tokens long, with wrong tokens in red. The scoring rule changes how the attempts are counted and leaves the tokens alone.
+
+<Scoreboards />
+
+A small test set adds a second effect. With 100 questions, a model that gets 0.5% of them right will usually score zero, so a rise from 0.01% to 0.5% is invisible. In the figure, turn on the log scale: the hollow dots are models that scored zero although their true score is above it. Raise the number of questions to 10,000 and one of them leaves zero.
+
+Multiple-choice accuracy can jump for a third reason: the score depends only on which option is most probable. In the divisor example, while 18 stays at 35%, the probability of 24 could climb from 5% to 34% and earn nothing. At 36% the question counts as right.
+
+These three effects bear on a well-known claim. In 2022 [Wei and colleagues](https://arxiv.org/abs/2206.07682) called an ability <Term id="emergence">emergent</Term> if it is absent in smaller models and present in larger ones, so that it could not have been predicted by extrapolating. Their first example was arithmetic: GPT-3 stayed near zero on three-digit addition over several orders of magnitude of compute, then jumped at the 13B model, trained with about $2 \times 10^{22}$ FLOPs.
+
+A year later, Schaeffer, Miranda and Koyejo argued in [*Are Emergent Abilities of Large Language Models a Mirage?*](https://arxiv.org/abs/2304.15004) that effects like these explain most such jumps. Over 92% of the emergent abilities claimed on the BIG-Bench collection of tasks appeared under two metrics, exact match and multiple-choice accuracy. Rescoring the same GPT-3 outputs with partial credit, or using many more test questions, turned the arithmetic jumps into smooth curves.
+
+The $p^L$ arithmetic also bears on OpenAI's claim. The loss on a token is $-\ln p$. From $p = 0.95$ to $p = 0.99$ it falls from 0.051 to 0.010 nats, a gain of 0.04. A ten-token answer goes from 60% right to 90%. A small change in loss can be a large change in a task score. That is one reason to expect the claim to hold, not yet evidence that it does.
+
+<Note kind="contested" title="What survives of emergence">
+
+Several points limit the mirage argument. Exact match is sometimes the score that matters: code that is 90% right does not run. Tokens are not independent, so $p^L$ is a model of the effect, not a law. Wei and colleagues had themselves noted that cross-entropy keeps improving on their emergent tasks while accuracy sits at chance, and that this does not say *when* accuracy will lift.
+
+The strongest objection does not depend on the metric. [Du and colleagues](https://arxiv.org/abs/2403.15796) report tasks on which models stay at chance until pretraining loss falls below a threshold, even when scored with continuous metrics.
+
+For many tasks, likelihood improves smoothly and predictably with compute, and the jump comes from the scoring. Whether some abilities really switch on at a threshold is still disputed.
+
+</Note>
+
+## Measure what moves early
+
+While models are small, accuracy sits at or near its lowest level and cannot separate two recipes, but likelihood already can. So teams decide with a smooth measure first and confirm with accuracy once models are good enough for it to move.
+
+Olmo 3's team built [two evaluation suites](https://arxiv.org/abs/2512.13961) on this principle. The "Easy" suite does not ask the model to answer at all. It scores the probability the model gives to the correct, human-written answer, in bits per byte, which removes the tokenizer from the comparison. It shows differences between models with under a billion parameters, where accuracy on maths and code is too close to zero to separate models reliably. The "Main" suite scores accuracy and is used for the final run and later stages.
+
+Meta went further for Llama 3 and [forecast a benchmark score](https://arxiv.org/abs/2407.21783) before training the largest model. The forecast chains two fits. The first goes from compute to the likelihood of the correct answer, using small runs. The second goes from that likelihood to accuracy. It needs models good enough to be above chance, so Meta added its older Llama 2 models.
+
+<Forecast />
+
+The forecast extrapolated about 3,800-fold in compute and only slightly underestimated the final model. It depended on having larger models of an earlier generation. Without them, nothing would have shown how accuracy climbs.
+
+## The winner at small scale can lose
+
+An <Term id="ablation">ablation</Term> changes one part of a recipe, trains again, and measures the effect. At one model size, it gives one point per recipe. That is not enough, because the ranking can change with size. On log axes, a recipe's loss above its floor falls along a roughly straight line as compute grows, and two recipes can have different slopes. The one with the steeper line can start behind and finish ahead. A trick that helps small models, such as a hand-built feature that large models would learn on their own, wins the cheap test and loses the expensive one.
+
+So a team trains each recipe at several budgets, fits a scaling law to each, and compares the extrapolations. How the runs are spread matters more than how many there are. Several runs at one size measure that one point more precisely, which makes the misleading answer more confident. Runs at different sizes reveal the slopes.
+
+Here are two invented recipes with the same floor, 1.9, which you are told. Each dot is one small run, with some noise. The final run is at $10^{25}$ FLOPs.
+
+<Commit />
+
+With the floor known, one run of each recipe at $10^{19}$, $3 \times 10^{19}$ and $10^{20}$ picks the right recipe in about 97% of replays. Four runs at $10^{20}$ cost more and almost never do.
+
+In practice the floor is unknown, as <LessonLink id="scaling-laws" /> showed, and has to be fitted from the same small runs. If each recipe gets its own fitted floor, the three-size plan falls to about 59%, little better than a coin. Small runs sit far above the floor, so a slow fall towards a low floor and a faster fall towards a high one fit them almost equally well. The two fits part ways only at large compute, which is where the decision lies.
+
+There are two remedies. One is to fit a single floor for both recipes. An error in the floor then shifts both forecasts in the same direction and mostly cancels in the comparison. The same runs now pick the right recipe about 90% of the time, and five sizes bring it close to 100%. Sharing a floor is reasonable when both recipes are scored on the same text and neither changes what can be learned about it. The other is larger test runs, which shorten the extrapolation. The exact percentages depend on the invented noise: with less of it, separate floors do better.
+
+Tuning is a second trap. The best learning rate depends on the recipe, and in a standard setup it also shifts as models get wider. A new recipe tested with the old recipe's settings looks worse than it is. <LessonLink id="training-run" /> met this with Kimi K3's schedules, where cosine decay and warmup-stable-decay preferred different learning rates and batch sizes, and the comparison was only fair once each had its own search. A fair comparison uses equally well-tuned settings, not identical ones.
+
+<Check q="Recipe B beats recipe A by 3% at the only size you tested. What else do you need before switching?">
+How the gap changes with size, from runs at several budgets, and evidence that each recipe had its own well-tuned settings at every size.
+</Check>
+
+Tuning every option at every size is expensive. One way to avoid it changes how initialization and step sizes scale with width so that the best settings found on a small model remain best on a large one. Its authors [tuned a 40M-parameter proxy and transferred the settings to a 6.7B model](https://arxiv.org/abs/2203.03466), at about 7% of the large model's pretraining cost. The result beat the published GPT-3 model of that size on most tests, though it also differed in attention type and numerical precision, so not all of the gain is from tuning.
+
+<Deeper title="Why the best learning rate moves with width">
+
+In a standard setup, each weight matrix is initialized with variance about $1/\text{width}$ and updated with one global learning rate. An update to a matrix changes the output by a sum over its inputs. With Adam, every coordinate of the update has roughly the same size, and its signs line up with the inputs that produced the gradient. The terms therefore add instead of cancelling, and the change in output grows in proportion to the width. A learning rate that is safe for a narrow model is too large for a wide one, and the best rate falls as width grows.
+
+The remedy, called maximal update parametrization, scales the learning rate of each hidden matrix by $1/\text{width}$ and adjusts the initialization and output layer to match. Then the size of each layer's effect stays about the same as width grows, and so does the best learning rate. It does not cover every setting, and the authors note that changes of data or task can still move the optimum.
+
+</Deeper>
+
+There are two ways to state how much better a recipe is: how much lower its loss is at the same compute, or how much less compute it needs for the same loss. The second is called <Term id="scaling-efficiency">scaling efficiency</Term>. Moonshot's Kimi K3 report fits curves for K3 and its predecessor K2, two recipes from one lab, and [reports a figure of about 2.5](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf): K3 reaches K2's loss with about 40% of the compute. Before comparing, the team retuned batch size, learning rate, tokens per parameter and model shape for the new recipe.
+
+The same improvement looks small as a loss. With the fit from <LessonLink id="scaling-laws" />, 2.5 times more compute near $10^{24}$ FLOPs lowers the predicted loss by about 0.02 nats (our calculation). The compute ratio is easier to use, because compute has a price and a loss difference depends on the test text.
+
+The 2.5 has limits. It is the lab's own ratio, measured on its own held-out data. It bundles changes to architecture, data and training at once. And the fitted runs span roughly $10^{20}$ to $10^{21}$ FLOPs, several orders of magnitude below the run it was used to justify.
+
+## The experiments are part of the bill
+
+Choosing is expensive. Hugging Face [published the full compute account](https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook) for SmolLM3, a 3B model.
+
+<Bill />
+
+Ablations and debugging together came to more than half the cost of the main run. The full procedure is to train both recipes at several sizes, tune each one at every size, score them with a smooth measure on the same text, and compare how much compute each needs for the same loss. That is too expensive for every choice, so teams keep it for the decisions where a wrong answer would cost the most.
+
+When teams test the parts of a recipe this way, many of the largest differences come from the data. <LessonLink id="web-to-corpus" /> asks what makes text good to train on, and how that is measured.
+
+<Sources items={[
+  { title: 'Perplexity and Intelligence', by: 'J. Pachocki, OpenAI', year: 2026, url: 'https://openai.com/index/perplexity-and-intelligence/', note: 'Loss on an internal codebase for three model generations, and the claim about gains near the floor.' },
+  { title: 'Lessons from the Trenches on Reproducible Evaluation of Language Models', by: 'Biderman et al.', year: 2024, url: 'https://arxiv.org/abs/2405.14782', note: 'How likelihood scoring and generation work, and how evaluation details change scores.' },
+  { title: 'Emergent Abilities of Large Language Models', by: 'Wei et al.', year: 2022, url: 'https://arxiv.org/abs/2206.07682', note: 'The definition of emergence and the original examples.' },
+  { title: 'Are Emergent Abilities of Large Language Models a Mirage?', by: 'Schaeffer, Miranda and Koyejo', year: 2023, url: 'https://arxiv.org/abs/2304.15004', note: 'The metric explanation, tested on GPT-3 outputs, BIG-Bench and vision models.' },
+  { title: 'Understanding Emergent Abilities of Language Models from the Loss Perspective', by: 'Du et al.', year: 2024, url: 'https://arxiv.org/abs/2403.15796', note: 'Abilities that appear below a threshold of pretraining loss, under continuous metrics too.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Section 3.3: the Easy and Main evaluation suites and signal-to-noise analysis.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team, Meta', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Section 3.2.1 and Figure 4: the two-step forecast of ARC Challenge accuracy.' },
+  { title: 'Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer', by: 'Yang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.03466', note: 'Why the best settings move with width, and how to stop them moving.' },
+  { title: 'Kimi K3', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 3.2 and Figure 7: scaling efficiency over K2, from fitted curves.' },
+  { title: 'The Smol Training Playbook', by: 'Hugging Face', year: 2025, url: 'https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook', note: 'The compute account for SmolLM3, ablations included.' },
+]} />

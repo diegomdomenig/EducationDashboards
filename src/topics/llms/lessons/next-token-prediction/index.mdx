@@ -1,0 +1,154 @@
+import { PassageCost } from './figures/PassageCost'
+import { SmallWorld } from './figures/SmallWorld'
+import { SizeStep } from './figures/SizeStep'
+import { Pipeline } from './figures/Pipeline'
+
+A passage begins: "Ingrid asked her brother how many divisors 360 has." A language model reading it has one task. At every point it assigns a probability to each piece of text that could come next, and training adjusts it so that the piece that did come next gets more. Nothing in this objective mentions brothers, exponents or divisors. Yet models trained this way pick up a good deal about all three.
+
+This lesson explains why. By the end you will be able to say what the loss measures, which part of it training can remove, why removing that part requires a model to represent things the text never states, and why a reward for doing so is no guarantee.
+
+The pieces are called tokens. A token is often a word or part of one, and <LessonLink id="tokens-and-sampling">the next lesson</LessonLink> says exactly what. If the model gave a token probability $q$ before seeing it, that token costs $-\log_2 q$ bits. This is its <Term id="surprisal">surprisal</Term>. Probability 1/2 costs 1 bit, 1/8 costs 3, and certainty costs nothing.
+
+<Check q="A text says “12 = 2^2 × 3, so it has 3 × 2 = 6 divisors”. Which should be harder to predict, the 3 in the product or the 6?">
+The 3. To expect it, a reader has to know the rule: add one to each exponent, then multiply. Once "3 × 2 =" is on the page, the 6 follows from ordinary arithmetic, which is far more common in text.
+</Check>
+
+Below, a model with 1.5 billion parameters, Qwen2.5 1.5B, reads the rest of the passage with you. It has been trained only on next-token prediction. The passage was written for this lesson and is not typical web text. The pieces are the model's own tokens, so some words come in two parts.
+
+<PassageCost />
+
+## One token at a time is still the whole document
+
+Predicting one token looks like a local task. The chain rule of probability says otherwise. The probability of a whole text is the product of the probabilities of its tokens, each given everything before it:
+
+$$
+q(x_1,\dots,x_n)=\prod_{t=1}^{n} q(x_t\mid x_1,\dots,x_{t-1})
+$$
+
+This is an identity, and any distribution over texts can be written this way. A model that supplies the factors is therefore a model of entire documents. It is called an <Term id="autoregressive">autoregressive model</Term>.
+
+Take the negative logarithm and the product becomes a sum: the cost of a document is the sum of the costs of its tokens. Averaged per token, this is the <Term id="next-token-loss">next-token loss</Term>. Minimizing it over a very large body of existing text is maximum likelihood estimation, and the training stage that does so is <Term id="pretraining">pretraining</Term>.
+
+The condition is everything written so far, so a single network has to supply the right distribution after half a recipe, half a proof and half a quarrel between neighbours. "Predict the next token" is a short name for a very large family of problems.
+
+The supervision is also free and dense. The text itself supplies the right answer, so nobody has to label anything, and every token is a separate graded prediction. Images can enter the same stream as further tokens, though this course follows text.
+
+## The loss is a length, and few tokens account for most of it
+
+Any next-token predictor can be turned into a lossless compressor that stores a text in almost exactly its total surprisal. A lower loss and a shorter file are the same achievement, if we leave out the size of the model.
+
+<Deeper title="How a predictor becomes a compressor">
+
+The method is arithmetic coding. Start with the interval from 0 to 1. Divide it among the possible next tokens in proportion to their probabilities, and keep the slice that belongs to the token that actually comes. Divide that slice again for the token after it, and continue to the end of the text.
+
+The width of the final slice is the product of all the probabilities, which is $q(x)$. To name a point inside an interval of width $q$ takes about $-\log_2 q$ bits, so the length of the code is the summed surprisal plus at most a couple of bits.
+
+The decoder runs the same model. At each step it computes the same division, sees which slice contains the point, and so recovers the token. The hidden cost is that the decoder needs the model.
+
+</Deeper>
+
+On the first gigabyte of an English Wikipedia dump, the 70-billion-parameter model Chinchilla, used as a compressor, [reaches 8.3% of the original size](https://arxiv.org/abs/2309.10668). LZMA2, a strong general-purpose compressor that looks for repeated strings, reaches 23%. The comparison flatters the model twice: it is far larger than the file, and Wikipedia was part of its training text. It still shows how much regularity a predictor can find beyond repetition.
+
+The length is spent unevenly. In the passage above, 25 of the 88 tokens carry 87% of the bits. Losses are usually reported as an average per token, or as that average exponentiated, the <Term id="perplexity">perplexity</Term>. Both hide this.
+
+Most of the expensive tokens are choices the writer could have made differently, such as "factored" (19 bits) and "added" (12 bits). No rule would have settled them. A few are different, because the page had already determined them.
+
+The 2 in "4 × 3 × 2" is one of these. The exponents in $360 = 2^3 \times 3^2 \times 5$ are 3, 2 and 1, and the text has just said to add one to each. A reader who follows the rule expects 4, 3, 2. The model puts 63% on 6 and pays 5.4 bits for the 2. The objective never mentions divisors. The rule matters to it for one reason: a model that applied the rule would have paid less here.
+
+The training data was less neutral. Qwen's makers [deliberately added mathematical text](https://arxiv.org/abs/2412.15115) to the pretraining mix, some of it written by other models.
+
+## Part of the loss belongs to the source
+
+The two kinds of expensive token point to two sources of loss: real freedom in what the writer could say next, and regularities the model missed. The cost of a single token cannot be divided between them. "Factored" cost 19 bits because this writer chose something the model thought very unlikely. That does not make 19 bits the price of the writer's freedom at that point. If continuations came as often as the model expected, the cost there would average about 4 bits.
+
+The average can be divided exactly. Suppose text comes from a true distribution $p$, while the model assigns $q$ as before. The expected loss splits in two:
+
+$$
+\mathbb{E}_{x\sim p}\left[-\log q(x)\right] = H(p) + D_{\mathrm{KL}}(p\,\|\,q)
+$$
+
+The first term is the entropy of the source, the <Term id="entropy-floor">entropy floor</Term>. The second is the KL divergence, the extra cost of using $q$ when the truth is $p$. It is never negative, and here we call it the <Term id="model-error">model error</Term>. Someone who knows everything about a fair die still pays $\log_2 6 \approx 2.6$ bits per roll. Training can bring the loss on new text down only by reducing the second term.
+
+The split is an average over fresh text from the source. On the very text it was trained on, a model can go below the floor by memorizing. That is why losses are compared on held-out text.
+
+The floor belongs to whatever process produced the text, which may differ from the process the text describes. After "I flipped a fair coin and it came up", Qwen2.5 1.5B gives heads 69% and tails 26%. As a forecast of coin flips, that is wrong. As a forecast of what people write in that sentence, it may be right, because a writer chose the word.
+
+For real text we observe only the sum. In 1951 Shannon had a person guess the letters of a book one by one, and could place the entropy of printed English only [between 0.6 and 1.3 bits per letter](https://languagelog.ldc.upenn.edu/myl/Shannon1950.pdf). In the figure at the start of the lesson, the model paid 213 bits for about 200 characters, or roughly 1 bit per character. That happens to fall inside Shannon's range, but it does not show how close the model is to the floor. The range is wide, and it describes ordinary printed English reduced to letters and spaces. This is one short passage, much of it arithmetic, and nobody knows the floor of the process that produced it.
+
+A difference between two models is easier to read. On the same held-out text the floor is the same for both, so in expectation the whole difference is model error. (Bits per token can be compared only if both models cut the text into the same tokens. Otherwise, compare bits per character.)
+
+## Every ignored distinction has a price
+
+We can now answer the central question. Take two contexts that lead to different next tokens. If the model's internal state is the same for both, it must give both the same prediction, and that prediction is wrong for at least one of them. The only way to stop paying is to tell the two contexts apart, which means carrying some trace of whatever makes them differ. That is all "represent" means here. Model error remains wherever the preceding text carries information about the next token that the model does not use.
+
+To see what this demands, take a source small enough to calculate exactly.
+
+Each passage states a one-digit code and the colour of a box. Then a speaker describes twelve things, calling each "big" or "large". There are two speakers, equally likely. One says "big" 80% of the time, the other 20%, and the text never says who is speaking. Some passages end by repeating the code, and the predictor is told in advance which ones, so that choice costs nothing.
+
+<Check q="A predictor can ignore the code, the box colour or the speaker. Which of the three can it ignore for free?">
+The box colour. It is stated as plainly as the code, but no later word depends on it. Ignoring the code costs something whenever the code is repeated. Ignoring the speaker costs something from the second description on, because each word is evidence about who is speaking, although the speaker is never mentioned.
+</Check>
+
+<SmallWorld />
+
+**The price of a distinction is how much it changes the continuation, times how often it does so.** A ten-valued code is worth $\log_2 10 \approx 3.3$ bits each time it returns. If it returns in one passage in twenty, a predictor that forgets it loses only 0.17 bits per passage. Common dependencies are expensive to miss and rare ones are cheap.
+
+**A fact can matter without being stated, and be stated without mattering.** The colour is stated and worth nothing. The speaker is never stated, and tracking them is worth 2.4 bits per passage. The ideal predictor starts at 50/50 between the two speakers and updates with each word. After three uses of "big" it is 98% sure of the speaker who prefers "big", so it expects "big" next with probability $0.98 \times 0.8 + 0.02 \times 0.2 \approx 0.79$.
+
+In real text, the unstated causes include who is writing, what they know, what they want, and what is true in the world they describe. Each of them affects the words. Whatever the context reveals about them, beyond what the model already uses, lowers the loss.
+
+The argument covers calculations as well as facts. Ingrid's brother could have worked out 24 on scrap paper and written only the answer. The predictor sees only what is on the page, and has to supply the 24 at the point where it appears. After "The number of positive divisors of 360 is", Qwen2.5 1.5B pays about 2 bits for "24". Put the working in between, ending in "4 × 3 × 2 =", and the cost falls almost to zero. Wherever a writer leaves the working out, the loss rewards a model that can supply the result itself, by calculation or by recall. In this sense, predicting a text can be harder than writing it. (What changes when a model writes its own working is the subject of <LessonLink id="chain-of-thought" />.)
+
+<Note kind="key">
+The target is one token, but the best prediction of it can depend on anything that shaped the text: a fact, an intention, a calculation.
+</Note>
+
+## A demand is not a guarantee
+
+So far this describes what the objective rewards. Whether training finds it is a separate question.
+
+There is a reason to hope for general procedures over memorized continuations. Almost every long context is new, so a stored continuation rarely applies, while a rule such as "add one to each exponent and multiply" applies to every number. For the same number of parameters, the rule removes more loss. But a reward for a rule does not produce it. An n-gram model, which counts what followed the last few words, can be fitted to the same objective on the same text and will never contain the divisor rule. What a model learns also depends on its architecture, its size, its data and its optimizer, and the next two sections of the course are about those.
+
+The model from the first figure shows the gap. After "The number of positive divisors of 360 is" it paid about 2 bits for "24". Put "360 = 2^3 × 3^2 × 5" in front of that sentence and everything needed for 24 is on the page, yet the cost rises to 4.7 bits. The measurement does not say why. Probability may have moved to a wrong number, or to another way of continuing the sentence. Having the ingredients on the page did not make the answer easier to predict.
+
+More parameters help, though unevenly. The next figure compares the 1.5B model with a 0.5B model from the same family, word by word. Word pieces and digits are added up into whole words and numbers, and which words count as a use of the rule is our choice.
+
+<SizeStep />
+
+The larger model is better on average, by about a tenth of the total. That average is made of large gains and large losses. On the first use of the rule it saves about 14 bits. The second use comes one sentence later. Both exponents in 36 = 2^2 × 3^2 are 2, so adding one to each gives 3 × 3. At the first factor of that product the larger model puts 69% on 6 and pays 7.2 bits for the 3, twice what the small model pays. It recovers some of this on the second factor, but over the whole second use it ends about 3 bits worse. Whatever it has learned about this rule, it does not apply it reliably.
+
+Two studies on small, artificial problems show that a network can come to represent what lies behind its text. A network trained only on lists of moves in the board game Othello [formed an internal representation of the board](https://arxiv.org/abs/2210.13382), and editing that representation changed its predictions. Small transformers trained on the output of a known hidden process [came to represent the ideal predictor's beliefs](https://arxiv.org/abs/2405.15943) about the hidden state, the same kind of posterior we computed for the speaker.
+
+A third study shows that a model can predict well without doing so. Vafa and colleagues [trained transformers on taxi routes through Manhattan](https://arxiv.org/abs/2406.03689), written as sequences of turns. The models almost always produced valid routes. Yet the street map reconstructed from their predictions contained streets that cannot exist, and models trained only on efficient routes mostly failed when forced to take detours. A model trained on random walks through the same streets coped much better. The same held for Othello: a model trained on random legal games passed the authors' tests of coherence, and one trained on championship games failed them.
+
+The small world suggests why. An error that the training text rarely exposes adds little to the loss, so a low loss can coexist with a map full of wrong streets, and more varied data makes those errors expensive. How coherent the internal models of large language models are is still an open question.
+
+## Probable is not the same as correct
+
+The objective rewards fidelity to a distribution of text. Truth helps only as far as it makes text predictable. Where the training text contains errors, jokes and fiction, the ideal predictor assigns them the probability they really have, in the contexts where they occur. After the opening of a conspiracy pamphlet, a good prediction is more conspiracy.
+
+This preference for probable text can show even in tasks that have one right answer. McCoy and colleagues [asked GPT-4 to decode a simple cipher](https://arxiv.org/abs/2309.13638), a mechanical task in which the likelihood of the answer should be irrelevant. It was right 51% of the time when the decoded text was a probable sentence, and 13% when it was an improbable one. GPT-4 had also been through later training stages, but the authors read the effect as a trace of its next-word training.
+
+So the result of pretraining is best described as a conditional distribution over text. What it says depends on what kind of document it seems to be in the middle of.
+
+## Every later stage changes the signal
+
+Pretraining is the first of several stages. The network stays the same from one to the next, and its weights carry over. What changes most is the signal being optimized. Olmo 3 32B is a useful example because its makers published the schedule.
+
+<Pipeline />
+
+Most of the time goes to the signal this lesson described. The later stages are short, and they start from the weights it produced. The course takes them up in turn.
+
+Two things were left vague. One is what the pieces of text are. The other is how a table of probabilities for one piece becomes a paragraph. The chain rule says the model already assigns a probability to every possible answer, but a user sees one answer at a time, and how it is drawn affects what they see. <LessonLink id="tokens-and-sampling">The next lesson</LessonLink> takes up both.
+
+<Sources items={[
+  { title: 'Language Modeling Is Compression', by: 'Delétang et al.', year: 2023, url: 'https://arxiv.org/abs/2309.10668', note: 'Prediction and compression as one problem, with the Wikipedia comparison in Table 1.' },
+  { title: 'Prediction and Entropy of Printed English', by: 'C. E. Shannon', year: 1951, url: 'https://languagelog.ldc.upenn.edu/myl/Shannon1950.pdf', note: 'The original guessing game, and bounds on the entropy of English given 100 letters of context.' },
+  { title: 'Emergent World Representations', by: 'Li et al.', year: 2022, url: 'https://arxiv.org/abs/2210.13382', note: 'The Othello network and its editable board.' },
+  { title: 'Transformers Represent Belief State Geometry in their Residual Stream', by: 'Shai et al.', year: 2024, url: 'https://arxiv.org/abs/2405.15943', note: 'Beliefs about a hidden process found inside small transformers.' },
+  { title: 'Evaluating the World Model Implicit in a Generative Model', by: 'Vafa et al.', year: 2024, url: 'https://arxiv.org/abs/2406.03689', note: 'Taxi routes, Othello and logic puzzles: valid outputs with incoherent world models, and how the training data changes that.' },
+  { title: 'Embers of Autoregression', by: 'McCoy et al.', year: 2023, url: 'https://arxiv.org/abs/2309.13638', note: 'How the probability of an answer affects accuracy, including the cipher task.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Stage durations and training signals.' },
+  { title: 'Qwen2.5 Technical Report', by: 'Qwen Team', year: 2024, url: 'https://arxiv.org/abs/2412.15115', note: 'The model family measured in this lesson, and what went into its pretraining data.' },
+  { title: 'CS336: Language Modeling from Scratch', by: 'Stanford', year: 2026, url: 'https://cs336.stanford.edu/', note: 'A full course for further study.' },
+]} />

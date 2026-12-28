@@ -1,0 +1,162 @@
+import { SameBudget } from './figures/SameBudget'
+import { Forecast } from './figures/Forecast'
+import { Valley } from './figures/Valley'
+import { Corrections } from './figures/Corrections'
+import { Payback } from './figures/Payback'
+import { Released } from './figures/Released'
+
+In December 2021 DeepMind presented Gopher, a model with 280 billion parameters trained on 300 billion tokens of text. Four months later it presented Chinchilla. It had cost the same amount of computing, but had a quarter of the parameters and more than four times the text. On a broad set of exam questions Gopher answered [60.0% correctly and Chinchilla 67.6%](https://arxiv.org/abs/2203.15556). Chinchilla was also about four times cheaper to run.
+
+Gopher's builders had not been careless. The best advice available at the time said to go large. A run of this size happens once, so the alternatives cannot be tried first, and the split between model and text has to be predicted from much smaller runs.
+
+This lesson explains how that prediction is made, how two careful studies came to opposite advice, and why most models released today ignore the best split on purpose.
+
+## The budget is a product
+
+Training a model costs roughly 6 <Term id="flop">FLOPs</Term> per parameter per token. In the forward pass each weight takes part in one multiplication and one addition for every token, which makes 2. The backward pass computes gradients for the activations and for the weights, about twice the work, which adds 4. With $N$ parameters and $D$ tokens, the compute $C$ is
+
+$$
+C \approx 6\,N D
+$$
+
+For [Olmo 3 32B](https://arxiv.org/abs/2512.13961), the model followed in <LessonLink id="distributed-training">the last lesson</LessonLink>, that is $6 \times 32\text{ billion} \times 5.5\text{ trillion} \approx 1.06 \times 10^{24}$. (The rule is for dense models, where every parameter works on every token. <LessonLink id="mixture-of-experts" /> covers the others.)
+
+A cluster booked for a month supplies a fixed $C$. Because the cost is a product, a model twice as large can read only half as much text. If a run is drawn as a rectangle, with parameters for height and tokens for width, its area is what it cost.
+
+<SameBudget />
+
+Every rectangle whose corner lies on the same curve costs the same. The question is which one gives the lowest loss.
+
+## Loss falls along a predictable curve
+
+Two things can keep a model's loss up. It may have too few parameters to hold the patterns in the text, or it may have seen too little text to learn them. The first is approximation error. The second resembles estimation error, but because most text is read only once or a few times, it also reflects optimization: fewer tokens mean fewer training steps. The formula DeepMind fitted gives each its own term:
+
+$$
+L(N,D) = E + \frac{A}{N^{\alpha}} + \frac{B}{D^{\beta}}
+$$
+
+The first term is a floor that neither size nor text removes. The second is the error from being too small, and it shrinks as parameters are added. The third is the error from having read too little, and it shrinks as tokens are added. A formula of this kind, fitted to many training runs, is a <Term id="scaling-law">scaling law</Term>. Everything above the floor is the <Term id="reducible-loss">reducible loss</Term>.
+
+The five constants come from regression. DeepMind trained over 400 models, none larger than about 16 billion parameters, and fitted the surface to their final losses. This lesson uses [a later refit by Epoch AI](https://arxiv.org/abs/2404.10102), which found that the original fitting procedure had stopped before it converged. It gives $E = 1.82$ nats per token, $\alpha = 0.35$ and $\beta = 0.37$.
+
+These constants hold for DeepMind's text and tokenizer. Olmo 3 32B ended its run near 1.6 nats (<LessonLink id="training-run" />), which is below this floor. That is no contradiction: its text and its tokenizer are different, so losses per token from the two cannot be compared.
+
+Exponents that small mean slow progress. Doubling the parameters removes about a fifth of the size error, and doubling the text removes about a fifth of the data error. That fraction is the same at every scale. If the budget is always split well, each tenfold increase in compute removes about a third of whatever reducible loss is left. From $10^{21}$ to $10^{22}$ FLOPs that is worth 0.16 nats. From $10^{24}$ to $10^{25}$ it is worth 0.05, for a thousand times the money.
+
+The curve is useful because it is regular. The constants can be fitted on cheap runs, and the formula then predicts the loss of expensive ones. The risk lies in that second step. The runs below follow the formula with a little noise, and only the cheap ones are visible at first.
+
+<Forecast />
+
+A power law without a floor looks like a fair fit to the small runs. Its misses are small, but they have a pattern: it runs below the measurements at both ends and above them in the middle. Extended to large runs, that slight mismatch becomes a promise of losses far below the floor. Adding the floor repairs it. The floor is itself inferred from the shape of the curve, so it carries real uncertainty. It is a constant that makes the fit work, and should not be read as a measurement of the <Term id="entropy-floor">entropy</Term> of text.
+
+## The best split is at the bottom of a shallow valley
+
+Now fix the budget and vary the size. Every choice of $N$ determines $D = C/6N$. A very small model reads an enormous amount and is held back by its size. A very large one barely gets started on the text. Somewhere between, moving a little compute from one side to the other gains exactly what it loses. That split is called <Term id="compute-optimal">compute-optimal</Term>.
+
+<Valley />
+
+<Check q="The figure opens on Gopher's split: about four times the best size for its budget, with about a quarter of the best amount of text. Why is only about half of the compute wasted, and not three quarters?">
+
+The missing text raises the data error, but the extra parameters lower the size error and win part of that back. A well-split run on half the budget would reach the same loss.
+
+</Check>
+
+At Gopher's budget the lowest point is near 67 billion parameters and 1.2 trillion tokens. Chinchilla used 70 billion and 1.4 trillion. The agreement is partly built in, since DeepMind chose Chinchilla's size from its own version of this analysis and the refit uses the same small runs. What the small runs could not guarantee is that the model would then beat Gopher, and it did.
+
+**The valley is wide.** Near a minimum the two errors trade almost evenly. At this budget a model half or twice the best size loses only 0.005 nats, which wastes about 16% of the compute. The penalty then grows: at four times the best size it is 0.02 nats and about half the compute. Such small differences cost so much because loss falls so slowly at this scale. They also show in what a model can do: the fit puts Chinchilla only about 0.03 nats below Gopher, and it answered 7.6 points more of the exam questions. A forecast of the best size can therefore miss by a factor of two at modest cost, but Gopher's factor of four was expensive.
+
+**The valley moves right as budgets grow.** The two exponents are nearly equal, so size and text should grow by nearly equal factors. Ten times the compute means about 3.2 times the parameters and 3.2 times the tokens. The ratio between them stays close to 20 <Term id="tokens-per-parameter">tokens per parameter</Term>, which became known as the Chinchilla rule.
+
+<Deeper title="Where the exponents of the best split come from">
+
+Substitute $D = C/6N$ and set the derivative with respect to $\log N$ to zero. The condition is $\alpha A N^{-\alpha} = \beta B D^{-\beta}$: the size error and the data error, each weighted by its exponent, are equal. With $\alpha \approx \beta$ the two errors themselves are nearly equal.
+
+Solving for $N$ gives $N^* \propto C^{\,\beta/(\alpha+\beta)}$ and $D^* \propto C^{\,\alpha/(\alpha+\beta)}$. With this fit the exponents are 0.51 and 0.49. The error that falls more slowly gets slightly more of any new compute. Here that is the size error, since $\alpha$ is the smaller exponent.
+
+</Deeper>
+
+## Why two careful studies disagreed
+
+The advice before Chinchilla came from [a 2020 study at OpenAI](https://arxiv.org/abs/2001.08361) by Kaplan and colleagues. It also fitted power laws to many small runs. The raw fit had the best size growing as $C^{0.88}$. The authors knew their batches had been too large for the small models, corrected for that, and published $C^{0.73}$. Under that law, ten times the compute should buy 5.4 times the parameters and only 1.9 times the text. Several of the authors also worked on GPT-3, which had 175 billion parameters and read 300 billion tokens. Gopher was built in similar proportions.
+
+DeepMind suspected the learning-rate schedule: Kaplan's runs had not been given a decay matched to their length. In 2024 [Porian and colleagues](https://arxiv.org/abs/2406.19146) tested this with models of under a billion parameters. They first copied the original setup, before any correction, and got an exponent of 0.84, close to the raw 0.88. Then they repaired one thing at a time.
+
+<Corrections />
+
+**The output layer.** Kaplan's cost estimate left out the arithmetic of the output layer. That understates the cost of a run by about 10% for the largest models in the study and about 90% for the smallest, so small models looked cheaper than they were. At a small budget the comparison then favours models that are too small. At a large budget the effect has faded and the best size is judged correctly. A line through the two rises too steeply, so when extended it recommends models that are too large.
+
+**The warmup.** Every run began with the same long warmup, during which the learning rate is too low to learn much. At a small budget, only a small model could read enough text to get past it, so small models won there for a reason that has nothing to do with their size. The slope is tilted the same way.
+
+**The optimizer.** Tuning batch size and learning rate separately for each model size removed the rest of the gap. Kaplan's own correction had already dealt with much of this third problem, and Porian checked that by keeping the tuning and putting only the first two errors back. The exponent returned to 0.72, almost the 0.73 that Kaplan had published. So the two errors left uncorrected are enough to account for the published advice.
+
+The cause DeepMind suspected, the decay schedule, mattered less. After the first two repairs, ten times the compute called for 4.0 times the parameters (the third row of the figure). Adding a decay matched to each run lowered that only to 3.7. Tuning the optimizer instead brought it to 3.1, the even split, with no decay at all.
+
+[A separate analysis](https://arxiv.org/abs/2406.12907) traces most of the gap to a related accounting choice: Kaplan left the embedding table out of the parameter count, and in small models that table is much of the model.
+
+<Note kind="key">
+A distortion that shrinks with scale looks like a trend. Before extrapolating from small runs, ask what is true of them only because they are small.
+</Note>
+
+## A model is trained once and used for years
+
+Return to Olmo 3 32B. For its budget the fit recommends about 99 billion parameters and 1.8 trillion tokens. The team built a model a third of that size and gave it three times the text: 172 tokens per parameter. By the fit, a well-split run could have reached the same loss for about two thirds of the compute. This borrows constants from another recipe, so read it as a rough guide. The last section shows how far such constants can be off.
+
+The compute-optimal split counts only the compute spent on training. A trained model is then run, and each token it reads or writes costs about $2N$ FLOPs, the forward pass again. (<LessonLink id="inference-cost" /> shows what this one number hides.) That cost depends on size and does not depend on how long the model was trained. Extra training is paid once. Extra parameters are paid for on every token.
+
+Take a 70B model trained on 1.4 trillion tokens, and ask what it would take for a 30B model to reach the same predicted loss. The smaller model has a larger size error, so it needs a smaller data error, which means more text: 5.0 trillion tokens, for 1.5 times the training compute. After that, every token served costs less than half as much.
+
+<Check q="You expect a model to be used very little, perhaps for one internal experiment. Should it be smaller or larger than one built for millions of users, given the same target loss?">
+
+Larger, and close to the compute-optimal size. With almost no usage, training is nearly the whole bill, so the cheapest way to reach the loss is the split that minimizes training compute.
+
+</Check>
+
+<Payback />
+
+The 30B model has repaid its extra training after about 3.9 trillion tokens, and the 20B model overtakes it at about 52 trillion. For scale, Google said in May 2025 that all its products together processed [more than 480 trillion tokens a month](https://blog.google/technology/ai/io-2025-keynote/). A model that serves even a small share of such traffic should be well below the compute-optimal size.
+
+The exchange has a limit, because more text shrinks only the data error. The 70B model sits 0.157 nats above the floor. Treat that distance as an allowance that a smaller model must also stay within. Its size uses up part of the allowance, and only the rest is left for the data error. The smaller the model, the less is left, and the more text it takes to get the data error that low.
+
+| Model | Used by size (nats) | Left for data (nats) | Tokens needed | Training compute |
+|---|---|---|---|---|
+| 70B | 0.081 | 0.075 | 1.4 trillion | 1× |
+| 30B | 0.109 | 0.047 | 5.0 trillion | 1.5× |
+| 13B | 0.146 | 0.010 | about 320 trillion | 42× |
+| below about 11B | more than 0.157 | nothing | no amount is enough | out of reach |
+
+(The parts are rounded, so they may not add up exactly.)
+
+<Note kind="caveat" title="far from the fitted runs">
+
+These trades leave the region the formula was fitted in. [Sardana and colleagues](https://arxiv.org/abs/2401.00448) trained a 150-million-parameter model on up to 10,000 tokens per parameter. Its loss kept falling, with no plateau, and they saw no evidence that a minimum size exists. They also found that a law fitted only at ordinary ratios promises too much from extra text at extreme ones. That extra text can stand in for size is well supported. The exact break-even points and the 11-billion limit are not.
+
+</Note>
+
+Released models moved the same way. Before 2022 they sat below 20 tokens per parameter. The small models released since sit far above it. The two Llama 2 models below read the same [2 trillion tokens](https://arxiv.org/abs/2307.09288), so the smaller one is ten times further past the balance. Meta gives [more than 15 trillion](https://github.com/meta-llama/llama3/blob/main/MODEL_CARD.md) for Llama 3 8B, and the Olmo counts come from [their report](https://arxiv.org/abs/2512.13961).
+
+<Released />
+
+Models like Llama 3 8B are often called overtrained. The word means only that they are past the compute-optimal ratio. It does not mean overfitted. Olmo 3 32B stopped before finishing one pass through its prepared mix. That mix did contain its best documents several times, but a few readings of a page are far from fitting it exactly. <LessonLink id="data-mixtures-synthetic" /> shows that text read again keeps most of its value for the first several passes.
+
+There is one more claim on the budget. Compute also has to be divided between pretraining and the training that follows it, a question <LessonLink id="teach-or-elicit" /> returns to.
+
+## A regression used far outside its data
+
+Nothing guarantees that the curve continues. The fit is extended because the alternative is to guess. A large published example is Meta's. For [Llama 3](https://arxiv.org/abs/2407.21783) it fitted its own law on runs of up to $10^{22}$ FLOPs and applied it to a budget of $3.8 \times 10^{25}$, almost four thousand times larger. The answer was 402 billion parameters. Meta trained 405 billion, on 15.6 trillion tokens, and noted that the valley was flat enough for the exact choice not to matter. So the method is trusted a long way out, but this forecast was never tested: no other size was trained at that budget.
+
+The constants used here would have recommended about 620 billion for that budget, half as large again. Neither number is wrong. Each fit describes one recipe: one mixture of text, one tokenizer, one architecture, one way of training. Change any of these and the constants have to be fitted again. The figure of 20 tokens per parameter belongs to Chinchilla's recipe in the same way. Whether the same exponents hold for today's largest runs is not public.
+
+So a scaling law answers a narrow question well: for this recipe and this budget, how large and how long. It cannot say whether another recipe would be better, and it answers in units of loss, which nobody wants for its own sake. <LessonLink id="loss-and-capability">The next lesson</LessonLink> is about how recipes are compared, and what a lower loss tells you about what a model can do.
+
+<Sources items={[
+  { title: 'Training Compute-Optimal Large Language Models', by: 'Hoffmann et al.', year: 2022, url: 'https://arxiv.org/abs/2203.15556', note: 'The Chinchilla paper. Figure 3 shows the measured valleys. Table 1 lists the sizes and token counts of earlier models.' },
+  { title: 'Scaling Laws for Neural Language Models', by: 'Kaplan et al.', year: 2020, url: 'https://arxiv.org/abs/2001.08361', note: 'The study that made loss predictable, and advised larger models.' },
+  { title: 'Chinchilla Scaling: A replication attempt', by: 'Besiroglu et al.', year: 2024, url: 'https://arxiv.org/abs/2404.10102', note: 'The constants used for every computed loss in this lesson, with much wider uncertainty than first reported.' },
+  { title: 'Resolving Discrepancies in Compute-Optimal Scaling of Language Models', by: 'Porian et al.', year: 2024, url: 'https://arxiv.org/abs/2406.19146', note: 'The step-by-step reconciliation.' },
+  { title: 'Reconciling Kaplan and Chinchilla Scaling Laws', by: 'Pearce and Song', year: 2024, url: 'https://arxiv.org/abs/2406.12907', note: 'The effect of counting parameters without embeddings.' },
+  { title: 'Beyond Chinchilla-Optimal: Accounting for Inference in Language Model Scaling Laws', by: 'Sardana et al.', year: 2024, url: 'https://arxiv.org/abs/2401.00448', note: 'The usage argument in full, with experiments at extreme ratios.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Section 3.2.1 covers the 402B extrapolation.' },
+  { title: 'Llama 3 model card', by: 'Meta', year: 2024, url: 'https://github.com/meta-llama/llama3/blob/main/MODEL_CARD.md', note: 'The 15T+ token count for the 8B model.' },
+  { title: 'Llama 2: Open Foundation and Fine-Tuned Chat Models', by: 'Touvron et al.', year: 2023, url: 'https://arxiv.org/abs/2307.09288', note: 'Sizes from 7B to 70B, all trained on 2 trillion tokens.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Sizes and token counts for the 7B and 32B models.' },
+]} />

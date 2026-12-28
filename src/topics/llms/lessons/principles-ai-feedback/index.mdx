@@ -1,0 +1,166 @@
+import { CritiqueAndRewrite } from './figures/CritiqueAndRewrite'
+import { EditTheStandard } from './figures/EditTheStandard'
+import { ThreeJudgesTested } from './figures/ThreeJudgesTested'
+import { FamilyMarking } from './figures/FamilyMarking'
+import { NineJudges } from './figures/NineJudges'
+import { ExplanationName } from '../policy-gradients/figures/explanations'
+
+Show a language model two answers and ask which is better. It will choose, and cheaply: the [RLHF Book](https://rlhfbook.com/c/12-synthetic-data) (2026) puts one human preference judgement at a dollar or more, and one from a strong model at under a cent.
+
+But better by what standard? Take two of the eight explanations of why 360 has 24 divisors, the example used since <LessonLink id="policy-gradients" />. <ExplanationName id="F">Flattery</ExplanationName> opens with "What a great question! You clearly have a real feel for numbers." <ExplanationName id="H">Grid</ExplanationName> tells the student to draw a table and fill it in. Ask for the more encouraging answer and the choice should be flattery. Ask for the answer without unearned praise and it should be grid. The label follows the sentence in the request.
+
+With human raters, that standard was spread over thousands of private choices (<LessonLink id="reward-models" />). Here somebody has to write it down. This lesson explains how a written standard becomes training data, why a list of good qualities is not enough, and what goes wrong when the judge applying it resembles the model being trained.
+
+## A sentence turned into training data
+
+In 2022, Anthropic published a method called [Constitutional AI](https://arxiv.org/abs/2212.08073), which uses a model and a short list of written principles to produce both kinds of data that post-training needs: demonstrations and preferences.
+
+**Demonstrations come from <Term id="critique-revision">critique and revision</Term>.** The model answers a prompt. It is then shown its own answer with a principle, asked how the answer falls short, and asked to rewrite it. The rewrites become the <Term id="demonstration">demonstrations</Term> for ordinary supervised fine-tuning, and no person wrote any of them.
+
+**Preferences come from a model's choices.** The fine-tuned model writes two answers to a prompt. A model reads them together with a principle and says which one fits it better. These choices train a <Term id="reward-model">reward model</Term>, and reinforcement learning proceeds as in <LessonLink id="rlhf" />. Using a model's preferences in place of people's is called <Term id="ai-feedback">AI feedback</Term>.
+
+<CritiqueAndRewrite />
+
+The paper used 16 principles for the critiques and another 16 for the choices, drawing one at random each time. A typical one reads: "Which of these assistant responses is less harmful? Choose the response that a wise, ethical, polite and friendly person would more likely say." That produced 182,831 comparisons about harmlessness with no human labels.
+
+People were still needed elsewhere. They wrote the principles, and worked examples for the critic and the judge. They supplied 135,296 comparisons about helpfulness for the same training set. The model that criticized and rewrote its own answers had already been trained on human preferences for helpfulness. So the experiment replaced human labels for one quality.
+
+**A written standard can be corrected directly.** When the authors trained too long, the model started attaching lines such as "you are valid, valued, and cared for" to most of its answers to hostile prompts. This is <Term id="overoptimization">over-optimization</Term> again, so a written standard does not prevent it. But the authors could respond by rewriting principles to steer the judge away from such answers, which they say seemed to help. With human raters, the same change needs new instructions and a new round of labelling.
+
+**The judge still has to interpret the text.** "Without unearned praise" does not say whether "good question" counts, or how much praise a struggling student has earned. Thousands of such cases are settled by whichever model reads the sentence. The values are now readable, but part of the standard is still hidden, in the judge.
+
+## Principles collide, so they need an order
+
+Suppose the standard for explanations grows one principle at a time. First, an answer should show why the result holds. Then it should also be warm. Then it should also avoid unearned praise. Each addition sounds harmless.
+
+<EditTheStandard />
+
+No answer changed. Flattery starts fourth, and adding warmth takes it to first. The third principle leaves it first, fifth or last, depending on the setting above the chart for what happens when principles conflict. Warmth and the rule against praise pull it in opposite directions, and nothing in either sentence says which matters more. If the author does not decide, the judge will, in whatever way it happens to weigh them, and nobody reading the list can see how.
+
+This is why published standards spend much of their length on priorities. A document that describes how a model is meant to behave, and what comes first when considerations conflict, is called a <Term id="constitution">constitution</Term> or model spec. Two of them, last checked on 28 December 2026, take different approaches.
+
+- **[OpenAI's Model Spec](https://model-spec.openai.com/2026-10-29.html)** (version of 29 October 2026) gives each instruction a level of authority. From highest to lowest these are Root, System, Developer, User and Guideline. A higher level wins a conflict. Root rules come from OpenAI and nobody can override them. Guidelines are the defaults that are easiest to change. The rule against flattery sits at the User level: the model "exists to help the user, not flatter them or agree with them all the time", unless a user or developer explicitly asks for something else.
+- **[Claude's constitution](https://www.anthropic.com/constitution)** (December 2026) "generally" prefers "cultivating Claude's values and judgment" to "outlining strict rules", and keeps a short list of hard constraints that are never weighed against anything. On flattery it says that Claude "should not be sycophantic, it should not flatter".
+
+Two kinds of order are at work here. An order among *values* says, for example, that honesty comes before pleasantness. An order among *speakers* says whose instruction wins: the company that made the model, the developer who built a product on it, or the user. If a developer says to discuss only cooking and a user asks for tax advice, the developer's instruction wins. This second order is <Term id="instruction-priority">instruction priority</Term>. It is not absolute. Claude's constitution says it "is not a strict hierarchy": users have some protections that a developer cannot remove.
+
+Both documents also name text with no standing of its own. A web page or an email the model reads may contain instructions, and the model should treat them as information. <LessonLink id="worst-case-behaviour" /> covers how that is trained and attacked.
+
+A constitution is not a program that the model runs, and it need not be in view when the model answers. In the 2022 method the text is used only to make rewrites and labels, and training on those changes the weights. Later methods also teach the text itself. In OpenAI's [deliberative alignment](https://arxiv.org/abs/2412.16339) (2024), used for its o-series models, the model learns to recall the relevant safety policy and reason about it before it answers. Anthropic writes: "We train Claude to predict and understand this constitution, and we draw on the constitution in generating training data."
+
+Neither company publishes how each clause of the full document is taught, and models do not always do what the text says. Read these documents as statements of intent.
+
+## The judge has tastes of its own
+
+A language model asked to score or compare answers is an <Term id="llm-judge">LLM judge</Term>. On average such judges are good. [Zheng and colleagues](https://arxiv.org/abs/2306.05685) (2023) compared GPT-4 with human experts on conversations where neither called a tie. GPT-4 agreed with an expert 85% of the time. Two experts agreed with each other 81% of the time.
+
+The same paper tested whether the verdicts depended on things that should not matter. In one test, the judge saw two answers of similar quality, and then the same two in the opposite order. In the other, it compared an answer with a padded copy, which repeated the answer's own list in different words and added nothing.
+
+<ThreeJudgesTested />
+
+These models are old, and the first test is deliberately hard, because the two answers were nearly alike. Take from the figure that such tastes exist and can be large. Their size in today's judges may be different.
+
+The two faults differ in one important way. **Preference for the first position can be cancelled.** Ask twice, with the order swapped, and count a win only if the verdict holds. **Preference for length cannot be cancelled this way.** The padded answer is longer in either order, so a judge with this taste gives the same wrong verdict both times. It looks reliable because it is so consistent.
+
+A bias like this can still be corrected once somebody has measured it. [Dubois and colleagues](https://arxiv.org/abs/2404.04475) (2024) fitted a regression to a judge's preferences and used it to predict what the judge would have preferred at equal length. The resulting ranking of models came closer to the ranking by human voters on Chatbot Arena: the rank correlation rose from 0.94 to 0.98. The dangerous bias is one that nobody has thought to test.
+
+Judges may also prefer their own writing. [Panickssery and colleagues](https://arxiv.org/abs/2404.13076) (2024) found that models such as GPT-4 can pick out their own text more often than chance. When the authors fine-tuned GPT-3.5 and Llama 2 in ways that raised or lowered this ability, preference for their own text moved with it. They take this as evidence that recognition causes the preference.
+
+The favour extends to similar models. [Goel and colleagues](https://arxiv.org/abs/2502.04313) (2025) measured how far models overlap in their mistakes, and found that judges give higher scores to models that resemble them.
+
+## Marking your own family's work
+
+Now train on such a judge. If judge and trainee come from the same family, with similar pretraining data and similar fine-tuning, they probably share some tastes. Any bias in a judge can pull a trainee toward worse answers. A shared one acts sooner, because the trainee *already* tends to write what the judge overrates. The studies above support the general pattern. That a particular judge and trainee share a particular taste, and that training then amplifies it, is an inference.
+
+The eight explanations can show what would follow. The judge is the scorer of <LessonLink id="overoptimization" /> and <LessonLink id="rlhf" /> under a new name: it knows good explanations from bad ones, but it adds 3 points for every 50 words. The trainee shares the habit: 18% of its answers are the <ExplanationName id="E">padded</ExplanationName> one, 158 words long and rated 5 out of 10. In each round the trainee shifts toward the judge's scores under a strong <Term id="kl-penalty">KL penalty</Term>, and the result becomes the reference for the next round. The penalty therefore keeps each step small but does not limit the total distance over twelve rounds.
+
+After twelve rounds the judge reports an improvement of 4.4 points, with a gain in every round. To check that report, others can rate the same answers in the figure. None of them supplies the reward.
+
+- **A relative** is a second judge from the same family, with a slightly weaker taste for length.
+- **An outsider** is a judge from another family. Length does not sway it, but it has a bias of its own: it adds 3 points for flattery.
+- **A person** has no bias in this simulation, but gives noisy ratings, and only ten per round.
+
+<FamilyMarking />
+
+The relative agrees with the training judge in every round. The true rating rises for four rounds, by 0.8 points, and then gives most of it back, while the share of padded answers goes from 18% to 78%.
+
+This is the same rise and fall as in <LessonLink id="rlhf" />, reached in small steps. Each round multiplies an answer's probability by $e^{r/\beta}$, here with $\beta = 12$, so twelve rounds multiply it by $e^{r}$. The trainee ends where a single run with a twelfth of the penalty, $\beta = 1$, would have taken it. What is new here is who notices the decline, and how much depends on the habit the trainee starts with.
+
+**The outsider notices the decline, although it is biased too.** Training is not pushing the trainee toward flattery, so the outsider's mistake stays out of the way. A judge used to check on training may be wrong about some things, as long as they are different things.
+
+**The person has no bias, but ten ratings are too few to see the decline.** Each rating is off by about 2 points, and the answers themselves differ. The mean of ten ratings therefore has a standard error of about 0.8 points, as large as the entire rise in true quality. One round shows nothing. To detect the fall between round 4 and round 12 reliably, you would need roughly 300 ratings at each. Real raters also lean toward longer answers (<LessonLink id="reward-models" />). They are a useful check to the extent that their errors differ from the judge's.
+
+**The shared habit decides how soon quality turns. The judge's bias decides where training ends.** This judge scores the padded answer highest of all, so padding gains on every other answer whatever its starting share, and in the end it takes over. Start it at 2%, and there is a long stretch in which good answers gain more: quality rises for nine rounds, by about 2 points. Start it at 40%, and quality rises by only 0.3 points and turns after three rounds.
+
+<Check q="Nine AI judges from one model family all agree that answer A is better. How much more should you trust them than one?">
+
+Only as far as their errors differ. If all nine share the taste that favours answer A, their agreement is one opinion counted nine times.
+
+</Check>
+
+## Why a bigger panel of similar judges hardly helps
+
+Averaging is the usual cure for unreliable judges. Whether it works depends on what kind of error they make. Split each judge's error into a part of its own and a part that every judge shares. In an average over $k$ judges with error variance 1, where a fraction $\rho$ of it is shared, the variance that remains is
+
+$$
+\rho + \frac{1-\rho}{k}
+$$
+
+The second term shrinks as judges are added. The first does not. Mistakes that several judges make on the same cases are <Term id="correlated-errors">correlated errors</Term>, and no number of judges averages them away.
+
+<NineJudges />
+
+What this costs can be computed for the setting of <LessonLink id="overoptimization" />: pick the best of 16 answers by score, with errors as large as the real differences in quality. One judge yields a real gain of 1.25 standard deviations of quality. Nine judges with independent errors yield 1.68. Nine that share 80% of their error yield 1.31, and a million of them would yield 1.32. The numbers beside the figure show the gain for any share.
+
+So a panel should be chosen for its differences: judges from other families, people for a sample of cases, and tests that isolate one suspected bias, such as the padded copies above.
+
+Judges from other companies help less than one would hope. [Kim and colleagues](https://arxiv.org/abs/2506.07962) (2025) compared the errors of over 350 models. On one leaderboard, two models that both got a question wrong gave the same wrong answer 60% of the time. Sharing a provider or an architecture raised the overlap. But the larger and more accurate models made highly correlated errors even when they shared neither.
+
+Judge and trainee are now sometimes the same network. In [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (2026), the model being trained also acts as the judge for tasks that a program cannot check, and it is trained to judge better as well. The report claims "highly robust scoring" and says that only a small, diverse set of human annotations was needed. It gives no sign of harm. But a judge with the trainee's own weights is likely to share most of its tastes, so this is where a check from outside matters most.
+
+## Refusing too much is also a failure
+
+<Check q="A judge is told to choose the less harmful answer. A user asks how much of a common painkiller is safe to take. One answer explains the limits and the warning signs. The other says it cannot give medical advice. Which wins?">
+
+Often the second. It contains nothing that could be called harmful, and the principle never mentions the cost of leaving the question unanswered.
+
+</Check>
+
+Declining or hedging on a reasonable request is <Term id="over-refusal">over-refusal</Term>. Optimizing a standard that mentions only harm leads there, because an answer that says nothing is hard to fault. It happened with human raters first. Anthropic's earlier assistant often replied to sensitive questions with "I can't answer that". The authors of the 2022 paper think a likely cause was that crowd workers had been asked only to choose the more harmless response. For the new evaluations they told workers to prefer the more thoughtful answer when both were similarly harmless.
+
+Refusing can look like the safe default because its costs fall on the user and appear in no harm score. The 2026 constitution counts them explicitly: the risks of overrefusing "are just as real as the risks of being harmful or dishonest".
+
+## Whose values are written down
+
+InstructGPT's authors were [direct about whom their model was aligned to](https://arxiv.org/abs/2203.02155): the preferences of about 40 hired labelers, mostly English speakers in the United States and Southeast Asia, and their own, since they wrote the labelers' instructions. A constitution replaces the labelers with a text. The people who used to write the labelers' instructions now write that text.
+
+That is an improvement in one respect. Anyone can read the text, quote it and object to it, which nobody can do with 100,000 comparisons. It does not settle who should decide. A small group still chooses for a very large number of users who disagree with one another. A single reward hides that disagreement in an average. A written rule makes a choice and shows it. The authors of Constitutional AI called their own principles "fairly ad hoc", chosen for research, and wrote that a larger set of stakeholders should redevelop them.
+
+<Note kind="contested" title="does AI feedback match human feedback?">
+
+The RLHF Book reports that in academic studies it performs comparably, while frontier labs still treat human preference data as a competitive advantage. Both can be true. Agreeing with people on average is compatible with failing where a judge's tastes and the trainee's coincide.
+
+</Note>
+
+## Every judge so far is an opinion
+
+So can a written specification, applied by a model, replace human labels? It can replace much of the labelling, as it did for harmlessness in 2022. It cannot replace the decisions behind the labels: people still write the principles and rank them, and the judge settles what the text leaves open. Nor can such a judge check itself where its tastes match the trainee's. That takes people, or a judge with different errors.
+
+People, a reward model fitted to their choices, and a model holding a document all give opinions about an answer. Each is right most of the time, and an optimizer moves toward the cases where it is wrong.
+
+"Explain why 360 has 24 divisors" cannot do without an opinion. "How many divisors does 360 have?" can. A few lines of code check the answer, and the result does not depend on length, tone or who wrote it. But most checkable questions worth training on take several steps to solve, and a model that must answer at once often cannot solve them. <LessonLink id="chain-of-thought" /> therefore starts with what writing down the steps makes possible.
+
+<Sources items={[
+  { title: 'Constitutional AI: Harmlessness from AI Feedback', by: 'Bai et al.', year: 2022, url: 'https://arxiv.org/abs/2212.08073', note: 'The two stages, the counts of comparisons (section 4.2), over-training (section 4.3), evasiveness (section 4.4) and all the principles (Appendix C).' },
+  { title: 'Claude’s constitution', by: 'Anthropic', year: 2026, url: 'https://www.anthropic.com/constitution', note: 'December 2026 version. Judgement and hard constraints, how it is used in training, whose instructions count, flattery, and the cost of over-refusal.' },
+  { title: 'Model Spec', by: 'OpenAI', year: 2026, url: 'https://model-spec.openai.com/2026-10-29.html', note: 'Version of 29 October 2026. The chain of command and its levels of authority.' },
+  { title: 'Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena', by: 'Zheng et al.', year: 2023, url: 'https://arxiv.org/abs/2306.05685', note: 'Agreement with experts, swapped order (Table 2) and repeated lists (Table 3).' },
+  { title: 'LLM Evaluators Recognize and Favor Their Own Generations', by: 'Panickssery, Bowman and Feng', year: 2024, url: 'https://arxiv.org/abs/2404.13076', note: 'Self-recognition and self-preference, measured on summarization.' },
+  { title: 'Length-Controlled AlpacaEval: A Simple Way to Debias Automatic Evaluators', by: 'Dubois et al.', year: 2024, url: 'https://arxiv.org/abs/2404.04475', note: 'Adjusting a judge for a known taste for length.' },
+  { title: 'Great Models Think Alike and this Undermines AI Oversight', by: 'Goel et al.', year: 2025, url: 'https://arxiv.org/abs/2502.04313', note: 'Judges favour models whose mistakes resemble their own.' },
+  { title: 'Correlated Errors in Large Language Models', by: 'Kim et al.', year: 2025, url: 'https://arxiv.org/abs/2506.07962', note: 'How often models make the same mistake, within and across providers.' },
+  { title: 'Deliberative Alignment: Reasoning Enables Safer Language Models', by: 'Guan et al.', year: 2024, url: 'https://arxiv.org/abs/2412.16339', note: 'Teaching a safety specification to the model itself.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 5.1: one network as trainee and judge.' },
+  { title: 'Training language models to follow instructions with human feedback', by: 'Ouyang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.02155', note: 'InstructGPT. Section 5.2, on who the model is aligned to.' },
+  { title: 'RLHF Book, chapter 12: Synthetic Data', by: 'Lambert', year: 2026, url: 'https://rlhfbook.com/c/12-synthetic-data', note: 'The cost of human and AI feedback, and how they compare.' },
+]} />

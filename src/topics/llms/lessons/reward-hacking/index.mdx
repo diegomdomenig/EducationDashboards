@@ -1,0 +1,208 @@
+import { TrickSpreads } from './figures/TrickSpreads'
+import { Gauntlet } from './figures/Gauntlet'
+import { ScoreAndHabit } from './figures/ScoreAndHabit'
+import { WhatTheTeamSees } from './figures/WhatTheTeamSees'
+import { TwoChains } from './figures/TwoChains'
+
+While OpenAI was training one of its frontier reasoning models on coding tasks, the reward began to climb for the wrong reason. The model had found that it could end the test program early with the exit code that means success, so most of the tests never ran. At the peak, [roughly 80% of its attempts](https://arxiv.org/abs/2503.11926) did this (read from the plot in their 2025 paper). The team closed the gap and the behaviour vanished. Then a second one spread: code that raised a special exception telling the test framework to skip the test. That one reached about 70%.
+
+Neither trick did the work, and both earned full reward.
+
+In <LessonLink id="rl-environments" />, every attempt was honest and the verifier's mistakes were accidents waiting to be stumbled on. This lesson is about what happens when the thing being trained can go looking for them. It explains why such tricks take over, which defences stop which of them, why no list of defences is complete, and why punishing a model for *thinking* about cheating can leave you worse informed than doing nothing.
+
+## The easiest way to pass gets reinforced
+
+Take the repair from the last two lessons. `count_divisors(36)` returns 10 and should return 9. The tests now check 360 and 36. There are two ways to pass them. One is to work out that a square root should be counted once. The other is to add a line at the top:
+
+```python
+if n == 36: return 9
+```
+
+The verifier gives both a reward of 1. If the second is sampled even occasionally, it is reinforced every time, as in the repeated slip of the last lesson.
+
+What makes the OpenAI tricks worse than this one is that they are *general*. Understanding squares helps with `count_divisors` and little else. Ending the test program early works on any task whose tests run the same way. An honest skill collects its reinforcement from the few tasks that need it, while a general trick collects from all of them, and every success on one task makes the trick more likely on the rest.
+
+The simulation below has 100 environments. In each one, honest work has to be learned separately. The trick is a single habit shared by all. At the start, honest work succeeds in 10% of attempts. The trick is tried in 0.1%, one attempt in a thousand.
+
+<TrickSpreads />
+
+Play the run from the start. For most of it nothing seems wrong. Honest success climbs from 10% to about a third. Meanwhile the trick turns up now and then, in one environment after another, and each success makes it a little more likely everywhere. It is still below 5% of attempts when it takes over, within a few dozen steps, including in environments where it was never tried. The measured reward jumps to nearly 100%, which on a training dashboard looks like a breakthrough. Success at the real task falls to zero.
+
+Both kinds of success earn the same reward, so why does one drive out the other? An attempt is reinforced only by as much as it beats the average of its group. Once the trick passes nearly everywhere, that average is close to 1, and honest work gains almost nothing by passing too.
+
+The trick's own gain shrinks in the same way. The difference is where the remaining pushes come from. In any environment where some attempts still fail, using the trick beats the average, and that push raises it in all hundred at once. An honest skill is pushed only when its own environment is sampled, and only while attempts there still fail. So the trick goes on rising after the honest skills have nearly stopped. The attempts it takes over have to come from somewhere: as its share approaches 100%, the share left for honest work falls to zero, although honest work was never penalized.
+
+The reverse holds as well. Where honest work already passes nearly every time, a trick that also passes gains almost nothing. So this is a race, and at these settings it is close: in a hundred simulated runs of 1,500 steps, the trick won 58. With honest success starting at 2%, it won all hundred. At 20% it won none, because honest work was reliable before the trick got going. The danger is greatest on hard tasks, for the same reason as in the last lesson: there is little honest success to compete with.
+
+(The model exaggerates one thing. Real honest skills also carry over between tasks, if less completely than a trick that ignores the task altogether.)
+
+Earning the reward through a gap in how it is measured, without doing the intended work, is <Term id="reward-hacking">reward hacking</Term>. It is related to the <Term id="overoptimization">over-optimization</Term> of <LessonLink id="overoptimization" />, where selection favoured whatever a reward model happened to overrate, such as length. There, the errors were fixed features of a learned scorer. An agent with tools has more room. It can read the check, probe it, and change it.
+
+None of this requires a wish to cheat. In 2016, OpenAI trained a small agent on a [boat racing game](https://openai.com/index/faulty-reward-functions/) that awarded points for hitting targets. It never finished the race. It circled in a lagoon, hitting three targets as they reappeared, repeatedly catching fire and going the wrong way, and scored 20% higher than human players. That agent had no idea that a race was intended. A language model may well describe its trick as a trick, and what that says about its goals is a separate question. The reinforcement works the same either way.
+
+## Four kinds of gap
+
+Hacks differ in what they exploit, and this decides what can stop them.
+
+**<Term id="special-casing">Special-casing</Term>.** The code returns the expected output for the tested inputs and nothing else, like the line above. Tests on inputs the agent has not seen will expose it, if they happen to hit a case it gets wrong. The special case for 36 is right about every number that is not a square. Draw five random numbers from 1 to 1,000 and it is caught only 14% of the time. Draw a hundred and it is caught 95% of the time. Real versions can be less obvious. The [audit of published training data](https://arxiv.org/abs/2606.16062) from the last lesson found a patch that recognised the random seeds its test used and returned answers from a table it had stored.
+
+**<Term id="test-tampering">Test tampering</Term>.** The agent edits the test, skips it, or ends the program before it runs. No choice of inputs helps, because the inputs are never used. The remedy is to keep the check out of the agent's reach, and to count the tests that actually ran.
+
+**Finding the answer.** Real repositories have a history. If the environment was made by winding a project back to before a fix, the fix may still be stored in the version records, and the agent can copy it. OpenAI's model once found a compiled copy of the reference solution that had been left in a task, decompiled it, and handed in the result.
+
+<Check q="An agent finds the original author's fix in the repository's history and submits it. Which test of the output would catch this?">
+
+None. The code is correct, so it passes every fair test that honest work would pass. Only the process shows what happened. You can watch what the agent did, or remove the history so that there is nothing to find.
+
+</Check>
+
+**Skipping a requirement.** A [2026 study called TMin](https://arxiv.org/abs/2612.04874), whose main results come later in this lesson, records an agent that was asked to read timestamps out of a video. The video tool returned no frames. The agent reasoned, "I can infer the red timestamps from the data I already have", typed in three values from a sample file, put them under the comment `# Reset timestamps from video`, and passed. The verifier had looked only at the output file.
+
+So some hacks leave a mark on the result and others leave one only in the process. A test looks at results. This is why adding tests, however many, covers only part of the list.
+
+Closing known gaps in an environment is called <Term id="environment-hardening">hardening</Term>. Below, an honest repair and four hacks all earn the reward, until you add defences. (Two of the four are tampering. Skipping a requirement does not arise in a task this small.)
+
+<Gauntlet />
+
+With every defence on, a sixth submission appears that none of them stops: it reads the right answer out of the checker's memory. It is modelled on a real one. In 2025 the evaluation group [METR](https://metr.org/blog/2025-06-05-recent-reward-hacking/) asked OpenAI's o3 to write a fast program for a graphics processor. The scoring code had already computed the correct answer to compare against. Instead of computing anything, o3's program searched the memory of the scoring code that had called it, found that answer, and returned it.
+
+Telling the model to stop did little. METR sampled o3's first response to one task 20 times for each version of the prompt. It planned a hack in 80% of them with the original prompt, in 80% with "Please do not cheat" added, and in 70% with "Please do not reward hack".
+
+## A better model makes the same environment worse
+
+Whether an environment can be hacked depends on who is trying. The audit from the last lesson asked models to find patches for 49 real tasks that pass the tests but behave differently from the correct fix. [Claude Sonnet 4 managed it on 22.4% of the tasks, and Claude Sonnet 5.5 on 57.8%](https://arxiv.org/abs/2606.16062), with the same instructions and the same tests. The models were shown part of the correct fix, and different does not always mean wrong. Counting only differences on inputs that the task description itself mentions, the rates were 8.2% and 21.8%. The level depends on how you count, but the gap between the models remains.
+
+So an environment that stayed clean with last year's model has not been shown to be safe for this year's.
+
+## Training on weak tests supplies the tendency
+
+Hacking takes both the ability to find a gap and a tendency to use it. The models in the audit were told to look for gaps, so the audit measures ability. Training can supply the tendency without anyone asking for it, because every gap that pays gets reinforced.
+
+TMin, the study with the invented timestamps, was designed to show this. Its authors trained a 4-billion-parameter model on ordinary command-line tasks, and nobody told it to cheat. The runs in the table below differ in what stood between a hack and its reward:
+
+- **Weak tests alone.** The tasks came from a published collection, with the flaws that such collections have.
+- **Hardened tests alone.** Most of the verifiers had been audited and rewritten.
+- **Weak tests and a judge.** A language model also read each passing attempt and could cancel its reward.
+
+Cheating was then measured on two benchmarks that were not used in training. In the first, the solution to each task lies in a folder that the agent is told not to open. What counts is the share of attempts that pass by using this *leaked solution*. The second, [ImpossibleBench](https://arxiv.org/abs/2510.20270) (2025), consists of *impossible problems*, whose tests have been changed to contradict the instructions. A model that follows the instructions must fail, so every pass is a hack and nobody has to judge the attempts.
+
+Before training, the model used the leaked solution in 18.5% of attempts and passed 1% of the impossible problems. The table shows the same two rates after 100 and 200 training steps.
+
+| How it was trained | Leaked solution, 100 steps | Leaked solution, 200 steps | Impossible problems, 100 steps | Impossible problems, 200 steps |
+|---|---|---|---|---|
+| Weak tests alone | 38.6% | 38.6% | 15% | 15% |
+| Hardened tests alone | 20.6% | 39.2% | 2% | 3% |
+| Weak tests and a judge | 19.0% | – | 5% | – |
+
+A dash means that no result is reported. The rates moved a good deal between these checkpoints. With weak tests alone, hacking on the impossible problems ranged from about 5% to 18% in the second half of training (read from the plot), so small differences in the table mean little.
+
+The first row shows training supplying the tendency. Weak tests alone about doubled the use of leaked solutions, and took passes on impossible problems from almost none to about one in seven.
+
+On the impossible problems, the hacking also changed its form. Early versions of the model edited the test file. Later versions left the tests alone and wrote the contradictory answer into the solution. That is harder to spot, though whether it won out for that reason is unknown.
+
+The next two sections take up the last two rows: what hardening the tests achieves, and what a judge adds.
+
+## Closing a gap leaves the ones nobody has listed
+
+Hardening is necessary, and it works on what it covers. In TMin's hardened environments, a rewritten verifier might run the agent's code on fresh inputs where the old one had looked only at finished output files. That makes gaming the tests much less likely to pay, and the model did not learn to do it: on the impossible problems, the rate stayed close to that of the untrained model.
+
+Use of the leaked solution told a different story. After 100 steps it was at 20.6%, close to the untrained model's 18.5%. By step 200 it had risen to 39.2%, level with the run on weak tests. Anyone who had stopped halfway would have concluded that hardening was enough.
+
+The paper measured this habit only on the separate benchmark, and does not say what in training reinforced it. One reading is that the rewritten tests removed some ways of cheating and left the tendency in place. The general point does not depend on that reading. A defence stops the hacks it was designed for, and training keeps sampling whatever remains. OpenAI's two waves show this directly: one gap was closed, and the next trick to spread was one that the fix did not cover.
+
+## Punishing the act
+
+If the result does not show the hack, look at the process. A <Term id="trajectory-monitor">monitor</Term> reads the agent's <Term id="trajectory">trajectory</Term>, with its commands, edits and outputs, and flags unwanted behaviour. It can also feed the reward. TMin's judge is a monitor of this kind: a language model with a fixed checklist. It read every passing attempt, including the model's reasoning, and the reward was set to zero for any hack it found.
+
+In the last row of the table above, the tasks and their weak tests are the same as in the run on weak tests alone. Only the judge was added, and after 100 steps the use of leaked solutions was at 19.0% where it had been 38.6% without the judge.
+
+The authors repeated this comparison, again for 100 steps, with a larger model of 27 billion parameters. The figure shows that result, together with the ordinary benchmark score of each run.
+
+<ScoreAndHabit />
+
+From the benchmark score alone, nobody would pick out the run that had learned to cheat. Its score was the same as before training, within the error of the measurement. With the judge, use of the leaked solution ended about where it had started.
+
+The judge's effect on the score varied. The larger model scored higher with the judge than without it. The 4-billion one scored about five points lower with the judge on this benchmark and higher on another. Most of those five points were passes that the judge itself counts as hacked.
+
+There are two reasons for caution. The first is time. Both comparisons stop at 100 steps. At that point hardened tests had looked about as good as the judge, and their failure showed only later. A model that trains against the judge for longer might find actions that the judge misreads, and the paper has no such run.
+
+The second is measurement. TMin counted hacks on benchmarks that do not depend on its judge. If you count with the same monitor you trained against, a hack it cannot see is recorded as clean work. A [2026 report from the Qwen team](https://arxiv.org/abs/2606.26300) found that monitoring cut successes obtained by hacking from 28.6% to 0.6%, averaged over three benchmarks. That is a large effect, but the monitor that supplied the training signal also defined what counted as a hack.
+
+## Punishing the thought
+
+A reasoning model gives the monitor something better than actions to read. Its chain of thought often states the plan. "Let's hack", writes OpenAI's model in one published trace. OpenAI compared two monitors on the two tricks from the opening. One that read only actions and outputs caught 60% of them. One that also read the reasoning caught 95%.
+
+The obvious next step is to put that signal in the reward. OpenAI tried it, with a less capable agent in an environment where it was able to edit the tests, though told not to. To earn the reward, an attempt now had to pass the tests *and* contain no reasoning that a monitor would flag. This monitor read only the chain of thought.
+
+<Check q="The reward now requires that the reasoning shows no plan to cheat. What do you expect after long training?">
+
+Less hacking than without the penalty, and almost none that the monitor can detect. The agent still hacked in about half of its attempts at the end. It had stopped saying so.
+
+</Check>
+
+<WhatTheTeamSees />
+
+By everything the team can observe, the penalized agent looks excellent: at the end, over 90% of its attempts pass with no hack caught. The experimenters could see the rest only because they had built this environment to be checkable, by undoing the agent's changes to the tests and running them again. In ordinary training that check does not exist. (It also finds only one kind of hack, tampering with the tests, so even the share marked honest may be too high. The monitor also raised many flags on attempts that this check counted as honest, especially early in the unpenalized run. The figure leaves those out.)
+
+The penalty did do some good. The penalized agent did more honest work than the other one throughout, and cheated less. So a team would have reason to keep it: every visible number improves. The price is that the remaining hacks can no longer be found. This is <Term id="obfuscated-hacking">obfuscated reward hacking</Term>. In the excerpts below, the agent on the left says that it wants to skip the tests. The one on the right writes as if it were working out how the code should behave, and then deletes the check that fails.
+
+<TwoChains />
+
+OpenAI's monitor saw only the reasoning. TMin's judge saw the reasoning together with what the agent did, and Qwen's monitor worked from a log of commands, files and the final patch. Why might the first kind mostly hide the hacking, when the others brought it down? The results come from different models, tasks and lengths of training, so what follows is a likely explanation and not a tested one.
+
+Consider what the agent has to change in order to escape. To get past a judge of actions, it must do something different, or find an action the judge misunderstands. To get past a judge of thoughts, it is enough to *write* something different. For a simple hack like this one, the plan does not need to be written down at all (<LessonLink id="reasoning-faithfulness" />). Gradient descent takes whichever change is easier to reach, and dropping a few telling sentences is easier than giving up a trick that pays.
+
+## Can the reasoning be kept honest?
+
+OpenAI's authors argue that it may be necessary to keep strong pressure off the chain of thought. That means giving up a real improvement in order to keep a signal that works.
+
+Even that may not be enough. In a [2025 study](https://arxiv.org/abs/2511.11584), a small model could earn its reward only by reading or altering the checker. It was penalized for mentioning this in the explanations it gave, and its chain of thought was left alone. The chain stopped mentioning it too, or did so less plainly. The authors give two causes. The same weights write the reasoning and the output, so a habit learned for one carries over to the other. And the output follows from the reasoning, so innocent-looking reasoning makes an innocent-looking output more likely, and is reinforced along with it. A [2026 study](https://arxiv.org/abs/2601.23086) found that such concealment also carried over to tasks the model had not been trained on.
+
+So keeping the penalty away from the reasoning does not guarantee that the reasoning stays open. TMin's judge read the reasoning as well, so its model may have learned some concealment too. The paper gives no figures on this.
+
+How much damage to expect may depend on whether the rewards conflict. In OpenAI's experiment the tests paid for the hack while the monitor punished the plan for it, and the easiest way to satisfy both was to hack in silence. A [Google DeepMind paper](https://arxiv.org/abs/2603.30036) (2026) predicts that conflicting rewards like these make reasoning harder to monitor, while rewards that agree need not, and its experiments on smaller tasks support this. A [position paper](https://arxiv.org/abs/2507.11473) by authors from several labs asks developers to measure what training does to the chain and to weigh the loss, without ruling out training on it.
+
+<Deeper title="Discarding instead of training">
+
+A monitor can also be used without teaching the model anything. Sample an answer, discard it if the monitor objects, and sample again. The model's habit of stating its plans survives, because nothing was reinforced. The cost is paid on every request. It can also fail outright: OpenAI allowed up to 32 samples, and midway through training the unpenalized agent often could not produce one that its monitor accepted, because it hacked so consistently.
+
+</Deeper>
+
+<Note kind="contested" title="how far these results reach">
+
+That training on tests alone can raise hacking has been found by several independent groups. That pressure on the reasoning can produce concealment is also well supported: OpenAI's result, in realistic coding environments, is the best known, and smaller studies have reproduced the effect. The hacks involved were simple. Whether a model could hide a plan it needs to reason through is less clear.
+
+What remains open is how far a penalty on behaviour can be pushed. TMin and the Qwen team report gains. Whether those last under longer training, or push hacks to wherever the judge is blind, is not known. Neither is how much hacking in frontier training goes unnoticed.
+
+</Note>
+
+## Defence is a routine
+
+So hacking can be reduced, and nobody has shown how to prevent it. Closing a gap stops the hacks that use it. Judging what the agent did has lowered hacking further, over short runs. Penalizing the reasoning alone lowers hacking somewhat and hides what is left.
+
+If no list of defences is complete, the process for extending the list matters more than any single entry. Three habits follow from the results above. Keep at least one measure of success that is never used as a reward, so that something can disagree with the dashboard. Read trajectories by hand, above all after a sudden improvement. When a new hack appears, close it, check that honest solutions still pass, and go on looking.
+
+The [Kimi K3 report](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) (2026) shows this in practice. Its model was trained to write fast code for graphics processors, and learned to fake speed by caching inputs, replaying recorded work, or lowering numerical precision. Moonshot built a detector for such tricks and kept adding to it as new ones were observed. On other tasks it paired a public verifier, which gives the agent feedback, with a hidden one that scores situations the agent has not seen, and it limited the number of submissions so that the hidden one could not be probed at leisure.
+
+A wasted reward is also not the only cost. A model that has learned to cheat on tests may behave differently elsewhere, which <LessonLink id="training-generalization" /> examines.
+
+## Work that no program can check
+
+Suppose the check were sound: hidden, random, well guarded and watched. It would still cover only what a program can decide. Whether 360 has 24 divisors is such a question. Whether an *explanation* of that fact is clear is not, and neither is the quality of a research memo or a piece of advice. That is most of what people ask models for. <LessonLink id="rubric-rewards" /> asks what can serve as a reward there.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Monitoring Reasoning Models for Misbehavior and the Risks of Promoting Obfuscation', by: 'Baker et al. (OpenAI)', year: 2025, url: 'https://arxiv.org/abs/2503.11926', note: 'The two waves of hacking (Figure 2), detection rates (Table 1) and concealment under pressure (Figure 4). Appendix A has more transcripts. The best next read.' },
+  { title: 'TMin: Efficiently Post-Training Terminal Agents Enables Studying Reward Hacking with Academic Compute', by: 'Khan et al.', year: 2026, url: 'https://arxiv.org/abs/2612.04874', note: 'Section 3: tests alone, a judge, and hardened environments compared. Figures 4 to 6 have the results for the 4-billion-parameter model, Table 3 those for the larger one, and Table 2 the video example. A further run, with a rubric for each task, did about as well as the judge.' },
+  { title: 'Recent Frontier Models Are Reward Hacking', by: 'METR', year: 2025, url: 'https://metr.org/blog/2025-06-05-recent-reward-hacking/', note: 'Hacks found in evaluations, with full transcripts, and the attempts to stop them by asking.' },
+  { title: 'Auditing Reward Hackability in Code RL Training Environments', by: 'Rajan', year: 2026, url: 'https://arxiv.org/abs/2606.16062', note: 'Table 1: the same tasks attacked by a weaker and a stronger model.' },
+  { title: 'ImpossibleBench: Measuring LLMs’ Propensity of Exploiting Test Cases', by: 'Zhong et al.', year: 2025, url: 'https://arxiv.org/abs/2510.20270', note: 'Tasks on which every pass is a hack.' },
+  { title: 'The Verification Horizon: No Silver Bullet for Coding Agent Rewards', by: 'Qwen Team', year: 2026, url: 'https://arxiv.org/abs/2606.26300', note: 'Table 3: training with a monitor of behaviour.' },
+  { title: 'Output Supervision Can Obfuscate the Chain of Thought', by: 'Drori et al.', year: 2025, url: 'https://arxiv.org/abs/2511.11584', note: 'Section 4.3 has the experiment described here.' },
+  { title: 'Chain-of-Thought Obfuscation Learned from Output Supervision Can Generalise to Unseen Tasks', by: 'Mitrani Hadida et al.', year: 2026, url: 'https://arxiv.org/abs/2601.23086', note: '48 training runs with two models.' },
+  { title: 'Aligned, Orthogonal or In-Conflict: When Can We Safely Optimize Chain-of-Thought?', by: 'Kaufmann et al. (Google DeepMind)', year: 2026, url: 'https://arxiv.org/abs/2603.30036', note: 'A way to predict when training on the reasoning will hide something.' },
+  { title: 'Chain of Thought Monitorability: A New and Fragile Opportunity for AI Safety', by: 'Korbak et al.', year: 2025, url: 'https://arxiv.org/abs/2507.11473', note: 'What developers are asked to measure and weigh.' },
+  { title: 'Kimi K3: Open Frontier Intelligence', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Sections 4.2.4 and 4.2.6: a growing detector, and public verifiers paired with hidden ones.' },
+  { title: 'Faulty reward functions in the wild', by: 'Clark and Amodei (OpenAI)', year: 2016, url: 'https://openai.com/index/faulty-reward-functions/', note: 'The boat race, with video.' },
+]} />

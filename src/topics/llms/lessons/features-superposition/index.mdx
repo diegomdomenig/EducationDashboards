@@ -1,0 +1,207 @@
+import { OneUnit } from './figures/OneUnit'
+import { ParameterAreas } from './figures/ParameterAreas'
+import { RandomDirections } from './figures/RandomDirections'
+import { ActiveNotStored } from './figures/ActiveNotStored'
+import { FiveInTwo } from './figures/FiveInTwo'
+import { PentagonReadout } from './figures/PentagonReadout'
+import { SparseSum } from './figures/SparseSum'
+
+"The Space Needle is in downtown" should continue with " Seattle". The word appears nowhere in the prompt, so an attention head has nothing to copy it from. The knowledge has to come out of the weights.
+
+Meng and colleagues (2022) [looked for the place](https://arxiv.org/abs/2202.05262) in GPT-2 XL. They ran a factual sentence once normally and saved every internal vector. They ran it again with noise added to the embeddings of the subject, here "The Space Needle", and the probability of the right answer dropped. Then they repeated the damaged run, but at one place put back what had been saved from the normal run, and measured how much of the lost probability returned. This is the reverse of cutting a link, as the last lesson did: it shows what is enough to bring part of the answer back.
+
+Over about 1,000 facts, two places mattered. One was the last token of the prompt, where attention contributed most. That was expected, because the answer is produced there.
+
+The other was new: the last token of the subject. The noise had cost the right answer 18.6 percentage points of probability on average. Restoring the output of attention at this token recovered at most 1.6 of them. Restoring the output of the MLP, the component that <LessonLink id="attention-residual-stream" /> left closed, recovered up to 6.6. Those figures come from restoring ten neighbouring layers together. One layer alone did almost nothing, so the contribution is spread over many.
+
+This lesson opens the MLP, which completes the transformer. What is inside raises a problem of arithmetic: a model knows about far more things than its vectors have coordinates. The answer explains why single neurons are hard to interpret, and what researchers look for in their place.
+
+## An MLP detects patterns and writes vectors
+
+An <Term id="mlp">MLP</Term> sees one position at a time. It multiplies the position's vector $x$ by a matrix to get a much longer list of numbers, applies a nonlinearity $\sigma$ to each, and multiplies by a second matrix to return to the original width. The result is added to the stream.
+
+The same calculation is easier to understand one hidden unit at a time. Unit $i$ owns a row of the first matrix, $r_i$, and a column of the second, $w_i$:
+
+$$
+\text{MLP}(x) = \sum_i \sigma(r_i \cdot x)\, w_i
+$$
+
+The unit measures how far the vector points along its read direction $r_i$. If that is far enough, it adds some of its write direction $w_i$. With the ReLU, $\sigma(z)=\max(0,z)$, "far enough" means above zero. Some models, GPT-2 among them, also learn an offset for each unit, which moves that threshold. Such a unit is called a <Term id="neuron">neuron</Term>. Its output varies in amount but never in direction.
+
+A threshold is enough to detect a combination. Take the pair from the end of the last lesson. At "Needle", the stream says "this word is Needle", and an attention head can have added "the word before it was Space". Let a unit's read direction be the sum of these two directions. If they are perpendicular and each has strength 1, the unit scores 1 when either is present alone and 2 when both are. With the threshold at 1.5, it fires only for the pair, and it can then write a direction that means "in Seattle". A linear map cannot do this, because its response to the pair is always the sum of its responses to each part.
+
+This is a simplified case. In real models the work is spread over many units. The figure shows one unit with its threshold at 0.5.
+
+<OneUnit />
+
+The nonlinearity is what makes this a test. Without it, the sum over units collapses into a single linear map, and no write depends on a condition.
+
+Geva and colleagues (2020) [collected the texts](https://arxiv.org/abs/2012.14913) that most excite individual units in a 16-layer language model. One unit in layer 1 fired on text ending in the word "substitutes". One in layer 10 fired on statements that something is part of something else, such as "He was also a part of the Indian delegation". One in layer 16 fired on text about television shows. These three are unusually clear, but annotators could find a pattern in 65 to 80% of the texts collected. The early layers mostly matched wording and the later ones meaning.
+
+Recalling a fact takes both MLPs and attention, which fits the two places found above. A [later study](https://arxiv.org/abs/2304.14767) of GPT-2 XL and GPT-J traced it by cutting attention connections. Applied to our sentence, its account is this. MLPs in the early layers add many attributes of the Space Needle to the vector at "Needle": that it is a tower, a landmark, in Seattle. Attention brings the relation, "is in downtown", to the last position. Attention heads there then read the enriched vector at "Needle" and pull out the attribute that fits. Some of those heads hold subject-attribute pairs in their own weights, so the division of labour is not clean.
+
+<Note kind="caveat" title="where a fact is used is not where it is best changed">
+
+Restoring a vector shows that activity at some place matters for the answer. It does not follow that the fact is stored there. Hase and colleagues (2023) [tested a consequence](https://arxiv.org/abs/2301.04213): if it were, that layer should be the best one to edit when changing the fact. The tracing results did not predict which layer was best to edit.
+
+</Note>
+
+## Most of the parameters are in the MLPs
+
+What the last lesson called a layer, attention followed by an MLP, is also called a transformer block. Both of its parts are now open: attention adds to the stream, then the MLP adds to it. A model is an embedding, a stack of such blocks and an output step.
+
+Current models usually give each unit two read directions and multiply the two results (a *gated* MLP). One of the two results can be negative, so such a unit can add its write direction or subtract it. The line it writes along is still fixed.
+
+Gating makes three matrices where the formula above has two. In Olmo 3 32B each one connects a stream of 5,120 numbers to 27,648 units, which makes it 5.4 times the size of the 5,120 by 5,120 query matrix in attention. The MLPs hold 84% of the model's 32 billion parameters. Both sides of each matrix grow with the stream, so a stream twice as wide needs MLPs four times as large.
+
+In the figure, the key and value matrices of Olmo 3 32B are only a fifth as wide as its query matrix. Its 40 heads each have their own queries, but every group of five shares one set of keys and values. This saves memory when the model writes (<LessonLink id="long-context-attention" />).
+
+<ParameterAreas />
+
+## Concepts are directions, and there is plenty of room
+
+Every part of the network reads the stream with dot products, including the units above. A property of the text is therefore easy to use if its presence means "more of this particular direction". A property represented this way is called a <Term id="feature">feature</Term>. There is no agreed formal definition beyond that.
+
+Suppose every feature needed a direction of its own, perpendicular to all the others so that reading one never picked up another. The stream of Olmo 3 32B would then hold 5,120 features. That has to cover every person, place, word sense, grammatical role, coding idiom and topic the model can tell apart.
+
+<Check q="Pick two directions at random in 5,120 dimensions. What angle do you expect between them?">
+
+Almost exactly 90°. The cosine is typically about 0.014, which is less than one degree away from perpendicular.
+
+</Check>
+
+The way out is to accept directions that are *nearly* perpendicular. The cosine between two random directions in $d$ dimensions averages zero and has a typical size of $1/\sqrt d$. In a plane, two random arrows can easily point the same way. In thousands of dimensions, they almost never do.
+
+<RandomDirections />
+
+The number of directions that fit grows much faster than the number of dimensions. Exactly perpendicular, 5,120 dimensions hold 5,120 directions. Allow each pair to lean 5.7° away from perpendicular (a cosine of 0.1) and at least 360,000 fit. Allow 8.6° (a cosine of 0.15) and at least 3 trillion fit. The reason is that the chance of a random pair breaking a fixed tolerance falls exponentially with $d$, so exponentially many directions can be drawn before any pair is likely to break it.
+
+<Deeper title="Where these counts come from">
+
+For random unit vectors, the chance that a pair's cosine exceeds $\varepsilon$ in size is at most $2e^{-d\varepsilon^2/2}$. Among $N$ vectors there are fewer than $N^2/2$ pairs, so the expected number of bad pairs is below $N^2 e^{-d\varepsilon^2/2}$. While that is under 1, some set of $N$ vectors has no bad pair at all. This allows $N = e^{d\varepsilon^2/4}$, which for $d = 5{,}120$ and $\varepsilon = 0.1$ is $e^{12.8} \approx 362{,}000$. This is a lower bound. Careful arrangement can do better.
+
+</Deeper>
+
+## The room is usable because few concepts are active at once
+
+Nearly perpendicular is not free. Reading feature $i$ with a dot product also picks up a little of every other feature that is present. This error is <Term id="interference">interference</Term>. It can create a signal that is not there, or cancel one that is.
+
+Its size can be estimated. Take random directions, and let $k$ features be active with strength 1. Each contributes an error of about $1/\sqrt d$ with a random sign, and random errors add like a random walk, so the total has size
+
+$$
+\sqrt{k/d}
+$$
+
+against a true signal of 1. The number of features the model *stores* does not appear. Only active ones cause interference. In 5,120 dimensions, 50 active features give an error of 0.1. If 5,120 were active, the error would be as large as the signal.
+
+<ActiveNotStored />
+
+Give every stored feature a detector that fires when its read-out passes 0.5. A false detection then needs an error above 0.5. With 50 features active the typical error is 0.1, so this takes an error five times the usual size. Errors of this kind follow a normal distribution closely, and there it happens about twice in ten million. With a million features stored, the million detectors together make 0.2 false detections on average. Store ten million and they make two.
+
+Now keep the million but activate 300. The typical error grows only from 0.1 to 0.24, but an error of twice the usual size is now enough, and that happens about 2% of the time. The million detectors make 19,000 false detections. Six times as many active features cost far more than ten times as many stored ones.
+
+These figures are for directions chosen at random. Training can place them better, above all by keeping apart the ones that occur together.
+
+In text, few features matter at any one position. At "Needle", a landmark, a city and perhaps a tower matter. Korean grammar, HTTP headers and tax law do not, and almost never will at the same position. The direction for Seattle can overlap slightly with all of theirs at little cost. Statistics knows this effect as compressed sensing: a vector with few non-zero entries can be recovered from far fewer measurements than its length, and a dense one cannot.
+
+The threshold matters as much as the rarity. A nonlinearity can set small errors to zero. A purely linear reader passes every error on, so a linear model gains nothing by packing in extra features. Its best solution is to keep the top $d$ and drop the rest, as principal component analysis does.
+
+## Training finds this arrangement by itself
+
+So far we have shown that sharing directions could work. Elhage and colleagues at Anthropic (2022) [asked whether training discovers it](https://transformer-circuits.pub/2022/toy_model/index.html), with a model small enough to draw. Its input $x$ is five made-up features, each a number: 0 when the feature is absent, and a random strength between 0 and 1 when it is active. The model must squeeze them into two numbers, $h$, and rebuild all five:
+
+$$
+h = Wx, \qquad x' = \text{ReLU}(W^\top h + b)
+$$
+
+Each column of $W$ is the direction one feature gets in the plane. Multiplying by $W^\top$ reads each feature back with a dot product along its own direction, and the bias $b$ and the ReLU supply the threshold. Here $x$ is the list of the features themselves, which we never get to see in a real model. The two numbers in $h$ play the part of the stream: there are too few of them for the features they must hold.
+
+The loss is the squared error, with feature 1 weighted most and feature 5 least. Nothing in it mentions sharing.
+
+<Check q="If all five features are active on every input, what should the model do with the three least important?">
+
+Drop them. Interference would be constant, and it would cost more than the extra features return.
+
+</Check>
+
+The one thing we vary is how often each feature is active.
+
+<FiveInTwo />
+
+When features are always on, the model gives the two most important ones an axis each and drops the rest. At 30% activity it usually stores four, as two pairs of opposites, though some random starts end in a slightly worse arrangement. At 5% it stores all five, spread evenly into a pentagon. Representing more features than there are dimensions is called <Term id="superposition">superposition</Term>.
+
+Two dimensions force large overlaps, which the ReLU and the rarity of the features have to absorb. With thousands of dimensions the overlaps can be small.
+
+<Deeper title="Why opposite pairs come first">
+
+When one feature is active, a feature pointing the opposite way gets a negative read-out, and the ReLU sets it to zero. So opposites interfere at no cost until both are active. Neighbours in the pentagon overlap positively, by about 0.4. A negative bias (about −0.25) removes that error when the active feature is weak, and cuts it to about 0.15 when it is at full strength. The bias also shrinks true signals, which the longer arrows compensate for.
+
+</Deeper>
+
+The price is paid when several features happen to be active together.
+
+<Check q="In the pentagon, which pair spoils the read-out more when both are on: two neighbours, or two with another feature between them?">
+
+Two with one between them. They point partly against each other, so each cancels the other, and their sum points at the feature in the middle, which is off.
+
+</Check>
+
+<PentagonReadout />
+
+With features 1 and 3 on, the model reports neither, and reads 0.53 for feature 2, which is off. At 5% activity, a given pair is on together once in 400 inputs, and training accepts the error. Concepts that tend to occur together are therefore the most costly to overlap.
+
+<Note kind="open" title="how far this carries to real models">
+
+In toy models, superposition is an observed fact. In language models it is the leading hypothesis, with indirect support. In open models, the output directions of the vocabulary's tokens, which far outnumber the dimensions, [overlap by about the amount](https://arxiv.org/abs/2505.10465) this picture predicts. That treats tokens as the features and does not test concepts inside the network.
+
+Tidy polygons are probably special to the toy, where features are independent. When features occur together, as "Paris" and "France" do, overlap can carry useful evidence, and the geometry [comes out differently](https://arxiv.org/abs/2603.09972).
+
+</Note>
+
+## Why single neurons are hard to read
+
+In the pentagon, neither coordinate of $h$ means anything by itself. Each mixes several features. An MLP faces the same shortage as the stream, since it has a fixed number of units and probably more than that many things to detect. If features are spread over units, each unit takes part in several features.
+
+This is what people see when they look. In a one-layer model studied at Anthropic (2023), [a single neuron](https://transformer-circuits.pub/2023/monosemantic-features/index.html) responded to academic citations, English dialogue, HTTP requests and Korean text. Such a neuron is <Term id="polysemantic">polysemantic</Term>. Superposition is the leading explanation. The remedy it suggests is to stop reading coordinates and look for the directions.
+
+A <Term id="sparse-autoencoder">sparse autoencoder</Term> tries to find them. Record a model's <Term id="activations">activations</Term> at one place over a very large amount of text. Then learn a long list of directions, a *dictionary*, such that each recorded vector can be rebuilt by adding up a few of them. The method bets that the few directions needed to rebuild a vector are the few features that were active.
+
+A trained autoencoder chooses its entries in one step, with a matrix multiplication and a threshold. The figure adds them one at a time, best fit first, to show what each contributes.
+
+<SparseSum />
+
+In 2024 Anthropic [applied the method](https://transformer-circuits.pub/2024/scaling-monosemanticity/) to the stream halfway through Claude 3 Sonnet, with dictionaries of about 1, 4 and 34 million entries. On average, fewer than 300 entries were active per token. The 19,000 false detections computed earlier for 300 active features do not carry over to this case. That estimate assumed random directions, equal strengths, one fixed threshold and 5,120 dimensions. Sonnet's width is not public, and the number of active entries depends on the dictionary as well as the model.
+
+As the figure shows, even unrelated entries improve a rebuild, so a good rebuild is weak evidence that an entry means something. A stronger test is to change an entry and watch the model. One entry in the largest Sonnet dictionary responded to mentions of the Golden Gate Bridge. The researchers held it at ten times its maximum value, and the model [began to describe itself as the bridge](https://www.anthropic.com/news/golden-gate-claude). Asked how to spend ten dollars, it suggested driving across and paying the toll. This shows that the model *uses* the direction, which a list of matching texts cannot show.
+
+The dictionaries still have clear limits:
+
+- **Part of the vector is missing.** The Sonnet dictionaries explained at least 65% of the variance, so up to 35% was left over. When OpenAI replaced GPT-4's activations with the output of a 16-million-entry dictionary, [the loss rose](https://arxiv.org/abs/2406.04093) to that of a model trained with about 10% of GPT-4's compute.
+- **The entries depend on the dictionary's size.** One "San Francisco" entry in the smallest Sonnet dictionary became two in the next and eleven in the largest.
+- **Many entries are unused.** In the largest Sonnet dictionary, 65% never fired on a sample of 10 million tokens.
+- **Some features may not be single directions.** In several models the days of the week [lie in order around a circle](https://arxiv.org/abs/2405.14860). A position on a circle takes two coordinates, so no single direction captures it.
+- **Usefulness is disputed.** For detecting whether a concept is present, sparse autoencoders [did not reliably beat](https://arxiv.org/abs/2502.16681) simpler methods.
+
+How many features a large model has, and what the unexplained remainder does, are unknown. <LessonLink id="reasoning-faithfulness" /> uses these methods to follow a computation from input to output, and <LessonLink id="worst-case-behaviour" /> uses them to audit a model.
+
+## From parts to algorithms
+
+Attention moves information between positions, MLPs transform it within one, and the stream between them holds more than its width suggests, as long as little of it is in use at once. That describes the parts. It does not say whether they combine into procedures we would recognize. In the clearest known case they do, and it helps explain how a network with frozen weights can pick up a new task from its prompt. That is <LessonLink id="in-context-learning" />.
+
+<Sources items={[
+  { title: 'Toy Models of Superposition', by: 'Elhage et al.', year: 2022, url: 'https://transformer-circuits.pub/2022/toy_model/index.html', note: 'The five-feature model, features as directions, and how sparsity changes the geometry. The best next read.' },
+  { title: 'Scaling Monosemanticity', by: 'Templeton et al.', year: 2024, url: 'https://transformer-circuits.pub/2024/scaling-monosemanticity/', note: 'Sparse autoencoders on Claude 3 Sonnet: dictionary sizes, the Golden Gate Bridge entry, unexplained variance and unused entries.' },
+  { title: 'Towards Monosemanticity', by: 'Bricken et al.', year: 2023, url: 'https://transformer-circuits.pub/2023/monosemantic-features/index.html', note: 'The polysemantic neuron, and the first detailed case for sparse autoencoders.' },
+  { title: 'Golden Gate Claude', by: 'Anthropic', year: 2024, url: 'https://www.anthropic.com/news/golden-gate-claude', note: 'The public demonstration.' },
+  { title: 'Transformer Feed-Forward Layers Are Key-Value Memories', by: 'Geva et al.', year: 2020, url: 'https://arxiv.org/abs/2012.14913', note: 'MLP units as pattern detectors that write, with real examples.' },
+  { title: 'Dissecting Recall of Factual Associations in Auto-Regressive Language Models', by: 'Geva et al.', year: 2023, url: 'https://arxiv.org/abs/2304.14767', note: 'How MLPs and attention share the work of recalling a fact.' },
+  { title: 'Locating and Editing Factual Associations in GPT', by: 'Meng et al.', year: 2022, url: 'https://arxiv.org/abs/2202.05262', note: 'The restoration experiment in the opening.' },
+  { title: 'Does Localization Inform Editing?', by: 'Hase et al.', year: 2023, url: 'https://arxiv.org/abs/2301.04213' },
+  { title: 'Scaling and evaluating sparse autoencoders', by: 'Gao et al.', year: 2024, url: 'https://arxiv.org/abs/2406.04093', note: 'The 16-million-entry dictionary for GPT-4.' },
+  { title: 'Not All Language Model Features Are One-Dimensionally Linear', by: 'Engels et al.', year: 2024, url: 'https://arxiv.org/abs/2405.14860' },
+  { title: 'Are Sparse Autoencoders Useful?', by: 'Kantamneni et al.', year: 2025, url: 'https://arxiv.org/abs/2502.16681' },
+  { title: 'Superposition Yields Robust Neural Scaling', by: 'Liu, Liu and Gore', year: 2025, url: 'https://arxiv.org/abs/2505.10465', note: 'Also proposes that overlap between features is why loss falls smoothly as models widen.' },
+  { title: 'From Data Statistics to Feature Geometry', by: 'Prieto et al.', year: 2026, url: 'https://arxiv.org/abs/2603.09972', note: 'What changes when features are correlated.' },
+  { title: 'Olmo 3 32B configuration', by: 'Ai2', year: 2025, url: 'https://huggingface.co/allenai/Olmo-3-1125-32B/raw/main/config.json' },
+  { title: 'Language Models are Few-Shot Learners', by: 'Brown et al.', year: 2020, url: 'https://arxiv.org/abs/2005.14165', note: 'Dimensions of GPT-3, table 2.1.' },
+]} />

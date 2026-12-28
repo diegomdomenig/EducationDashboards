@@ -1,0 +1,25 @@
+.rip-read { display: flex; flex-wrap: wrap; gap: 6px 30px; align-items: baseline; margin-bottom: 16px; } .rip-read > div { display: grid; }
+.rip-read strong { font-size: 28px; line-height: 1.1; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .rip-read span, .rip-read em { font-size: 13.5px; font-style: normal; color: var(--ink-2); } .rip-read em { margin-left: auto; font-variant-numeric: tabular-nums; }
+.figure .rip-bandhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 20px; margin-bottom: 8px; font-size: 13.5px; color: var(--ink-2); } .rip-bandhead.low { margin-top: 22px; } .rip-bandhead h5, .rip-side h5, .rip-run h5 { font-size: 15px; font-weight: 600; margin: 0; color: var(--ink); } .rip-bandhead .legend { margin: 0 !important; } .rip-bandhead b { font-weight: 600; color: var(--ink); }
+.rip-player .btn:first-child { min-width: 92px; } .rip-share { display: inline-block; min-width: 2.6em; font-variant-numeric: tabular-nums; } .rip-fade { display: flex; gap: 1px; } .legend .rip-fade i { width: 6px; height: 14px; border-radius: 1px; opacity: .28; }
+.legend .rip-hollow { background: var(--surface); border: 1.5px solid var(--ink); border-radius: 2px; width: 12px; height: 8px; }
+.rip-axis { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink-2); margin-top: 6px; }
+
+.rip-key > div { display: grid; grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1.15fr); gap: 18px; align-items: center; min-height: 42px; border-top: 1px solid var(--line); padding: 0 10px; } .rip-key > div.head { border: 0; min-height: 30px; font-size: 13.5px; color: var(--ink-2); }
+.rip-key > .lost { background: color-mix(in oklab, var(--bad) 9%, var(--surface)); } .rip-key .ans { font-size: 17px; } .rip-key .ans code { background: none; padding: 0; font-size: 15.5px; } .rip-key .ver { display: flex; gap: 8px; align-items: center; font-size: 14px; } .rip-key .lost .ver { font-weight: 600; }
+.rip-key .push { position: relative; height: 42px; } .rip-key .push::before { content: ''; position: absolute; inset: 0 auto 0 50%; border-left: 1px solid var(--line-2); } .rip-key .push b { position: absolute; top: 11px; height: 20px; transition: width .35s, left .35s; } .rip-key .push em { position: absolute; top: 10px; font-style: normal; font-size: 13.5px; padding: 0 7px; font-variant-numeric: tabular-nums; }
+.rip-key .ax { display: flex; justify-content: space-between; } .rip-key .ax i { font-style: normal; } .figure .rip-key p { border-top: 1px solid var(--line-2); padding: 14px 10px 0; margin: 0; font-size: 16px; }
+
+.rip-sky, .rip-budget svg, .rip-run svg { display: block; overflow: visible; } .rip-sky rect { transition: transform .5s ease; }
+.rip-budget { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 40px; margin-top: 8px; } .rip-att { transition: width .45s ease, fill .25s; }
+.rip-side .rip-read { margin-bottom: 26px; }
+
+.rip-flat { container-type: inline-size; } @container (max-width: 720px) { .figure .rip-runs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 24px; } }
+.rip-runs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 34px; } .rip-run { display: grid; gap: 12px; align-content: start; min-width: 0; } .rip-inst { display: grid; gap: 12px; }
+.figure .rip-inst p { font-size: 14px; line-height: 1.45; margin: 4px 0 0; color: var(--ink-2); } .rip-inst b { display: block; color: var(--ink); font-size: 15px; font-weight: 650; }
+@media (max-width: 760px) {
+  .rip-bandhead.low span { min-height: 2.9em; }
+  .rip-budget { grid-template-columns: minmax(0, 1fr); gap: 26px; } .rip-runs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 24px; }
+  .rip-read { gap: 6px 20px; } .rip-read strong { font-size: 23px; } .rip-read em { margin-left: 0; width: 100%; }
+  .rip-key > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; padding: 8px 6px; } .rip-key > div.head span:nth-child(-n+2) { display: none; } .rip-key .ax, .rip-key .push { grid-column: 1 / -1; } .rip-key .push { height: 32px; } .rip-key .push b { top: 6px; } .rip-key .push em { top: 5px; }
+}

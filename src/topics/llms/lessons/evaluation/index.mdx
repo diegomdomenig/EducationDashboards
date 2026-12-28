@@ -1,0 +1,196 @@
+import { SameBoard } from './figures/SameBoard'
+import { ThirtySix } from './figures/ThirtySix'
+import { Ratchet } from './figures/Ratchet'
+import { OneModel } from './figures/OneModel'
+import { Crossing } from './figures/Crossing'
+
+SWE-bench Verified is a set of 500 bugs from real Python projects, picked from a larger set after developers had screened it for faulty tasks (<LessonLink id="rl-environments" />). A model repairs each one, and hidden tests decide whether the repair counts. Over six months, the best published score rose from 74.9% to 80.9%. Then, on 23 February 2026, OpenAI [said it would stop reporting it](https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/). It had audited 138 of the harder tasks and found material flaws in at least 59.4% of them. The three frontier models it probed could also reproduce the original fix, or details of the task, for some of the bugs.
+
+Six points were gained. What had improved?
+
+Every stage of training covered so far was steered by scores, and a score is also what tells us whether the finished model is good. This lesson is about when to believe one. It asks three questions, in order. Does the test measure the ability it is named after? Is the difference larger than chance? Were the conditions the same? It also explains why a public benchmark gets harder to trust the more it is used, even if nobody cheats.
+
+## The test may measure something else
+
+A score stands for an ability only if two things hold. A model that has the ability passes, and a model that lacks it fails. Either can break.
+
+**The checker can reject good work.** <LessonLink id="rl-environments" /> called this a false rejection. Take the repair of `count_divisors`, and suppose the project's original fix also made the function raise an error for zero, with the words "n must be positive". A hidden test looks for exactly those words. The bug report never mentioned them, so a correct repair fails.
+
+OpenAI's audit found this in real tasks. In 35.5% of those audited, the tests demanded implementation details that nobody had stated. One, from the code checker pylint, imports a function by a name that the task never gives, so any repair that chose another name fails at once. In another 18.8%, the tests checked for features the task did not mention. The remaining 5.1% had other faults. All these tasks had already passed the screening by developers, which was meant to remove unfair tests and vague descriptions. The faults got through it.
+
+The headline number needs care. The 138 tasks were picked because a strong model, o3, had not solved them consistently in 64 runs. Broken tasks are hard to solve, so they are over-represented in such a sample, and 59.4% does not carry over to all 500. What does carry over is a floor. 59.4% of 138 is 82 tasks, which is 16% of the benchmark. Epoch AI, which reviews benchmarks, [rates this one "Flawed"](https://epoch.ai/benchmarks/swe-bench-verified/review) and thinks the true share is probably above 20%.
+
+**The model can pass without the ability.** One way is a test that checks too little, so that an incomplete or wrong repair gets through. <LessonLink id="rl-environments" /> called this a <Term id="false-acceptance">false acceptance</Term>, and <LessonLink id="reward-hacking" /> showed models learning to exploit it. False rejections push a score down; false acceptances push it up.
+
+The other way is memory. The bugs are public, and so are their fixes. If they were in the training data, the test is subject to <Term id="contamination">contamination</Term>, and a pass may be recall. Teams search their corpora for known test items (<LessonLink id="web-to-corpus" />), but a fix can also reach the training data through a changelog, a blog post or a later version of the project, where such a search easily misses it. OpenAI became suspicious when GPT-5.2 solved 31 tasks that it had judged almost impossible. One of them, from the web framework Django, had hidden tests that required a parameter called `edit_only`, which the task never mentioned. In its reasoning the model recalled that this parameter was added in Django 4.1. It could not have got that from the task. OpenAI then had another model question GPT-5.2-Chat, Claude Opus 4.5 and Gemini 3 Flash Preview, over 15 turns, to draw out what they remembered. This is where the finding in the opening paragraph comes from.
+
+<Check q="Model A is the more able programmer. Model B is weaker but has seen some of the original fixes. Now 16% of the tests turn out to demand unstated details. Which model does this help?">
+B. Ability does not supply a detail that nobody stated, so A fails the broken tests. B passes those whose fix it has seen, because it remembers the detail. Broken tests make memory worth more.
+</Check>
+
+Broken tests and leaked answers therefore do more damage together than apart. The figure follows five invented models from what they can do to what the board says. The number at the left is the share of sound tasks each solves unaided. To keep the arithmetic clear, no test here is too weak, and a broken test is passed only by a model that has seen the fix. B has seen 25% of the fixes, C 10%, D 5%, and A and E none.
+
+<SameBoard />
+
+Broken tests alone cost every model 16% of its score and leave the order as it was. Leaked answers alone put B ahead of A by 4 points. With both faults, A passes 60% of the 84% of tests that are sound, which gives 50.4%. B passes the sound tests it has seen or can solve, $0.84 \times (0.25 + 0.75 \times 0.52) = 53.8\%$, and a quarter of the broken ones, another 4 points, which gives 57.8%. The lead has grown to 7.4 points, because the broken tests have become points that only memory can win. The board now ranks the best programmer third, and nothing on it shows why.
+
+On many benchmarks the checker is itself a model that marks the answers. Its tastes then become part of the test. A longer answer may score higher without being better (<LessonLink id="principles-ai-feedback" />), and a model that was trained against a similar judge has practised pleasing it (<LessonLink id="rubric-rewards" />). For such a score, ask which model did the marking, and whether it also supplied the reward in training.
+
+The scoring rule is part of the test too. When "I don't know" earns the same zero as a wrong answer, <Term id="abstention">abstention</Term> can only lose. Of two models that know equally much, the one that guesses scores higher than the one that admits its gaps. The score mixes knowledge with willingness to guess (<LessonLink id="limits-of-imitation" />).
+
+Whether a test measures the ability it is named after is its <Term id="construct-validity">construct validity</Term>. It comes first because more data cannot repair it. Ten thousand tasks with the same faults would give a very precise measurement of the wrong thing.
+
+## The difference may be chance
+
+Now assume the test is sound. A [2026 audit](https://arxiv.org/abs/2609.17394) looked at 134 submissions to the public SWE-bench Verified leaderboard, task by task. They date from 2023 to 2025 and are separate from the scores that labs announce themselves. The top two each solved 396 of the 500 tasks, and six more were within 14 tasks of them. Does a lead of 14 tasks mean anything?
+
+The usual first estimate treats each score as an independent sample. Near 79%, the standard error on 500 tasks is $\sqrt{0.79 \times 0.21/500} \approx 1.8$ points. The difference between two such scores has a standard error of $\sqrt{2} \times 1.8 \approx 2.6$ points, so they have to differ by about 5 points, or 25 tasks, before chance becomes an unlikely explanation.
+
+That ignores something useful: both agents faced the same 500 tasks. An easy task that both solve says nothing about which is better, and neither does a task that defeats both. Only the tasks where they disagree carry information. Looking at those alone is a <Term id="paired-comparison">paired comparison</Term>.
+
+The top two both solve 378 tasks and both fail 86. That leaves 36. If the agents were equally good, each of these 36 would be a fair coin flip between them, so we can ask how lopsided the split would have to be to surprise us. The actual split is 18 to 18, since the two scores are equal.
+
+<ThirtySix />
+
+To pass the usual 5% test with 36 disagreements, one agent must win 25 to 11. That is a gap of 14 tasks, or 2.8 points. More disagreements demand a larger gap. Among neighbours in the top thirty, the typical pair disagrees on 61 tasks, and then it takes 39 to 22, or 17 tasks. So a lead of 14 tasks is enough for a pair that disagrees on 36, and not enough for a pair that disagrees on 61.
+
+The scores alone therefore cannot settle a comparison. The results for each task are needed as well.
+
+<Check q="Two agents solve 396 and 390 of the same 500 tasks, and disagree on 62. Can you rank them?">
+No. The gap is 6 tasks, so the disagreements split 34 to 28, which a fair coin does easily. With 62 disagreements the gap has to reach 18 tasks.
+</Check>
+
+The typical gap between neighbours in the top thirty is one task. Accordingly, the authors could separate none of the 29 neighbouring pairs, nor any two agents up to five ranks apart. The numbered ranks are mostly an artefact of sorting.
+
+The paired test is not useless. Across all 435 pairs in the top thirty, 194 can be told apart. But 435 comparisons at a 5% threshold would produce some false winners even among equals. After a correction for that, 41 pairs remain. A fair reading of the list is two or three broad groups.
+
+"Not separated" does not mean "equal". The agents may well differ, by less than 500 tasks can show.
+
+"Separated" has a limit as well. The paired test asks whether a lead would hold on other tasks of this kind, given the runs that were made. Each submission is a single run, and an agent that is run again solves a somewhat different set of tasks. A careful comparison therefore runs each system several times and averages the results for each task. Submitting only the best of those runs would turn the variation into a higher score.
+
+## A field can overfit without anyone cheating
+
+The first two questions apply to a single test on a single day. Public benchmarks are used for years, by everyone, and this adds a problem that no single comparison reveals.
+
+<LessonLink id="overoptimization" /> showed the <Term id="winners-curse">winner's curse</Term>: keep the best of many by a noisy score, and part of what you keep is luck. There, one optimizer did the selecting, and its movement could be measured. Here nobody is in charge. Labs compare data mixes, prompts and checkpoints on the same public tests. A result is published when the number goes up. The next team starts from the published best. Each step is reasonable, and together they are one long search, with no record of the attempts that failed.
+
+The figure runs such a field. In each round, every team changes the published best a little. A change has a real effect, usually tiny, and it also flips the result on a few tasks for no good reason. The highest score is published if it beats the record, and all teams start the next round from there. No team sees the test items or trains on them.
+
+<Ratchet />
+
+With ten teams and 500 items, the public score rises about 11 points in ten rounds, and only 2 of them are real. The arithmetic is that of the winner's curse. In this simulation the real effect of a change has a standard deviation of 0.3 points. Each change also flips the result on about 2% of the tasks, up or down at random. On 500 items that is 10 flips, with a standard deviation of $\sqrt{10} \approx 3.2$ tasks, or 0.63 points. The expected margin of a winner splits in proportion to the two variances, so the real share is $0.3^2/(0.3^2+0.63^2) \approx 18\%$. With 10,000 items there are 200 flips, with a standard deviation of 14 tasks. That is only 0.14 points, and the real share rises to 82%.
+
+This inflation is <Term id="community-selection">selection by a community</Term>. It differs from contamination, since nobody needs to have seen an answer. A benchmark can be clean in that sense and still overstate progress.
+
+### How large is it really?
+
+The mechanism is certain. Its size has to be measured, and the way to do that is to build the test again from scratch and rerun the old models.
+
+Image classification was the first case. After years in which the whole field had competed on ImageNet, [Recht and colleagues](https://arxiv.org/abs/1902.10811) (2019) followed the original recipe to make a new test set. Accuracy fell by 11 to 14 points. The fall alone does not say why, since the new images may be harder.
+
+What tells the two explanations apart is which models lose most. Later models were kept because they scored high on the old test. If the field had been collecting luck, part of their lead over earlier models would be luck, and luck does not carry over to new images. Their lead should then shrink on the new test. It did not shrink. It grew slightly: each point by which one model led another on the old test became about 1.1 points on the new one. The authors concluded that reuse was an unlikely cause of the fall and that the new images were slightly harder. A [later analysis](https://arxiv.org/abs/2005.09619) traced most of the drop to a statistical bias in how the new images had been selected. It left about 3.6 of 11.7 points unexplained.
+
+For language models, [GSM1k](https://arxiv.org/abs/2405.00332) (2024) rebuilt a popular set of school mathematics problems. Some model families scored up to 8% lower on the new version, while many frontier models lost little. Models that assigned a higher probability to the old questions tended to lose more. The relation is moderate (Spearman's $r^2 = 0.36$), but it suggests that memorized items explain part of the loss. So even these drops do not measure selection alone.
+
+Two things can keep the effect small. One is size: ImageNet's 50,000 test images leave little luck to collect. The other is [similarity](https://arxiv.org/abs/1905.12580): models built in similar ways make the same mistakes, so a hundred attempts may amount to far fewer independent draws. Switch on similar ideas in the figure above, and the field collects much less luck in ten rounds. It also makes less real progress, so the real share of the gain stays about the same. Similarity slows the inflation. Only a larger test makes each published point more trustworthy.
+
+Agent benchmarks have a few hundred tasks, so they lack the protection of size. How much of their recent gains would survive on fresh tasks is unknown. Projects such as [SWE-rebench](https://arxiv.org/abs/2505.20411) keep collecting new tasks, but new tasks also differ in difficulty, so a lower score on them does not by itself measure selection.
+
+<Note kind="contested" title="how much variants inflate a preference leaderboard">
+
+A <Term id="preference-leaderboard">preference leaderboard</Term> ranks models by people's votes between two anonymous answers. In 2025, [a study of Chatbot Arena](https://arxiv.org/abs/2504.20879) found that Meta had tried 27 private variants before releasing Llama 4. Choosing the best of many variants biases the published rating upward, and the critics consider this a serious distortion. The [operators replied](https://arena.ai/blog/our-response) that the effect is about 11 rating points after 50 variants with 3,000 votes, and fades as new votes arrive on the released model. On the Elo scale they use, a lead of 11 points means winning about 51.6% of votes.
+
+</Note>
+
+## The conditions may differ
+
+Suppose the test is sound, the gap is large and nobody has over-searched. "Model X scores 63%" is still incomplete, because a model alone cannot attempt a repair. What was scored is a model in a <Term id="harness">harness</Term>, with a budget.
+
+The same 2026 audit shows how much this can matter. Claude 3.5 Sonnet appears on SWE-bench Verified in nine different harnesses, and its results run from 168 solved tasks to 317.
+
+<OneModel />
+
+That is a spread of 29.8 points from one model, more than three times the spread of the whole top thirty. For Claude 4 Sonnet, over eight harnesses, it is 19.8 points, and for GPT-4o, over six, 15.6.
+
+The harness may not explain all of it. These are submissions by different teams at different dates, and no one held the rest fixed. Harnesses are also rewritten between submissions. The middle row shows how much that can matter: one harness with one model, submitted three times, scored 198, 277 and 314. That is an unusually wide case. Over the five pairings that were submitted more than once, the typical range was 27 tasks. The typical range of one model across harnesses was 78, almost three times as wide, so the choice of harness probably matters well beyond the noise of resubmission. The safe conclusion is that a score belongs to the whole system, and that comparing models across different harnesses compares several things at once.
+
+Budget works the same way. In the [DeepSeek-V4 report](https://arxiv.org/abs/2606.19348), the same V4-Pro weights score 7.7% without thinking, 34.5% at high effort and 37.7% at maximum effort on Humanity's Last Exam, a set of expert-level questions. Each step also allowed a larger context window. And if a system makes several attempts and submits the best, its score answers a different question from that of a system with one attempt (<LessonLink id="inference-time-compute" />).
+
+A usable report therefore names the version of the test, the harness, the effort setting and token budget, the number of attempts, who ran it, and an interval. When a lab reports a gain after changing both the model and the harness, the missing number is the old model in the new harness.
+
+## Measuring agents in hours
+
+Percentages have another weakness: 80% on one benchmark cannot be compared with 80% on another, and on any fixed test, scores eventually approach 100% and stop separating models. The research group METR [proposed a different unit](https://arxiv.org/abs/2503.14499) in 2025. Collect tasks of very different sizes and record how long each takes a skilled person. Run the model on all of them. Success falls as tasks get longer, so fit a logistic curve to success against the logarithm of human time, and report where it crosses 50%. That length is the model's <Term id="time-horizon">time horizon</Term>.
+
+In the [update of November 2026](https://metr.org/blog/2026-11-20-q4-2026-capability-update/), OpenAI's GPT-6 Astra has a horizon of 40 hours. This means that it is expected to succeed half the time on tasks that take a skilled person 40 hours. It does not mean that the model works for 40 hours, nor that it can be left alone with a week's work. For reliable success the number is much smaller: in the 2025 study, horizons at 80% success were four to six times shorter than at 50%.
+
+The unit is better. The three questions still apply.
+
+**Validity.** The horizontal axis is human time, and most of it was not measured. For the November suite, timed human runs directly supply only 9% of the estimates. The rest come from public records, experts and extrapolation. The unit has also changed. On the tasks added for this suite, human time means the time of a skilled person who may use an AI model, Claude Sonnet 5, for the implementation work. On the older tasks, which enter the same fit, people mostly worked without AI. Unaided, the new tasks would probably take longer, so an hour on this axis does not mean the same for every task.
+
+**Noise.** The horizon is the point where the fitted curve crosses 50%. To locate it, the fit needs tasks on both sides: some the model usually solves and some it usually fails.
+
+<Check q="A new model succeeds at almost every task in the suite, including the longest. What happens to the upper end of the interval around its horizon?">
+It runs away. The data show that the horizon is long, but nothing shows where success ends, so very large values fit almost as well as moderate ones.
+</Check>
+
+In the figure, each dot is an invented group of tasks of similar length, and its height is the share of runs that succeeded.
+
+<Crossing />
+
+GPT-6 Astra's 40 hours come with a 95% interval from 13 to 2,645 hours. Few tasks are long enough for it to fail, so little holds down the far end of the curve.
+
+**Conditions.** The assumed times are part of the measurement, like a harness. Many of the new tasks have several score levels, and each level enters the fit as its own point, placed at the time a skilled person needs to reach that score. METR refitted the curve after changing some of those times. GPT-6 Astra's runs are the same in all three rows.
+
+| Assumed human times | 50% horizon (hours) | 95% interval (hours) |
+|---|---|---|
+| Standard estimates | 40 | 13 to 2,645 |
+| Two tasks re-estimated as longer | 29 | 14 to 946 |
+| Scores above 0.5 on the new tasks assumed to take people four times longer | 32 | 13 to 120 |
+
+One might expect longer tasks to give a longer horizon. The horizon got shorter, and the interval in the last row shrank to a fraction of its size. METR's explanation is that many of the points it moved to the right are failures. Failures at longer times show the fit where success ends, so the curve becomes steeper and better determined.
+
+The trend across models is steadier than any single horizon, up to a point. If the chosen tasks are unusually easy or hard for all models alike, every horizon shifts by the same factor, and the rate of growth does not change. For this reason METR's 2025 paper put more trust in the trend. The November estimate is a doubling about every 3.6 months, with an interval from 2.1 to 4.9.
+
+But changing the kind of task can change the trend itself. On those new tasks whose results are scored automatically, METR estimates a doubling every 1.65 months, with an interval from 0.79 to 3.99. Progress may have sped up in 2026, or doubling times may be shorter on less varied sets of tasks. METR does not settle which.
+
+<Deeper title="Reading the fit as an equation">
+
+The curve is $p = \sigma\big(\beta(\log h - \log t)\big)$, where $t$ is the human time of a task, $h$ the 50% horizon and $\beta$ the steepness. Setting $p = 0.8$ gives $\log t = \log h - 1.39/\beta$. With natural logarithms and, for example, $\beta = 0.86$, the 80% horizon is one fifth of the 50% horizon, within the range METR found in 2025.
+
+The same formula explains the runaway interval. The data fix the height of the curve in the region where there are tasks. To find $h$, the fit extends the curve from there to 50%, a distance on the log scale proportional to $1/\beta$. When $\beta$ is small and uncertain, $1/\beta$ is very uncertain, and exponentiating it back into hours stretches the upper end further.
+
+</Deeper>
+
+## Back to the six points
+
+When OpenAI dropped SWE-bench Verified in February, it recommended a successor, SWE-bench Pro. On 8 July it published [a similar audit](https://openai.com/index/separating-signal-from-noise-coding-evaluations) of that test and withdrew the recommendation. Frontier models had gone from 23.3% to 80.3% on its public tasks within eight months, and OpenAI estimated that about 30% of the tasks are broken. The faults push scores in different directions. Some tests are too strict and some prompts leave out requirements or mislead, which fails good work. Other tests check too little, which passes incomplete work. So the 30% does not say whether 80.3% is too high or too low. The replacement had failed the first question in under five months.
+
+So what had improved between 74.9% and 80.9%? Chance in one comparison is an unlikely answer: six points is 30 tasks, more than the 25 that even two unrelated samples would need. The other explanations remain. Some of the gain may be ability. Some may be remembered fixes, which also reveal the unstated details, or luck kept by selection, or a better harness. The published evidence does not say in what proportion.
+
+Scores are still useful. When two systems share the tasks, the harness and the budget, and the gap is wide, few of these explanations are left. For these six points, most of them are.
+
+<Note kind="key">
+A score counts accepted items under particular conditions. To read it as ability, check three things in order: that the test measures the ability, that the difference exceeds chance and selection, and that the conditions were equal.
+</Note>
+
+Now suppose all of this were repaired, with sound and private items, many of them, and equal conditions. The score would still describe only the behaviour that was tested. Training changed the whole model, including what it does with questions that nobody thought to ask. That is where <LessonLink id="training-generalization" /> begins.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Why we no longer evaluate SWE-bench Verified', by: 'OpenAI', year: 2026, url: 'https://openai.com/index/why-we-no-longer-evaluate-swe-bench-verified/', note: 'The audit of 138 tasks, with examples of each flaw and transcripts of models recalling the fixes.' },
+  { title: 'Separating signal from noise in coding evaluations', by: 'OpenAI', year: 2026, url: 'https://openai.com/index/separating-signal-from-noise-coding-evaluations', note: 'The later audit of SWE-bench Pro.' },
+  { title: 'SWE-bench Verified: benchmark review', by: 'Epoch AI', year: 2026, url: 'https://epoch.ai/benchmarks/swe-bench-verified/review', note: 'An outside assessment of the same benchmark.' },
+  { title: 'Coding Agents Have Converged: Why the SWE-bench Leaderboard Can No Longer Order Its Top Entries, and What to Measure Instead', by: 'Liu et al.', year: 2026, url: 'https://arxiv.org/abs/2609.17394', note: 'Preprint. Overlap of solved tasks (Table 2), harness ranges (Section 4) and paired tests (Section 5). The thresholds of 14, 17 and 18 tasks are computed here from its counts.' },
+  { title: 'Do ImageNet Classifiers Generalize to ImageNet?', by: 'Recht et al.', year: 2019, url: 'https://arxiv.org/abs/1902.10811', note: 'Rebuilding a test that a field had used for years.' },
+  { title: 'Identifying Statistical Bias in Dataset Replication', by: 'Engstrom et al.', year: 2020, url: 'https://arxiv.org/abs/2005.09619', note: 'Why most of the ImageNet drop came from how the new images were selected.' },
+  { title: 'Model Similarity Mitigates Test Set Overuse', by: 'Mania et al.', year: 2019, url: 'https://arxiv.org/abs/1905.12580', note: 'Why many similar models count as few attempts.' },
+  { title: 'A Careful Examination of Large Language Model Performance on Grade School Arithmetic', by: 'Zhang et al.', year: 2024, url: 'https://arxiv.org/abs/2405.00332', note: 'GSM1k, a rebuilt GSM8k.' },
+  { title: 'SWE-rebench: An Automated Pipeline for Task Collection and Decontaminated Evaluation of Software Engineering Agents', by: 'Badertdinov et al.', year: 2025, url: 'https://arxiv.org/abs/2505.20411', note: 'A continually renewed set of repair tasks.' },
+  { title: 'The Leaderboard Illusion', by: 'Singh et al.', year: 2025, url: 'https://arxiv.org/abs/2504.20879', note: 'The case against Chatbot Arena’s practices.' },
+  { title: 'Our response', by: 'LMArena', year: 2025, url: 'https://arena.ai/blog/our-response', note: 'The operators’ reply.' },
+  { title: 'DeepSeek-V4 technical report', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Scores by effort setting (Table 7).' },
+  { title: 'Measuring AI Ability to Complete Long Software Tasks', by: 'Kwa et al. (METR)', year: 2025, url: 'https://arxiv.org/abs/2503.14499', note: 'The time-horizon method, 80% horizons and shared errors between models.' },
+  { title: 'Q4 2026 capability update', by: 'METR', year: 2026, url: 'https://metr.org/blog/2026-11-20-q4-2026-capability-update/', note: 'Horizons and intervals for current models, and how they move with the assumed times.' },
+]} />

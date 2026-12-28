@@ -1,0 +1,42 @@
+/* data-mixtures-synthetic */
+.dm-note { font: 13px var(--sans); fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.dm-read { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 28px; margin: 0 0 14px; }
+.dm-read > div { display: grid; gap: 2px; border-left: 2px solid var(--line-2); padding-left: 12px; } .dm-read b { font-size: 26px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .dm-read span { font-size: 13.5px; color: var(--ink-2); line-height: 1.35; }
+
+/* OnePage */
+.dm-flow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 118px; padding-right: 58px; grid-template-rows: auto 1fr; }
+.dm-flow > svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.dm-cap2 { font-size: 13.5px; line-height: 1.4; color: var(--ink-2); padding-bottom: 10px; align-self: end; } .dm-cap2 b { display: block; font-size: 15px; font-weight: 650; color: var(--ink); }
+.dm-stack { display: grid; } .dm-cap2.dm-stack { align-items: end; } .dm-stack > * { grid-area: 1 / 1; } .dm-stack > [aria-hidden='true'] { visibility: hidden; }
+.dm-sheet { background: var(--raised); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 12px 28px -16px rgb(0 0 0 / .3); padding: 20px 24px 22px; font: 15.5px/1.78 var(--serif); color: var(--ink); transition: opacity .3s; }
+.dm-sheet.unread { opacity: .45; box-shadow: none; border-style: dashed; }
+.dm-sheet b { font: 650 14px var(--sans); } .dm-title { font: 650 16.5px/1.3 var(--sans); margin: 0 0 8px; }
+.dm-sheet mark { color: inherit; padding: 1px 2px; border-radius: 3px; transition: background .2s; box-decoration-break: clone; -webkit-box-decoration-break: clone; cursor: default; }
+.dm-fact { background: color-mix(in oklab, var(--accent) 11%, transparent); border-bottom: 2px solid var(--accent); } .dm-fact.hot { background: color-mix(in oklab, var(--accent) 30%, transparent); }
+.dm-fact.gone { background: none; border-bottom: 2px dotted var(--ink-3); }
+.dm-claim { background: color-mix(in oklab, var(--s2) 13%, transparent); border-bottom: 2px dashed var(--s2); } .dm-claim.known { border-bottom-style: solid; } .dm-claim.hot { background: color-mix(in oklab, var(--s2) 32%, transparent); }
+.dm-sheet sup { font: 700 11.5px var(--sans); margin-left: 3px; color: var(--ink-2); vertical-align: 5px; }
+.dm-bt { font: 700 12px var(--sans); text-anchor: middle; dominant-baseline: central; }
+.dm-writer { font: 600 13px var(--sans); fill: var(--ink); }
+.dm-tally { margin-top: 20px; font-size: 14.5px; } .dm-tally p { margin: 0 !important; } .dm-tally p b { font-weight: 650; }
+.dm-tally ul { list-style: none; padding: 0 !important; margin: 8px 0 0 !important; display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 14px; } .dm-tally li { display: flex; gap: 8px; align-items: baseline; margin: 0; } .dm-tally li > i { font: 700 12px var(--sans); } .dm-tally em { font-style: normal; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } .dm-tally em::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--v); }
+@media (max-width: 760px) { .dm-flow { grid-template-columns: minmax(0, 1fr); padding-right: 0; } .dm-flow > :nth-child(1) { order: 1; } .dm-flow > :nth-child(3) { order: 2; margin-bottom: 20px; } .dm-flow > :nth-child(2) { order: 3; } .dm-flow > :nth-child(4) { order: 4; } .dm-flow { grid-template-rows: none; } .dm-sheet { padding: 16px 17px 18px; } .dm-cap2 { min-height: 0; } }
+
+/* FormatTrade */
+.dm-row { font: 600 14.5px var(--sans); fill: var(--ink); } .dm-sub { font: 12.5px var(--sans); fill: var(--ink-2); } .dm-avg { font: 650 15px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; } .dm-val { font: 12px var(--sans); fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* UltraMixture */
+.dm-waffle { position: relative; } .dm-waffle svg { display: block; } .dm-waffle rect { transition: fill .5s, opacity .2s; }
+.dm-wh { position: absolute; top: 0; height: 52px; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.2; font-size: 13px; color: var(--ink-2); transition: left .4s; } .dm-wh b { font-size: 15.5px; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.dm-mix-key { list-style: none; padding: 0 !important; margin: 16px 0 6px !important; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1px 26px; }
+.dm-mix-key li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 8px; font-size: 14px; line-height: 1.3; margin: 0; cursor: default; }
+.dm-mix-key li.hot { background: var(--sunken); } .dm-mix-key i { width: 14px; height: 14px; border-radius: 3px; } .dm-mix-key b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.dm-wh b.small { font-size: 12.5px; letter-spacing: -.02em; }
+
+/* Tanks, and the keys under Tanks and Generations */
+.dm-cap { width: 18px; border-top: 2px solid var(--ink); }
+.dm-tank-key { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 14px; font-size: 13px; color: var(--ink-2); } .dm-tank-key span { display: flex; align-items: center; gap: 7px; } .dm-tank-key i { width: 22px; height: 12px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--line-2); }
+.dm-share { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 14px; } .dm-share h5 { font-size: 14px; font-weight: 650; margin: 0 0 8px; } .dm-share-bar { display: flex; gap: 2px; height: 16px; } .dm-share-bar i { flex: 0 1 auto; min-width: 0; } .dm-share-bar i:last-child { border-radius: 0 4px 4px 0; }
+.dm-share ul { list-style: none; padding: 0 !important; margin: 8px 0 0 !important; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--ink-2); } .dm-share li { display: flex; align-items: center; gap: 6px; margin: 0; } .dm-share li i { width: 10px; height: 10px; border-radius: 2px; } .dm-share li b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dm-by { font-size: 13.5px; color: var(--ink-2); line-height: 1.4; margin: 10px 0 0 !important; }

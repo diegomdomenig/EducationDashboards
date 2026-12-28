@@ -1,0 +1,205 @@
+import { OneBatch } from './figures/OneBatch'
+import { Levelling } from './figures/Levelling'
+import { TiltStream } from './figures/TiltStream'
+import { ClippedPush } from './figures/ClippedPush'
+import { ValueLine } from './figures/ValueLine'
+
+The garbled fridge summary in <LessonLink id="overoptimization" /> came from the same kind of training loop that produced OpenAI's good summaries. OpenAI trained a series of models with it. Moving a little from the starting point made the summaries better and moving very far ruined them, while the score rose all the way. How can a loop collect the improvement and stop before the damage?
+
+Training a language model with that loop, against a reward learned from people's choices, is <Term id="rlhf">RLHF</Term>, reinforcement learning from human feedback. This lesson assembles the loop from parts we already have and explains three that are new: the charge for distance, which decides where training is heading; a limit on each step, which keeps it stable on the way; and a learned guess of the score, which gives each token its own credit.
+
+## The loop, one batch at a time
+
+InstructGPT, the 2022 model whose recipe ChatGPT followed, was trained in [three stages](https://arxiv.org/abs/2203.02155), with about 40 contractors supplying the human judgements. Demonstrations for some 13,000 prompts gave a supervised starting model. Rankings of answers to 33,000 prompts gave a <Term id="reward-model">reward model</Term>. The third stage, the loop, used 31,000 prompts and no new human judgements: the reward model stands in for people.
+
+One turn of the loop goes like this. Take a batch of prompts. Let the current model, the <Term id="policy">policy</Term>, write an answer to each. Score the answers with the reward model. Update the policy so that better-than-expected answers become more likely, as in <LessonLink id="policy-gradients" />. Throw the answers away and start again with the new policy.
+
+The figure follows one answer through one turn. It involves four networks, of which two are new, the reference and the value model. The sections below explain them. The numbers continue the example of the last lessons: eight explanations of why 360 has 24 divisors, and a scorer that judges them well except that it adds 3 points for every 50 words.
+
+<OneBatch />
+
+The padded answer is a mediocre one, with a true quality of 5 out of 10, and this turn of the loop makes it more likely. The scorer overrates it, and the charge of 1.5 points is too small to matter yet. As the answer becomes more common the charge grows, and at some point the two balance. Where that happens is the subject of the next section.
+
+## Charge the model for moving
+
+Suppose nothing is charged. The policy that maximizes the average score is then easy to describe: it always gives the single answer the scorer likes best. Any probability spent on another answer lowers the average. Here that means the padded answer, every time. As the previous lesson showed, the top of the scorer's list is where its mistakes collect.
+
+So keep a frozen copy of the model as it was before the loop began, the <Term id="reference-model">reference model</Term> $\pi_0$. For every sampled answer, compare its probability now with its probability then, and subtract the log-ratio, times a coefficient $\beta$, from the score:
+
+$$
+\text{net score}(y) = r(y) - \beta \log \frac{\pi(y)}{\pi_0(y)}
+$$
+
+An answer that has become twice as likely pays $0.69\,\beta$. One that has become less likely gets a rebate. Averaged over the policy's own answers, the charge is $\beta$ times the <Term id="kl-distance">KL distance</Term> from the start, so it is called the <Term id="kl-penalty">KL penalty</Term>.
+
+The penalty changes what training is aiming for. An answer's net score falls as its probability rises, and recovers as its probability drops. The advantage is now an answer's net score minus the average net score. Training therefore keeps moving probability from answers with a low net score to answers with a high one, and it stops when there is no difference left to exploit, which means when *every answer has the same net score*. The next figure shows the eight net scores converging as training proceeds.
+
+<Levelling />
+
+Setting all net scores equal and solving for $\pi$ gives the target directly:
+
+$$
+\pi^*(y) \propto \pi_0(y)\, e^{\,r(y)/\beta}
+$$
+
+Every answer keeps its starting probability, multiplied by a factor that grows with its score. This is the <Term id="tilted-distribution">tilted distribution</Term>. With the penalty, the best policy is a whole distribution, where without it there was one best answer. Padded and small case first are 0.8 points apart, so at $\beta = 3$ the tilt favours padded by a factor of only $e^{0.8/3} \approx 1.3$, on top of the head start it already had. The bare formula, more than 11 points behind, is all but eliminated.
+
+This is the ideal at that price. A real run, with a finite network and a finite number of steps, usually stops before reaching it and can move in ways the formula does not describe.
+
+The formula has the shape of Bayes' rule. The reference is the prior, the exponentiated score acts as the likelihood, and a smaller $\beta$ makes the evidence count for more. As with a zero prior, an answer the reference would never give stays at zero whatever its score.
+
+<Deeper title="Deriving the tilt">
+
+Maximize $\sum_y \pi(y)\, r(y) - \beta \sum_y \pi(y) \log \frac{\pi(y)}{\pi_0(y)}$ subject to $\sum_y \pi(y) = 1$, with multiplier $\lambda$.
+
+Setting the derivative with respect to $\pi(y)$ to zero gives $r(y) - \beta \log \frac{\pi(y)}{\pi_0(y)} - \beta - \lambda = 0$. The last two terms are the same for every $y$, so the net score must be constant. Exponentiating gives $\pi(y) = \pi_0(y)\, e^{r(y)/\beta} / Z$, where $Z = \sum_y \pi_0(y)\, e^{r(y)/\beta}$ makes the probabilities sum to one. The common net score is $\beta \log Z$.
+
+</Deeper>
+
+<Check q="With a very large $\beta$, which model does training produce? And with $\beta$ close to zero?">
+
+With a very large $\beta$ any movement costs more than it earns, and the result is the starting model. With $\beta$ close to zero, distance is nearly free, and the result is the scorer's favourite answer almost every time.
+
+</Check>
+
+In the next figure each band is one answer and its thickness is its probability. Moving right makes distance cheaper. First choose a $\beta$ while seeing only what a training team would see, the score. Then reveal the true quality.
+
+<TiltStream />
+
+On the score alone, further right always looks better. True quality peaks near $\beta = 3$, at 6.4 against 5.5 for the starting model. Below $\beta \approx 0.7$ the trained model is worse than the one it started from. Nothing in the score curve marks either point.
+
+**Real runs are sensitive to $\beta$ too.** In [OpenAI's summarization runs](https://arxiv.org/abs/2009.01325) against the reward model that led to the fridge summary, a $\beta$ of 0.10 took the model 3.8 nats from its start. Halving it to 0.05 took the model 19 nats. People's approval in that series peaked at about 10 nats, so the first run stopped well short of the peak and the second went well past it. The fridge summary was written at 250.
+
+Values of $\beta$ cannot be carried from one project to another, because the best one depends on the scale of the scores. If all scores were ten times larger, $\beta$ would have to be too. InstructGPT found both 0 and 2 to be poor and the best values around 0.01 to 0.02. Llama 2 used [0.01 for its smaller models and 0.005 for its larger ones](https://arxiv.org/abs/2307.09288). None of these can be compared with each other, or with the 3 in this example.
+
+**The bands in the figure also show variety disappearing.** The starting model spreads itself over the equivalent of 7.4 equally likely answers (the exponential of its entropy). At $\beta = 3$ that is down to 4.3, and at 0.5 it is 1.4. Even with a perfect scorer, optimizing a score moves probability onto fewer answers. Kirk and colleagues (2023) measured the effect in real models: on summarization, outputs after RLHF were [much less varied for a given input](https://arxiv.org/abs/2310.06452) than after supervised fine-tuning alone. On instruction following they saw no meaningful difference.
+
+The formula also predicts that a larger penalty keeps more variety. When the same authors raised the coefficient on summarization, variety per prompt went *down* instead, on two of their three measures. Why is unresolved. The tilt explains why optimizing a score costs variety, but it is not a reliable guide to how much a real run will lose.
+
+**The charge works in one direction.** It is an average over what the *new* model writes, a choice known as <Term id="reverse-kl">reverse KL</Term>. Writing something the reference would almost never write is expensive. If a policy always gave an answer that the reference gives once in a million times, its KL would be 13.8 nats. Giving something up is cheap, because an answer that is no longer written no longer enters the average. If the starting model in our example dropped flattery, jargon and the bare formula entirely, a third of everything it says, its KL would be only 0.4 nats. The penalty therefore guards well against garbled text and poorly against lost variety. Averaging over the reference's answers would reverse these priorities, an option that <LessonLink id="distillation" /> takes up.
+
+## The penalty does not repair the scorer
+
+The charge depends on how far an answer has moved. It carries no information about whether the move was a mistake.
+
+What the tilt does guarantee is the highest average *score* available at its distance. That is a promise about the scorer, not about the truth. It can even make a scorer's mistake count for more. The tilt responds to the *size* of a score, so an answer that is overrated by a lot gains more than one that is overrated by a little. <Term id="best-of-n">Best-of-n</Term> uses only the *order* of the scores, so once an answer is on top, a larger error in its favour changes nothing.
+
+<Deeper title="The tilt and best of 3 at the same distance">
+
+In the example, picking the best of 3 answers moves the model 0.42 nats, almost exactly the distance of the tilt at $\beta = 3$ (0.43). The tilt gets the higher score, 12.85 against 12.80. Best of 3 gets the higher true quality, 6.47 against 6.36.
+
+The gaps are small. What matters is where they come from. Padded has the highest score, inflated by its length, and it takes 48% of the answers under the tilt against 45% under best of 3. Count choices, a much better answer with a lower score, gets 22% under the tilt and 27% under best of 3. The tilt is the better way to raise the score, and here part of the score is error.
+
+These figures are for the exact tilt. In practice, policies trained with reinforcement learning fall short of it, and use far more KL than best-of-n to reach the same score.
+
+</Deeper>
+
+Gao and colleagues tested whether a KL penalty helps in their synthetic setting, where a large reward model plays the part of the truth. The policy [reached a higher proxy score at a given distance](https://arxiv.org/abs/2210.10760), but its true score at that distance did not measurably improve. The penalty acted much like stopping early. Because it widened the gap between score and truth, they switched it off for the rest of the study, though they warn that the result may be sensitive to the training settings.
+
+So $\beta$ chooses how far to go, and a different kind of evidence has to say whether that was too far. Llama 2 was trained with a penalty and *also* stopped early on the basis of held-out prompts.
+
+## Reuse samples, but not too far
+
+The target is now fixed. The remaining problem is moving towards it at a bearable cost, and most of the cost is in writing the answers, token by token (<LessonLink id="inference-cost" />). So a batch is used for more than one update. OpenAI's summarization runs went over each batch four times. InstructGPT made a single pass, split into eight updates.
+
+This breaks a rule. The policy gradient is an average over answers from the *current* policy, and after the first update, even within a single pass, the stored answers come from a slightly older one. Statistics has a standard correction, importance sampling: weight each stored answer by how much more likely it is now than when it was written.
+
+$$
+\rho = \frac{\pi_{\text{now}}(y)}{\pi_{\text{when sampled}}(y)}
+$$
+
+With this <Term id="importance-weight">importance weight</Term>, the quantity to raise is the average of $\rho A$ over the stored answers, where $A$ is each answer's <Term id="advantage">advantage</Term>. (In practice there is one ratio per token.) The weakness of the correction is variance. While all the ratios are near 1, every answer counts about equally. Once a few of them reach 10 or 50, those few answers dominate the estimate, and a batch of hundreds carries the information of a handful. The optimizer makes this worse. It is rewarded for raising $\rho$ on any answer with a positive $A$, with no limit, on the evidence of a sample that is out of date.
+
+Proximal policy optimization, or <Term id="ppo">PPO</Term> ([Schulman et al., 2017](https://arxiv.org/abs/1707.06347)), removes the incentive. In place of $\rho A$ it uses the smaller of two quantities:
+
+$$
+\min\big(\rho A,\; \text{clip}(\rho,\, 1-\varepsilon,\, 1+\varepsilon)\, A\big)
+$$
+
+The clip holds the ratio between $1-\varepsilon$ and $1+\varepsilon$, usually 0.8 and 1.2. Once a good answer is 1.2 times as likely as when it was sampled, this batch gives no reason to raise it further. A fresh sample may.
+
+<ClippedPush />
+
+The two sides are deliberately unequal. Movement in the direction the advantage asked for stops counting at the edge of the band. Movement the *wrong* way always counts, and the minimum is what ensures it. Suppose other updates have made a bad answer, with $A = -1$, 1.5 times as likely. The clipped term is $-1.2$ and flat. The unclipped one is $-1.5$, which is smaller, so it is the one used, and it still pushes the answer down. Such movement is common, because all answers share the same weights and training on one moves the others. For the same reason clipping is not a wall: an answer can still drift past the edge as a side effect.
+
+<Check q="An answer with a positive advantage already has $\rho = 1.4$, and $\varepsilon = 0.2$. What does the next step on this batch do to it?">
+
+Its own term contributes nothing, because the objective is flat there. It is not pulled back to 1.2 either. Its probability may still change through updates to other answers.
+
+</Check>
+
+The clip and the KL penalty are easily confused, since both limit movement. The clip compares the policy with itself *a few steps ago* and limits the size of a step. The penalty compares it with *the start* and limits the whole journey. A policy that obeys the clip in every batch can still travel 250 nats, one modest step at a time.
+
+## A learned guess for every token
+
+The advantage needs an expected score to compare with. In the policy gradient lesson that was one number per prompt, so every token of an answer received the same weight. The flattery answer opens with "What a great question!" and then gives a sound argument, and its single rating applied equally to both.
+
+The fourth network can separate them. The <Term id="value-model">value model</Term> reads an unfinished answer and predicts the score the finished one will get.
+
+It outputs one number at every position in the answer. Its training is ordinary regression: each prediction is pushed, by squared error, towards the result that the finished answer went on to get. Many different endings can follow the same beginning, so the best prediction is the average result over the ways the current policy would continue from there. Before the first word, that average is the per-prompt baseline we already had. As the policy changes, the average changes with it, which is why the value model is updated in every turn of the loop. (When the KL charge is part of the reward, the target is the result after charges, as in the first figure. The next figure leaves the charge out.)
+
+There are two ways to turn these predictions into credit for a token.
+
+The first is the one described in <LessonLink id="policy-gradients" />: the final score minus the prediction made *before* the token. This is right on average, however poor the predictions are. But it is noisy, because every token is also credited or blamed for whatever happened to be written after it.
+
+The second replaces the final score by the prediction made right *after* the token. The credit is then the change in the prediction when that token is added, so later events no longer enter. This is far less noisy, but the earlier guarantee is lost. The prediction after the token depends on the token, so if it is wrong, the average update can be wrong too.
+
+The figure shows the second rule, sentence by sentence.
+
+<ValueLine />
+
+Compare the two rules on "So 4 × 3 × 2 = 24." The prediction is 8.1 before this sentence and 8.1 after it, so the second rule gives it no credit and no blame. The answer finally scores 7.8, so the first rule gives it 7.8 − 8.1 = −0.3. That is the cost of the closing compliment, which had not been written yet.
+
+In practice the two are blended, with a setting that trades noise against dependence on the value model. OpenAI's summarization runs set it to 0.95, where 1 is the first rule and 0 is the second. At 0.95, a token's credit mostly reflects how the prediction changes over the next twenty or so tokens.
+
+The reward still arrives once, at the end. The value model only estimates where along the way it was won or lost. This has two limits. Its guesses are poor early in training, before it has seen many finished answers. And it learns to predict *this scorer*, mistakes included. Our scorer pays for length, so a good value model would give positive credit to the closing sentences of the padded answer, which only repeat what came before.
+
+It is also another large network to hold in memory and train. In OpenAI's summarization work all four networks were the same size. InstructGPT kept its reward and value models at 6 billion parameters even when the policy had 175 billion.
+
+## What the recipe bought, and what the loop added
+
+In InstructGPT, labelers preferred the answers of a 1.3-billion-parameter model trained this way to those of the original GPT-3, with 175 billion. Between models of equal size, 175 billion, they chose the trained model 85% of the time (±3). A prompt with examples helped GPT-3, and the trained model still won 71% of the time (±4).
+
+These comparisons are with GPT-3 before any post-training, so they credit the whole recipe, demonstrations included. The paper also rated the supervised model that the loop started from. On a scale from 1 to 7, GPT-3 scored about 2.6, the supervised model 4.1 and the finished one 4.8 (approximate, read from the plot). The loop added a real but smaller second step.
+
+On one measure it may have taken a step back. When an answer should use only the text supplied, as in summarizing, GPT-3 made things up 41% of the time and the models from the loop 21%. The supervised model did so less often still, under 10% (also read from the plot, pooled over model sizes; the breakdown by size is mixed). A reward model fitted to preferences does not necessarily notice an invented detail.
+
+The bill for the loop, on the largest model, was 60 petaflop/s-days, against 3,640 for pretraining GPT-3: about 1.6%, not counting the human data. So small a fraction suggests what kind of gain this was. The larger GPT-3 surely knew more, and labelers still preferred the small model, which was better at doing what was asked. On this reading, the recipe mostly changed which of its abilities the model used. Some benchmark scores fell. Mixing ordinary pretraining updates into the loop reduced those losses, and did so better than raising $\beta$.
+
+## What survives today
+
+*Last checked December 2026.* The outline of the loop is intact: sample from the current policy, judge the samples, push by advantage. Most of its individual parts have become optional.
+
+| Part | Then | More recently |
+|---|---|---|
+| KL penalty | InstructGPT, Llama 2 | [Olmo 3](https://arxiv.org/abs/2512.13961) and [GLM-5](https://arxiv.org/abs/2602.15763) drop it in their reasoning RL |
+| Clipped update | InstructGPT, Llama 2 | Olmo 3 keeps it, with a looser limit on increases in probability than on decreases |
+| Value model | InstructGPT | Olmo 3 and GLM-5 compare several answers to the same prompt instead (<LessonLink id="rlvr" />) |
+| One-number reward model | InstructGPT, Llama 2 | [DeepSeek-V4](https://arxiv.org/abs/2606.19348) replaces it with a model that writes out its judgement; GLM-5 uses both kinds (<LessonLink id="rubric-rewards" />) |
+
+The [RLHF Book](https://arxiv.org/abs/2504.12501) (2026) describes the KL penalty as the most common addition to the objective, and also reports that it became less common as training moved to rewards that a program can check, with many teams turning it off. That fits the argument above. The penalty is needed because a learned scorer is unreliable far from the starting model. A program that checks a sum is as reliable there as anywhere, so distance is less dangerous.
+
+This cannot be the whole explanation. Some of Olmo 3's rewards came from a language model judging open-ended chat. Its authors removed the penalty there too, to allow freer updates, and report neither over-optimization nor instability in the final run, which mixed several kinds of task. When they trained on a single kind of task they did see over-optimization, so the mixture may be doing some of the work the penalty used to do.
+
+<Note kind="open" title="what is not known">
+
+Nobody has shown in general when the penalty can safely be dropped. It is also unclear how much of the lost variety comes from the loop, from the reward model or from the supervised stage before it, or why a larger penalty did not preserve it. Closed labs publish little about the loops they run, so the table reflects those that do.
+
+</Note>
+
+## The loop approximates a formula we already have
+
+The loop trains two large networks and consults two more, and spends most of its time writing text. All of it serves to approach a distribution whose formula fits on one line, $\pi_0(y)\, e^{r(y)/\beta}$. We cannot compute its probabilities for a real model, because normalizing needs a sum over every possible answer. But we know its form, and exactly how it depends on the reward. <LessonLink id="direct-preference-optimization" /> uses that to train on preferences with no reward model and no sampling.
+
+<Sources items={[
+  { title: 'Training language models to follow instructions with human feedback', by: 'Ouyang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.02155', note: 'InstructGPT: the three stages, the preference results, the compute, the supervised baseline (Figures 4 and 5), and the sweep over the KL coefficient (Appendix E).' },
+  { title: 'Learning to summarize from human feedback', by: 'Stiennon et al.', year: 2020, url: 'https://arxiv.org/abs/2009.01325', note: 'KL coefficients and the distances they led to (Table 9, the runs against rm3; a third, with a coefficient of 0.07, moved 9.4 nats, and the coefficient of the run at 250 is not listed), the blend of the two credit rules (called λ), four passes per batch, and equal-sized networks.' },
+  { title: 'Proximal Policy Optimization Algorithms', by: 'Schulman et al.', year: 2017, url: 'https://arxiv.org/abs/1707.06347', note: 'The clipped objective.' },
+  { title: 'Llama 2: Open Foundation and Fine-Tuned Chat Models', by: 'Touvron et al.', year: 2023, url: 'https://arxiv.org/abs/2307.09288', note: 'Settings for PPO, and an alternative: up to its fourth version the chat model was fine-tuned on best-of-n samples only.' },
+  { title: 'Scaling Laws for Reward Model Overoptimization', by: 'Gao, Schulman and Hilton', year: 2022, url: 'https://arxiv.org/abs/2210.10760', note: 'Section 3.6: the effect of a KL penalty on the true score.' },
+  { title: 'Understanding the Effects of RLHF on LLM Generalisation and Diversity', by: 'Kirk et al.', year: 2023, url: 'https://arxiv.org/abs/2310.06452', note: 'What RLHF does to the variety of outputs, and the effect of a larger KL penalty (Section 6.3).' },
+  { title: 'RLHF Book', by: 'Lambert', year: 2026, url: 'https://arxiv.org/abs/2504.12501', note: 'Chapters on policy gradients and regularization, with current practice.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Section 4.4: a fully documented RL stage without a KL penalty.' },
+  { title: 'GLM-5: from Vibe Coding to Agentic Engineering', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Section 3: RL without the penalty, and a mixture of reward types.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 5.1: judging with a generative reward model.' },
+]} />

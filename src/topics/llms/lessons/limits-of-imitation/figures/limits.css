@@ -1,0 +1,26 @@
+.figure { --li-idk: color-mix(in oklab, var(--ink-3) 45%, var(--surface)); --li-needle: color-mix(in oklab, var(--ink-3) 42%, var(--surface)); }
+
+.li-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 48px; margin-top: 18px; } .li-two h5 { font-size: 16px; font-weight: 650; margin: 0; } .li-two p { color: var(--ink-2); font-size: 14px; margin: 0 0 14px; }
+.li-cells { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 3px; } .li-cells i { aspect-ratio: 1; border-radius: 3px; }
+.li-nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; font-size: 14px; color: var(--ink-2); } .li-nums b { display: block; line-height: 1.2; font-size: 24px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.li-read { display: grid; grid-template-columns: 1.7fr repeat(3, 1fr); align-items: end; gap: 6px 20px; margin: 4px 0 8px; } .li-read > div { font-size: 14px; color: var(--ink-2); } .li-read b { display: block; width: fit-content; font-size: 24px; font-weight: 650; line-height: 1.2; color: var(--ink); font-variant-numeric: tabular-nums; }
+.li-read .big b { font-size: 46px; line-height: 1; letter-spacing: -.03em; } .li-read > div:not(.big) b { margin-bottom: 4px; } .li-read .r { box-shadow: 0 3px 0 var(--good); } .li-read .w { box-shadow: 0 3px 0 var(--bad); }
+.li-field svg { display: block; touch-action: pan-y; cursor: ew-resize; user-select: none; }
+.li-shift { transition: transform .35s cubic-bezier(.2,.8,.2,1); } .li-pt { font: 650 16px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; }
+.li-dot { transition: transform .4s cubic-bezier(.2,.8,.2,1), fill .25s; } .li-dot.right { fill: var(--good); } .li-dot.wrong { fill: var(--bad); } .li-dot.idk { fill: var(--surface); stroke: var(--ink-3); stroke-width: 1.8; }
+.li-rule { font: 600 14px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 6px; stroke-linejoin: round; }
+.li-cut line { stroke: var(--accent); stroke-width: 2; } .li-cut rect { fill: var(--surface); stroke: var(--accent); stroke-width: 2; } .li-cut path { stroke: var(--accent); stroke-width: 1.5; }
+
+.li-gap { --li-on: var(--surface); } .li-gap h5 { font-size: 14px; font-weight: 600; color: var(--ink-2); margin: 16px 0 4px; } .li-gap section + section { border-top: 1px solid var(--line); margin-top: 14px; }
+.li-gap .row, .li-gap-head { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: center; } .li-gap .row > div, .li-gap-head > div { position: relative; height: 40px; margin-right: 52px; } .li-gap-head > div { height: 20px; }
+.li-gap-head div span { position: absolute; transform: translateX(-50%); font-size: 14px; font-weight: 600; } .li-gap .row > span { font-size: 15px; line-height: 1.3; }
+.li-gap u { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1.5px solid var(--ink-3); } .li-gap i { position: absolute; top: 8px; height: 24px; border-radius: 4px; background: var(--s2); } .li-gap em strong { margin-left: 12px; font-weight: 600; color: var(--ink); }
+.li-gap em, .li-gap b { position: absolute; top: 50%; font-style: normal; font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; } .li-gap em { color: var(--ink-2); } .li-gap b { font-size: 14px; font-weight: 650; }
+
+.li-path svg { display: block; cursor: crosshair; } .li-needle { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .6s, stroke .6s; }
+.figure .li-status { font-size: 14.5px; margin: 14px 0 0; }
+@media (max-width: 700px) {
+  .li-two { grid-template-columns: minmax(0, 1fr); } .li-read { grid-template-columns: repeat(3, minmax(0, 1fr)); } .li-read .big { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 10px; }
+  .li-gap .row { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 10px; } .li-gap-head { grid-template-columns: minmax(0, 1fr); gap: 0; } .li-gap-head > span { display: none; } .li-gap .row > div, .li-gap-head > div { margin-right: 44px; } .li-gap .row > div { height: 34px; } .li-gap i { top: 5px; }
+}

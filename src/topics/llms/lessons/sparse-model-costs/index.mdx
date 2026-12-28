@@ -1,0 +1,245 @@
+import { SharedFetch } from './figures/SharedFetch'
+import { HiddenSending } from './figures/HiddenSending'
+import { ProductArea } from './figures/ProductArea'
+import { SixtyMixings } from './figures/SixtyMixings'
+import { EqualModels } from './figures/EqualModels'
+import { FactsAndMaths } from './figures/FactsAndMaths'
+import { RelativeCost } from './figures/RelativeCost'
+
+DeepSeek-V4-Pro holds 1.6 trillion parameters and uses 49 billion of them for each token (<LessonLink id="mixture-of-experts" />). Put it beside an imaginary dense model with 49 billion parameters. The two do the same arithmetic, about 98 billion operations per token. With one byte per weight, the dense model fits in the 80 GB of a single H100. V4-Pro needs twenty of them before it has stored a word of anyone's conversation. (DeepSeek publishes it with 4-bit experts, which brings it down to about eleven. This lesson counts one byte per weight in both models, to keep the comparison simple.)
+
+So the parameters that stay out of the arithmetic still appear on the bill. This lesson goes through it: memory, network traffic, and the risk that training goes wrong. Then it asks what the extra 1.55 trillion parameters buy, and when they are worth having. The answers explain why sparse models suit operators with enormous traffic, why their designers care so much about networks, and why the sparsest model is not the best at everything.
+
+## Every expert must be ready, and few tokens share it
+
+Memory costs twice. The first cost is storage. Any expert may be chosen for the next token, so all of them have to sit where they can be read quickly.
+
+The second cost is less obvious, and it comes from how a chip spends its time. Carrying a weight from memory to the arithmetic units takes far longer than using it once. A fetch pays off only when many tokens share it (<LessonLink id="inference-cost" />). On an H100, with 8-bit weights, the balance is at 148 tokens. (With 4-bit weights it would be at 74.) Below that, the chip waits for memory.
+
+In a dense layer, every token in the batch uses every weight, so a batch of 148 is enough. In a <Term id="mixture-of-experts">mixture-of-experts</Term> layer the batch is split up. V4-Pro has 384 routed <Term id="expert">experts</Term> per layer and picks 6 for each token.
+
+<Check q="A batch of 64 tokens reaches a layer with 384 experts, 6 chosen per token. How many tokens does an average expert get?">
+
+One: 64 × 6 / 384. Its 66 million weights are carried from memory for a single token.
+
+</Check>
+
+The figure routes a batch through one such layer. Each square is one expert's weights, drawn to the same scale on both sides. The dense layer does the same work per token, which makes it seven squares in size: six chosen experts, and the one shared expert that every token uses. Every square with a color has to be read from memory. The deeper the color, the closer the fetch comes to being worth its cost.
+
+<SharedFetch />
+
+With one token, both models read seven squares. With 64, the dense layer still reads seven, while V4-Pro reads about 245, most of them for one or two tokens each.
+
+The curve below the squares adds up the whole model. For each token, it counts how long H100s are busy, by reading or by arithmetic, whichever takes longer. V4-Pro is spread over many chips, so its figure adds up their busy time. Time that a chip spends idle, holding weights nobody asked for, is not counted. That matters most at one token, where V4-Pro occupies twenty chips and gives them the work of one. The curve also assumes perfect hardware and evenly spread tokens, and it leaves out conversation caches and the network.
+
+By this measure, one token takes 14.6 milliseconds in both models. The dense model then improves quickly and reaches its floor, 0.1 milliseconds of arithmetic, at 148 tokens. At that point V4-Pro still needs 2.9 milliseconds, 29 times as much. It reaches the same floor at about 4,700 tokens, a batch 32 times larger. (That is about 74 tokens per expert and not 148, because arithmetic in attention and the shared experts fills part of the wait.)
+
+Newer chips raise the bar, because arithmetic has sped up more than memory. With 4-bit arithmetic, NVIDIA's GB200 computes about ten times faster than the H100 figure used here, but it reads memory only 2.4 times faster. At one byte per weight, that alone moves the balance from 148 tokens to about 620.
+
+<Deeper title="NVIDIA's own estimate is higher still">
+
+NVIDIA [analysed](https://arxiv.org/abs/2601.18089) a different sparse model, Qwen3-235B, on this chip and put the balance at about 1,400 tokens for each expert. It also counts the time to move each token's input and intermediate results through memory, which our curve leaves out. (Like our curve, it counts one byte per weight. With true 4-bit storage the balance would be lower.)
+
+In that model one token in 16 goes to a given expert, so a step would need about 23,000 tokens. With V4-Pro's one in 64, 1,400 per expert would take about 90,000. By the same analysis, services tuned for fast replies supply only a few hundred tokens per expert.
+
+</Deeper>
+
+### Reading stays cheap, writing does not
+
+The need for a large batch hardly affects reading a prompt. A prompt of 8,192 tokens is a large batch all by itself, past the point where the curves meet, so reading it takes the same chip time in both models. Training is like reading in this respect, since whole texts pass through the model at once. At its largest, one step of V4-Pro's training covered 94 million tokens, about 1.5 million for each expert. Even split over many separate passes, that is enough to make each fetch worthwhile. What sparsity adds to the training bill is network traffic and the risk of instability, described below.
+
+Writing is different, because it supplies only one token per user per step. With 64 users, a written token costs V4-Pro about 47 times as much as a read one, against 2.3 times for the dense model. (The dense model of <LessonLink id="inference-cost" /> stood at 9.5 with 64 users, because its weights had 16 bits and its caches were counted.) So sparsity weighs most on work that mostly generates. Reinforcement learning is an example: the model has to write large numbers of answers before it can learn from them (<LessonLink id="rlvr" />).
+
+Yet DeepSeek charges only three times as much for V4-Pro's output as for its input. In our calculation the cost ratio falls to 3 at about 1,600 tokens per step, or about 900 with the published 4-bit experts, and reading caches would raise it again. If the price is anywhere near the cost, each step must serve on the order of a thousand tokens or more at once. The next section shows how that is arranged.
+
+## Spreading the experts out makes the batch large enough
+
+No chip can hold V4-Pro, so its experts are spread over many, and each token's vector is sent to the chips that hold its chosen experts. The results are sent back and added up. This is <Term id="expert-parallelism">expert parallelism</Term>, a fourth way to split a model beside the three in <LessonLink id="distributed-training" />.
+
+Memory forces this split, and the split also helps with the batch. If every group of chips kept its own copy of all the experts, each copy would be read for that group's tokens only. If each expert lives in one place, all the tokens that chose it, from every chip, share one fetch.
+
+DeepSeek [described its own service](https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md) in early 2025, when it ran V3 and R1. For writing, one unit was 18 servers with 144 GPUs, and each GPU held only two of a layer's routed experts. It read those two and nothing of the others, and used them on tokens from the requests of all 144.
+
+The traffic this creates is heavy. V4-Pro represents a token by a vector of 7,168 numbers. Sending it to one expert and getting the result back takes [three bytes per number](https://arxiv.org/abs/2606.19348), one on the way out, in an 8-bit format, and two on the way back, in a 16-bit one. For 6 experts that is 129 KB per layer, and for 61 layers it is 7.9 MB per token. (Some experts happen to be on the token's own chip, so the real figure is a little lower.)
+
+This is where uneven loads cost time, the second kind of damage named in <LessonLink id="mixture-of-experts" />. All chips must finish a layer before the next one starts, so everyone waits for the chip whose experts are most popular at that moment.
+
+### When the network costs nothing
+
+Traffic takes time, but the chip need not stand idle for it. Split the experts' work into waves. While one wave is being computed, the inputs of the next arrive. If a wave can be sent in less time than it takes to compute, only the first transfer causes any waiting. The rest is hidden behind the arithmetic.
+
+Whether this works depends on a ratio. For each token and expert there is a fixed amount of arithmetic and a fixed number of bytes. For V4-Pro, that is 6,144 operations for every byte. A chip that can do more than 6,144 operations in the time its network moves one byte will finish computing first, and wait.
+
+<HiddenSending />
+
+<Deeper title="Where 6,144 comes from">
+
+An expert has three matrices, each connecting the model's width $h$ to the expert's hidden size $d$. Every weight is used in one multiplication and one addition, so a token costs $6hd$ operations. Its traffic is $3h$ bytes. The width cancels, and what remains is $2d$, with $d = 3{,}072$. So only the size of the experts matters. If experts are cut into smaller pieces and more of them are chosen, the same arithmetic needs more traffic.
+
+</Deeper>
+
+Inside one server of eight H100s, the sending stays hidden. But V4-Pro does not fit in one server. Even as [published](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro), with 4-bit experts, it takes 865 GB, and eight H100s have 640. Some of its traffic must cross between servers, where the links are nine times slower. This is why large sparse models want many chips on one fast network, and why NVIDIA now sells racks that join 72 of them.
+
+Faster arithmetic makes the problem worse. If V4-Pro's weights and vectors were both 4-bit, that rack would compute twice as fast and have almost as many bytes to send. Sending that was just hidden no longer would be. V4-Pro does not go that far. Its 4-bit weights are multiplied by 8-bit vectors, which on today's chips runs no faster than 8-bit arithmetic. The small weights save memory and reading time, not arithmetic.
+
+<Note kind="contested" title="does the network dominate?">
+
+DeepSeek measured its own system and found that communication takes less time than computation in V4's layers. It does not say there which hardware it used. NVIDIA [calculated](https://arxiv.org/abs/2601.18089), from peak speeds, that communication takes about 9 times as long as computation for Qwen3-235B on the 72-chip rack with 4-bit arithmetic.
+
+Part of the gap comes from the systems: Qwen's experts are half the size, and 4-bit arithmetic is faster. Part is bookkeeping: NVIDIA counts the arithmetic of one matrix per expert, and DeepSeek counts all three. Counting three would bring the 9 down to about 3 (our recalculation).
+
+</Note>
+
+Traffic now shapes the models themselves. [GLM-5](https://arxiv.org/abs/2602.15763) was given fewer layers than its predecessor, 80, to reduce the number of round trips. Two others shrink the vector before sending it. [Kimi K3](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) cuts it from 7,168 numbers to 3,584, and [Nemotron 3 Ultra](https://arxiv.org/abs/2606.15007) from 8,192 to 2,048. Both use the saving to consult more experts per token: 16 in K3 and 22 in Nemotron, against V4-Pro's 6.
+
+## A few huge numbers can derail the run
+
+The last item on the bill is risk. Sparse models can train smoothly. DeepSeek trained V3 [without a rollback](https://arxiv.org/abs/2412.19437), and Kimi K2 had no loss spikes at all (<LessonLink id="training-run" />). V4 was different. Its loss kept spiking. Going back to a <Term id="checkpoint">checkpoint</Term> helped only for a while, because the spikes returned. DeepSeek found that they consistently came with <Term id="activation-outlier">activation outliers</Term>: a few numbers inside the mixture layers that were far larger than all the rest.
+
+One place where they can arise is known. Each expert is a gated MLP: every hidden unit reads the token's vector along two directions and multiplies the two results (<LessonLink id="features-superposition" />). One result is called the *value* and the other, after an activation function, the *gate*. (This value has nothing to do with the keys and values of attention.) Neither has an upper limit. If both happen to be large at once, the product is enormous. The low-precision formats used in training handle such a number badly: it overflows, or it swamps the smaller ones it is added to.
+
+DeepSeek's remedy is to clamp. The value is held between −10 and 10. The gate may not exceed 10, and it needs no lower limit because the activation function never goes far below zero. Moonshot found the same problem in K3 and chose a smooth cap, which bends the gate towards a limit of 4 and the value towards 25. In the figure, the two factors are the sides of a rectangle, so their product is its area.
+
+<ProductArea />
+
+The two teams divided the limits differently and arrived at the same ceiling, 100. Near zero, both leave the product almost as it was. That is the condition for a safe cap: ordinary values must pass through.
+
+### Routing can feed the outliers
+
+DeepSeek reports a second ingredient. The routing seemed to make the outliers worse, in what it calls a "vicious cycle". The report does not spell the cycle out. A plausible reading is this. An odd value changes which experts a token is sent to. The token reaches an expert that has rarely seen anything like it and responds badly. The update that follows changes both the experts and the routes, so the next step may send tokens somewhere stranger still.
+
+The remedy is to stop the two from moving together. In <Term id="anticipatory-routing">anticipatory routing</Term>, the experts for training step $t$ are chosen with the weights from an earlier step, while the computation uses the current ones. An outlier that appears now cannot change the routes now. The price is about 20% more time per step, so it serves as an emergency mode. When a spike is detected, the run goes back a little, trains in this mode for a while, and then returns to normal.
+
+<Note kind="open" title="why it works">
+
+DeepSeek found both remedies by trying them. It writes that a theoretical understanding of the mechanisms "remains an open question for now". The clamp has a clear rationale. The account of the routing cycle above is our reading.
+
+</Note>
+
+K3's report names one more source of trouble. An expert has three matrices, but the value and gate matrices work side by side, so a signal passes through two in sequence: one in, one out. Shrinking the vector before routing and widening it afterwards adds one matrix at each end. The signal now passes through four in a row, with only the expert's gate between them, and their gains multiply. At K3's size this produced exploding values, and Moonshot added a normalization step before the last matrix.
+
+## New links between layers bring the same risk
+
+K3's trouble came from a chain of four matrices whose gains multiply. DeepSeek-V4 contains a much longer chain, one that runs through all of its layers. It appeared because the largest sparse models have begun to change the <Term id="residual-stream">residual stream</Term>, and the reasons for changing it come first.
+
+In <LessonLink id="attention-residual-stream" />, each layer read one running sum, computed something, and added the result to that sum. This gives training a valuable property. What an early layer wrote travels to the last layer unchanged, because nothing multiplies it on the way. But the plain sum also has two weaknesses, and each has led to a new design. Both designs would work in a dense model too.
+
+**The first weakness is that a sum dilutes.** Suppose every layer adds a vector of about the same length. The second layer's addition changes the sum a lot. By the sixtieth layer the sum already holds dozens of contributions, and one more hardly moves it. A late layer can gain influence only by writing larger and larger numbers. It also receives all earlier outputs already added together, so it cannot give more weight to the one that would help most.
+
+Kimi K3 therefore replaces the sum with a choice. A layer gives each earlier output a score, turns the scores into weights with a softmax, and reads the weighted average. Attention does the same with earlier tokens, and here it is applied to earlier layers. An output from layer 5 can now count for as much at layer 60 as it did at layer 6. These links are called <Term id="attention-residuals">attention residuals</Term>. They do not amplify: the weights are positive and sum to one, so the average is never longer than the longest output that goes into it.
+
+**The second weakness is that one stream is narrow.** Everything the layers tell each other has to share one vector, and overlapping features interfere (<LessonLink id="features-superposition" />). A longer vector would help, but every matrix that reads or writes it would have to grow too. <Term id="hyper-connections">Hyper-connections</Term> avoid that by running several streams of the old length side by side, four in DeepSeek-V4. A layer reads one learned blend of the four, so its own matrices stay the same size, and it adds its output back to each of them in learned amounts. Between layers, a small learned matrix mixes the four streams, so that what was written to one can reach the others.
+
+That mixing matrix is where the risk enters. With one at every layer, an early signal no longer travels unchanged. It is multiplied again and again, and small gains compound: 14% per layer, sixty times over, makes a factor of about 2,600. The gradient passes back through the same matrices and can grow in the same way. DeepSeek saw this in a test model with 27 billion parameters. When the mixing was left free, the gain [peaked near 3,000](https://arxiv.org/abs/2512.24880) and training became unstable.
+
+DeepSeek-V4 therefore restricts the matrices. They may move a signal between streams, but they may not amplify it. In the 27-billion-parameter test this kept the gain near 1.6, and the model finished with a slightly lower loss than one with a plain sum (by 0.021). DeepSeek puts the extra training time at 6.7%.
+
+The figure multiplies sixty random mixing matrices, first free and then constrained.
+
+<SixtyMixings />
+
+<Deeper title="Why the constrained mixing cannot amplify">
+
+DeepSeek requires each matrix to have no negative entries, and every row and column to sum to one. Such a matrix is a weighted average of permutations. A permutation only reorders the streams and leaves the length of a signal unchanged, so an average of permutations cannot lengthen it. Neither can a product of such matrices. The measured gain was 1.6 and not 1 because the constraint is met only approximately.
+
+</Deeper>
+
+<Deeper title="What attention residuals gain">
+
+K3 does not score every earlier layer separately. It [groups layers into blocks](https://arxiv.org/abs/2603.15031), adds up the outputs within each block, and scores the blocks, which limits how much has to be stored. The authors report that this matched a plain model trained with 1.25 times the compute, a figure read from curves fitted to models of up to 528 million active parameters. How K3's design and DeepSeek's compare at full scale is not known.
+
+</Deeper>
+
+## What the extra parameters buy
+
+That completes the bill. It was drawn up against a dense model with the same number of *active* parameters, which isolates what the inactive ones cost. As a judgement it is unfair, because the sparse model is the better of the two. To weigh cost against benefit, the comparison has to be with a dense model of equal quality.
+
+Such a model lies between the two sizes of the sparse one. It needs more arithmetic per token than the sparse model, because every weight it has runs every time. It needs less storage, because a weight that always runs contributes more than one that seldom does.
+
+A pair from <LessonLink id="mixture-of-experts" /> shows how much. The sparse model has 17.5 billion parameters, 0.85 billion of them active, and the dense one has 6.1 billion. After the same trillion tokens they [ended up level](https://arxiv.org/abs/2507.17702): their losses were within 0.01 of each other, and on a set of benchmarks the sparse one averaged 45.5 against 44.0. The sparse one did a seventh of the arithmetic, and it has nearly three times as many weights to store.
+
+### Each further step buys less
+
+How does this trade change if the model is made sparser still? The authors of that comparison, Tian and colleagues (2025), had trained over 300 models of up to 28 billion parameters to find out. They kept the number of experts chosen per token fixed, and with it the arithmetic, and changed how many there were to choose from. The share that runs is the <Term id="activation-ratio">activation ratio</Term>. The lower it was, the lower the loss, and the advantage grew with the training budget.
+
+They fitted a formula to these runs, and the pair above was its test. The figure applies it at the pair's budget. For each activation ratio, it compares a sparse model with the dense model that reaches the same loss.
+
+<EqualModels />
+
+The saving in arithmetic shrinks with each step, and the storage does not stop growing. By the formula, running 0.8% of the experts in place of 3% cuts arithmetic by another third, while the weights to store grow about two and a half times. V4-Pro, which runs 1.6% of its routed experts, lies between the two. (The 3% given for V4-Pro in <LessonLink id="mixture-of-experts" /> is its share of active *parameters*. That is higher, because attention and shared experts always run.)
+
+The formula counts arithmetic and no other hardware cost, a limit the authors state themselves. The first half of this lesson is what it leaves out.
+
+<Deeper title="How far the formula can be trusted">
+
+The runs behind it did include a ratio of 0.8%, but only with training budgets of up to $3 \times 10^{20}$ operations. The figure uses it at about thirty times that. At this larger budget the pair is the only check, and it ran 3.4% of its experts. So the prediction for 0.8% is an extrapolation that the study did not test at that scale.
+
+</Deeper>
+
+### Lower loss, but not better at everything
+
+The formula is fitted to loss, and <LessonLink id="loss-and-capability" /> showed that loss and ability can part ways. Here there is a specific reason to expect it. Adding experts gives the model more places to store things. It adds no computation on any single token, because the number of experts chosen stays the same. So tasks limited by what the model knows should gain more than tasks limited by how much it can work out.
+
+[Nakamura and colleagues](https://arxiv.org/abs/2508.18672) (2025) tested this. They trained families of models on the same 125 billion tokens. Within a family, only the number of experts available grew. They then measured recall of facts, with the trivia questions of TriviaQA, and reasoning, with the school maths problems of GSM8K.
+
+<Check q="In one family, 4 experts are chosen per token and the number available grows from 8 to 128. Training loss falls at every step. What would you expect to happen to trivia scores and to maths scores?">
+
+Trivia rises from about 27% to 42%, as the extra room for facts suggests. Maths does worse than stand still: it falls from about 35% to 24%, unevenly. The missing computation explains why it does not gain. Why it falls needs a second explanation, given below the figure.
+
+</Check>
+
+<FactsAndMaths />
+
+The paths run to the right almost without exception, so more experts nearly always meant better recall. Vertically they depend on size. In the smaller models (grey paths), maths improves too as experts are added, up to a point. In the four families of the widest models (the ones you can select), it peaks early, and the model with the most experts is never the best at maths. Choosing more experts per token helps more reliably, as the reasoning above would suggest: that does add computation.
+
+Missing computation explains why maths gains little, but not why it falls. For that the authors point to training data. All models read the same text, so a model with more parameters had fewer training tokens for each. Maths peaked at about 20 training tokens per parameter, counting all parameters and not only the active ones. As experts are added, small models reach that point late and large ones early. Recall kept improving below it. This fits what <LessonLink id="knowledge-memorization" /> found: facts take up capacity, and extra experts are capacity.
+
+Further effort did not remove the pattern. The authors gave the models maths practice through reinforcement learning, and separately let them vote over 128 attempts. Scores rose, but the peak remained.
+
+<Deeper title="Is this the same 20 as in the scaling laws?">
+
+Twenty tokens per parameter is also the Chinchilla ratio of <LessonLink id="scaling-laws" />. But that one gives the lowest loss for a training budget in dense models. This one gives the best maths scores in sparse models, where loss went on falling past it. One small study cannot show whether the match is more than a coincidence.
+
+</Deeper>
+
+The evidence has limits. The models are small, all had one data budget, and the maths scores are noisy. The authors suggest that more training data might make sparser designs best again, and leave that untested. The study is still enough to show that a law fitted to loss cannot settle how sparse a model should be. Inactive parameters are a cheap way to know more. Skills that need work on every token still depend on the active ones.
+
+Released models have settled between 3% and 10% of their parameters per token: Kimi K2 and V4-Pro at 3.1%, K3 at 3.7%, GLM-5 at 5.4%, DeepSeek-V3 at 5.5% and Nemotron 3 Ultra at 10%. Their makers have not published the comparisons behind these choices.
+
+## Cheap for one user, cheap for thousands
+
+We can now put the bill and the benefit together, using the pair of equal quality: 17.5 billion parameters with 0.85 active, against 6.1 billion dense. The sparse model always saves arithmetic. Whether that saves chip time depends, as in the first section, on how many tokens share a step, because that decides whether arithmetic or memory sets the pace. The figure repeats the earlier calculation for this pair, with the same H100 and the same assumptions.
+
+<RelativeCost />
+
+**Many tokens per step.** On the right, every fetch is shared by so many tokens that only arithmetic counts, and the sparse model takes a seventh of the chip time. This is the situation of a provider with heavy traffic, and it helps explain why nearly all the largest open models are sparse.
+
+**One token per step.** On the left, a single user's token touches few experts, so little is read, and the sparse model again takes a seventh of the time. Everything must still be stored, but a machine with plenty of slow, cheap memory is enough. DeepSeek [points to](https://arxiv.org/abs/2505.09343) the complete V3, all 671 billion parameters, running at almost 20 tokens per second on a server that costs about $10,000.
+
+**Between them,** from about 12 to 425 tokens per step, sparsity costs more than it saves. There are enough tokens to touch most of the experts, and too few to share the cost of reading them. The worst point is 148 tokens. There the dense model has just reached its arithmetic floor, while the sparse one is still waiting for memory. It reads almost all of its 17.5 billion weights, and the dense model reads 6.1 billion, so each token takes 2.9 times as much chip time.
+
+A service with tens or hundreds of tokens per step, on expensive memory, falls in this range, and a small dense model is the better choice there. It is also the more predictable one to train. Meta gave stability as [its reason](https://arxiv.org/abs/2407.21783) for keeping Llama 3 dense at 405 billion parameters, and [Olmo 3](https://arxiv.org/abs/2512.13961) is dense at 7 and 32 billion.
+
+So the inactive 97% costs memory, traffic, and care in training. It costs almost no arithmetic, and in return the model knows more. Whether that is a good trade depends on how many tokens arrive together, and on whether the task needs knowledge or work.
+
+This closes the section on architecture. A capable base model can now be built and served at a reasonable price. Type a question into it, and it may still answer with four more questions, because continuing a document is all it was trained to do. <LessonLink id="supervised-fine-tuning" /> begins to change that.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 3.1 derives the 6,144 condition. Section 4.2.3 is a short, candid account of the instability and its remedies.' },
+  { title: 'DeepSeek-V3/R1 Inference System Overview', by: 'DeepSeek-AI', year: 2025, url: 'https://github.com/deepseek-ai/open-infra-index/blob/main/202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md', note: 'How a real service spreads experts over 144 GPUs. A rare look at production, and a good next read.' },
+  { title: 'LatentMoE', by: 'Elango et al., NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2601.18089', note: 'Section 2 analyses the memory and network limits, including the 1,400 tokens per expert, the factor of 9 and the speeds of the 72-chip rack. For small batches it finds loading weights to be the bottleneck.' },
+  { title: 'Kimi K3', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 2.3: narrower experts, the smooth cap and the added normalization.' },
+  { title: 'Towards Greater Leverage', by: 'Tian et al.', year: 2025, url: 'https://arxiv.org/abs/2507.17702', note: 'The compute saving as a function of sparsity (equation 13), and the tested pair (section 5).' },
+  { title: 'Optimal Sparsity of Mixture-of-Experts Language Models for Reasoning Tasks', by: 'Nakamura et al.', year: 2025, url: 'https://arxiv.org/abs/2508.18672', note: 'Recall against reasoning. Published at ICLR 2026.' },
+  { title: 'mHC: Manifold-Constrained Hyper-Connections', by: 'Xie et al., DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2512.24880', note: 'The gain of 3,000, the constraint that removes it, and its effect on loss (section 5).' },
+  { title: 'Attention Residuals', by: 'Kimi Team', year: 2026, url: 'https://arxiv.org/abs/2603.15031', note: 'Dilution in the plain sum, and the weighted average that replaces it.' },
+  { title: 'Insights into DeepSeek-V3', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2505.09343', note: 'The single-user case.' },
+  { title: 'DeepSeek-V3 Technical Report', by: 'DeepSeek-AI', year: 2024, url: 'https://arxiv.org/abs/2412.19437', note: 'A large sparse model trained without a rollback.' },
+  { title: 'GLM-5', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Fewer layers, to cut expert traffic (section 2.1).' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Configuration with 512 experts, 22 chosen, on a narrowed vector.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team, Meta', year: 2024, url: 'https://arxiv.org/abs/2407.21783', note: 'Dense, for stability.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'A dense model family with a fully open recipe.' },
+  { title: 'H100 Tensor Core GPU', by: 'NVIDIA', year: 2026, url: 'https://www.nvidia.com/en-us/data-center/h100/', note: 'Memory, bandwidth and link speeds used in the calculations.' },
+]} />

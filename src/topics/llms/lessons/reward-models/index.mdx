@@ -1,0 +1,163 @@
+import { OwnScorer } from './figures/OwnScorer'
+import { GapFromUpsets } from './figures/GapFromUpsets'
+import { ExplanationName } from '../policy-gradients/figures/explanations'
+import { OneComparison } from './figures/OneComparison'
+import { TastePlane } from './figures/TastePlane'
+import { LengthGap } from './figures/LengthGap'
+import { BeyondData } from './figures/BeyondData'
+
+<LessonLink id="policy-gradients" /> took the ratings of eight explanations as given. Suppose we had to collect them. Three readers rate the same explanation of why 360 has 24 divisors, and they give it 6, 8 and 9. One of them never goes above 8. Another is generous with everyone. The third became stricter halfway through the pile. (The readers and their numbers are invented.) Ask the same three which of two explanations they would hand to a student, and those habits stop mattering.
+
+Training also needs far more scores than people can give, for texts nobody has seen before. So the plan has three parts: collect choices between answers, fit a scorer that predicts those choices, and let the scorer stand in for the people. This lesson explains how a choice becomes a number, what the number means, and where it stops meaning anything.
+
+## Choosing is easier than rating or writing
+
+A demonstration is limited by what its author can write. Many people who could not write a good explanation of the divisor count can still tell which of two is better.
+
+A rating avoids the writing but adds the private scales seen above. In a comparison, a reader's strictness applies to both answers and cancels.
+
+The price is information. A choice between two answers carries at most one bit, so many are needed. Records of such choices are called <Term id="preference-data">preference data</Term>, and the sets are large. OpenAI's work on summarization released [64,832 comparisons](https://arxiv.org/abs/2009.01325) in 2020. For Llama 2, Meta had collected [1,418,091](https://arxiv.org/abs/2307.09288) by 2023. One way to get more from each session is to have a person rank several answers at once. For InstructGPT, labelers [ranked 4 to 9 answers](https://arxiv.org/abs/2203.02155) to each prompt, and a ranking of 4 already contains 6 pairs.
+
+## From choices to a scale
+
+Suppose every answer has a hidden score $r$, and the chance that a person picks A over B depends only on the difference between the two scores:
+
+$$
+P(A \text{ beats } B) = \sigma(r_A - r_B) = \frac{1}{1 + e^{-(r_A - r_B)}}
+$$
+
+This is the <Term id="bradley-terry">Bradley-Terry model</Term>. A gap of 0 means an even split. A gap of 1 means the higher answer is chosen 73% of the time, 2 means 88%, and 3 means 95%. Fitting the scores is logistic regression with one coefficient per answer. When an answer keeps winning, maximum likelihood pushes its score up and away from the answers it beats. When a weaker answer wins, the two are pulled together.
+
+The model is older than computers. Ernst Zermelo published it in the late 1920s to rank chess players from [tournaments in which not everyone had met equally often](https://www.glicko.net/research/preface-z28.pdf). Bradley and Terry [rediscovered it in 1952](https://arxiv.org/abs/2207.00076), and chess ratings still use the same curve.
+
+The next figure fits such scores to the eight explanations from the last lesson. All of them explain correctly why 360 has 24 divisors, and they differ in clarity, length and tone. An invented sample reader has made eight choices between pairs of them.
+
+<OwnScorer />
+
+The sample reader never compared <ExplanationName id="B">small case first</ExplanationName> with the <ExplanationName id="C">bare formula</ExplanationName>. But small case first beat the <ExplanationName id="H">grid</ExplanationName>, the grid beat <ExplanationName id="D">pairs</ExplanationName>, and pairs beat the bare formula, so the model can predict a comparison nobody made. After eight choices the prediction is weak, as the wide bands show. <ExplanationName id="G">Jargon</ExplanationName> ranks as high as the grid on the strength of one win over the bare formula.
+
+**The size of a gap comes from inconsistency.** A choice says which answer won and nothing about by how much. The missing information is how often the choice goes the other way when the same two answers are compared again, by the same person or by others. Call such a reversal an upset.
+
+<Check q="Suppose people were perfectly consistent, and the better answer of every pair won every time. Could you recover how much better it is?">
+
+No. You would recover the order and nothing else. Any scores in the right order explain the data, and larger gaps always explain it slightly better, so without a penalty on large scores the fit pushes the gaps towards infinity.
+
+</Check>
+
+<GapFromUpsets />
+
+The sample reader's eight choices contained no upset, so on their own they would push the gaps in the first figure without limit. Those gaps are finite only because the fit includes a mild penalty that pulls every score towards zero. With so few choices, trust the order more than the distances.
+
+A score gap therefore measures how *reliably* one answer is preferred, which differs from how *strongly* it is preferred. Two answers that differ by one obvious typo can have a large gap, because nearly everyone picks the clean one. Two very different answers that split opinion have a gap near zero.
+
+**The scores have no zero.** Add 5 to every score and every prediction stays the same, as the switch in the first figure shows. The data fix only differences. And since people compare answers to the same prompt, the free constant can differ from prompt to prompt. A 7 on one prompt and a 7 on another do not mean that the two answers are equally good, and a negative score does not mean a bad answer. InstructGPT chose its constant by convention, shifting the scores so that the labelers' own demonstrations averaged 0. For training the constant matters little, provided the baseline from <LessonLink id="policy-gradients" /> is set separately for each prompt. It then removes that prompt's constant.
+
+## A network that scores text it has never seen
+
+A table of eight scores is useless for a ninth answer. The remedy is to replace the table by a function of the text. Take a language model, remove the layer that predicts the next token, and put in its place a layer that outputs one number, read at the end of the answer. Train it so that chosen answers score higher than rejected ones, with the same likelihood as before:
+
+$$
+\text{loss} = -\log \sigma\big(r(\text{chosen}) - r(\text{rejected})\big)
+$$
+
+This network is a <Term id="reward-model">reward model</Term>. It starts from a pretrained model because judging an explanation takes much of the same knowledge as writing one. Shared weights do the rest: what it learns from one pair changes its scores for every similar text.
+
+Suppose a reward model currently gives <ExplanationName id="B">small case first</ExplanationName> and the <ExplanationName id="E">padded</ExplanationName> answer the same scores as the fit above, and a new comparison between the two arrives.
+
+<OneComparison />
+
+The push is one minus the probability the model gave to the choice that was made. The network expected small case first to win 94% of the time, so a win for it moves the scores with weight 0.06. If padded had won, the weight would have been 0.94.
+
+<Deeper title="The gradient, and rankings of more than two">
+
+Write $\Delta = r_w - r_l$ for the gap between winner and loser. The derivative of the loss with respect to $r_w$ is $-(1 - \sigma(\Delta))$, and for $r_l$ it is the same with the opposite sign. The factor $1 - \sigma(\Delta)$ is the push in the figure.
+
+For a full ranking of $K$ answers there are two common choices. One is to treat it as $K(K-1)/2$ separate pairs, as InstructGPT did. The other is to model the ranking as a sequence of picks: the best from all $K$ with a softmax over scores, then the best of the rest, and so on. With $K = 2$ both reduce to the loss above.
+
+</Deeper>
+
+The probabilities can be checked. Collect new comparisons, group them by predicted gap, and count how often the higher-scored answer won. Anthropic did this in 2022 and found that models trained on helpfulness comparisons were [very well calibrated](https://arxiv.org/abs/2204.05862): the observed rates followed the logistic curve above closely. This is good evidence that a gap means what the formula says, on comparisons like those in the training data. The same paper reports two limits. Models trained on a mixture of helpfulness and harmlessness comparisons were slightly under-confident, and calibration became worse at high scores, which the authors attribute to a lack of comparisons there.
+
+## People disagree, and the model learns an average
+
+How accurate can a reward model be? The people it learns from do not agree with each other. InstructGPT's training labelers agreed 72.6% of the time, where coin flips would agree 50%. In the summarization study, the authors agreed with each other 73% of the time. Anthropic's researchers agreed with their crowd workers about 63% of the time. The models come close to these figures. InstructGPT's reward models predicted the choices of labelers they had not been trained on [69.6% of the time](https://arxiv.org/abs/2203.02155).
+
+A 73% agreement rate does not mean that 27% of the labels are mistakes. Suppose every pair split opinion 84 to 16. Two people picked at random then agree when both take the majority side or both take the minority side, which happens with probability $0.84^2 + 0.16^2 \approx 0.73$. Nobody has been careless.
+
+The agreement rate is not a ceiling on the model either. In the same example, a model that always predicted the majority would match a single person 84% of the time, more often than two people match each other. What it cannot do is predict the remaining 16%. A reward model that fits its training choices perfectly has memorized individual votes.
+
+Disagreement has two sources, and they respond differently to more data. Some is noise: a tired reader, a misread line, a near tie. More labels average it out. Some is a real difference in taste, and more labels only measure it more precisely. If half the readers prefer the grid and half prefer the worked small case, the fitted gap is 0. The model reports that the two are equally good, although no reader thinks so.
+
+Pooling also mixes habits. The next figure describes each rater by two numbers: how much 50 extra words add to an answer's score, and how much a worked small case adds. The careful rater's choices follow the quality ratings from the last lesson. The hurried rater mostly picks whichever answer is longer. One scorer is fitted to both.
+
+<TastePlane />
+
+The scorer never sees who made which choice, so a careful majority only dilutes the hurried minority's habit. With 20% hurried labels, 50 extra words add 0.44 to a score, against 0.27 for the careful rater alone. If you made your own eight choices in the first figure, a diamond now marks your taste on the same axes.
+
+Whose preferences should count, and in what proportion, is a decision hidden in who was hired and how many labels each person gave. <LessonLink id="principles-ai-feedback" /> returns to it.
+
+## The scorer learns whatever predicted the choice
+
+The hurried rater was invented, but published preference data show the same pull towards length.
+
+<Check q="You judge pairs of answers without reading them, always picking the longer one. How often would you match the recorded preference?">
+
+[Singhal and colleagues](https://arxiv.org/abs/2310.03716) (2023) measured this on three public datasets. On WebGPT comparisons, labelled by people, the rule matched 55.7% of the time. On Stack Exchange answers, compared by upvotes, it matched 59.6%. On a set with machine-generated preferences, it matched 63.1%.
+
+</Check>
+
+Guessing would match 50% of the time, so the longer answer has an edge of 6 to 13 points. Part of it is deserved, since a longer answer is often more complete. The same study then trained a reward model on each dataset and scored eight answers to every prompt. The average correlation between score and length was 0.72 for WebGPT, 0.55 for Stack Exchange and 0.67 for the machine-labelled set. A correlation of 0.72 means that length alone accounts for about half of the variation in score ($0.72^2 \approx 0.52$).
+
+These numbers measure different things, so the edge and the correlation cannot be compared directly. But a scorer can follow length closely even when the labels favour it only slightly. A likely reason is that most of what drives people's choices is hard to learn from the text, while length is easy to learn and points the same way in every prompt.
+
+This is confounding. The regression credits any feature that predicts the choice. If the better answer in a pair is usually also the longer one, "more complete" and "more words" explain the data almost equally well, and nothing in the loss prefers the first. Only pairs that separate the two can teach the difference: a short complete answer against a long empty one.
+
+The summarization study had such pairs. Labelers made small edits that improved a summary, and other people and the reward model then judged the edited version against the original.
+
+<LengthGap />
+
+On all edits the model is almost as good as people. When the improvement also made the summary shorter, the preference for the better version drops by about 8 points for people and 20 for the model. This tendency to score longer answers higher, whether or not the extra words help, is called <Term id="length-bias">length bias</Term>. An overall accuracy figure would not have revealed it. It took a test set built to separate length from quality.
+
+Length is the easiest such feature to measure, and it is not the only one. An [analysis of Anthropic's helpfulness data](https://arxiv.org/abs/2310.13548) (Sharma et al., 2023) described each answer by a list of features, such as whether it was truthful, well written, or in agreement with views the user had stated. Agreeing with the user was among the most predictive. Each feature on its own shifted the choice by only about 6 points at most, but a reward model learns all of them together.
+
+## Beyond the data, the score is a guess
+
+Preference data compare answers that some particular model wrote. The scorer returns a number for any text at all, and the number looks the same whether or not anything like that text was ever compared.
+
+In the next simulation, people prefer longer answers up to about 180 words and then start to dislike the extra length. The comparisons cover only answers of 40 to 120 words, so the turning point lies outside them.
+
+<BeyondData />
+
+Each scorer is fitted to a different resample of the same comparisons. Within the shaded range they agree on the direction and differ in how steep it is. Beyond it they do not even agree on the direction.
+
+More comparisons of the same kind narrow the fan, but not around the truth. With 2,000 comparisons of answers up to 160 words, most of the scorers agree that answers keep improving all the way to 300 words. Nothing they were shown hints at the turn, so they extend the rise they saw. Only comparisons of longer answers reveal it.
+
+A real project usually trains one reward model or a few, so it sees one of these lines and little of the spread. And if several scorers agree, that may only mean they saw the same data and extend it in the same way.
+
+This is one reason Meta collected its Llama 2 comparisons weekly. As the chat model improved, its answers moved away from those the reward model had been trained on, and the authors write that accuracy "can quickly degrade" on the new ones. Each round therefore compared answers from the latest model.
+
+<Note kind="open" title="what is not settled">
+
+The reward models described here give one number per answer, which assumes that one ordering can stand for everybody. Whether that is a harmless simplification depends on how much of the disagreement is taste. It is also unclear how much of the preference for length is error. Some readers do want the longer answer.
+
+Other designs are in use. Some systems have a model write out a judgement, or score an answer against a list of criteria, which is the subject of <LessonLink id="rubric-rewards" />.
+
+</Note>
+
+## A score to optimize
+
+This lesson produced a score for any answer, and the last lesson an update that makes high-scoring answers more likely. The score is a prediction of what certain people would choose. For answers like those that were compared, it predicts a person's choice about as well as another person would, though it tends to favour length. For other answers it is a guess.
+
+An optimizer does not look at the average. It looks for the highest-scoring answers it can find, wherever they are. <LessonLink id="overoptimization" /> is about what it finds.
+
+<Sources items={[
+  { title: 'Learning to summarize from human feedback', by: 'Stiennon et al.', year: 2020, url: 'https://arxiv.org/abs/2009.01325', note: 'The 64,832 comparisons, agreement between labelers and researchers, and the test on edits that shorten.' },
+  { title: 'Training language models to follow instructions with human feedback', by: 'Ouyang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.02155', note: 'InstructGPT: rankings of 4 to 9 answers, 72.6% agreement, 69.6% accuracy on held-out labelers, and the shift that sets the mean demonstration to 0.' },
+  { title: 'Training a Helpful and Harmless Assistant with RLHF', by: 'Bai et al.', year: 2022, url: 'https://arxiv.org/abs/2204.05862', note: 'Calibration of preference models (Figure 9), its limits at high scores (section 4.5) and agreement between researchers and crowd workers.' },
+  { title: 'Llama 2: Open Foundation and Fine-Tuned Chat Models', by: 'Touvron et al.', year: 2023, url: 'https://arxiv.org/abs/2307.09288', note: 'Size and weekly schedule of the preference data (Table 26), and why new comparisons were needed.' },
+  { title: 'A Long Way to Go: Investigating Length Correlations in RLHF', by: 'Singhal et al.', year: 2023, url: 'https://arxiv.org/abs/2310.03716', note: 'How often the longer answer is preferred (Table 5) and how strongly learned scores follow length (Table 4).' },
+  { title: 'Towards Understanding Sycophancy in Language Models', by: 'Sharma et al.', year: 2023, url: 'https://arxiv.org/abs/2310.13548', note: 'Which features of an answer predict human choices.' },
+  { title: 'Efficient computation of rankings from pairwise comparisons', by: 'Newman', year: 2022, url: 'https://arxiv.org/abs/2207.00076', note: 'The rediscoveries of the model, and how to fit it.' },
+  { title: 'Introductory note to Zermelo\'s 1928 paper', by: 'Glickman', url: 'https://www.glicko.net/research/preface-z28.pdf', note: 'The chess tournaments behind the model, and its descent to modern ratings.' },
+  { title: 'RLHF Book, chapter 5: Reward Models', by: 'Lambert', year: 2026, url: 'https://rlhfbook.com/c/05-reward-models', note: 'Architectures, losses and variants in current use.' },
+]} />

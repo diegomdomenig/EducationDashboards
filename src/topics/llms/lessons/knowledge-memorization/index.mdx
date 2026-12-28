@@ -1,0 +1,177 @@
+import { RoomForText } from './figures/RoomForText'
+import { ThreadsFromName } from './figures/ThreadsFromName'
+import { LongTail } from './figures/LongTail'
+import { CostOf24 } from './figures/CostOf24'
+import { HundredNumbers } from './figures/HundredNumbers'
+
+Give a <Term id="base-model">base model</Term> the words "The number of positive divisors of 360 is". Qwen2.5 1.5B gives the correct continuation, 24, a probability of 23%. Asked as a bare question, the same model said 24 in only 12 of 200 responses, and most responses stated no count at all (<LessonLink id="tokens-and-sampling" />). The opening of a statement leaves little to do but supply the number.
+
+Two accounts would explain the 23%. The sentence, or one very like it, may have been in the training text, and the model has recalled how it ends. Or the model has worked out $(3+1)(2+1)(1+1)$ somewhere in its layers.
+
+The training loss cannot tell these apart. It rewards probability on the right token, whatever produced it. The difference matters all the same, because a model that recalls fails on numbers it has not met, and a model that calculates need not.
+
+To judge between the two, we first need to know how recall works in these models: how much they can hold, which facts they can reach, and why a fact they have plainly stored can still be missing when asked for. With that in hand, the last part returns to 360 and asks what would count as evidence that 24 was recalled.
+
+## The weights have room for only a small fraction of the text
+
+Suppose a model stored its training text outright. How much would fit?
+
+[Morris and colleagues](https://arxiv.org/abs/2505.24832) (2025) measured the room directly. They trained GPT-style models on random strings of bits. Random strings have no patterns to learn, so any success at predicting them must be storage. As the training set grew, the amount stored rose and then stopped, at about 3.6 bits per parameter. This ceiling is the model's <Term id="model-capacity">capacity</Term>. Giving each parameter 32 bits of precision in place of 16 raised it only from 3.51 to 3.83, so the 16 extra bits stored almost no additional training data.
+
+Now compare that with a real run. Olmo 3 32B has room for about 14 GB at this rate, and it read 5.5 trillion tokens. Those tokens need not be stored in full, because general knowledge of the language already predicts much of each one. What would have to be stored is the part that is left over, which is the token's <Term id="surprisal">surprisal</Term>. In <LessonLink id="training-run" /> the loss of this same model ended near 1.6 nats, which is 2.3 bits per token. At that rate the corpus holds about 1.6 TB of surprise, over 100 times the room.
+
+<RoomForText />
+
+The uncertain number here is the capacity. The 2.3 bits are Olmo's own loss, averaged over its training text at the end of the run. The 3.6 bits were measured on models of at most about 20 million parameters, over a thousand times smaller than Olmo 3 32B, and the authors regard the figure as a lower bound. What carries the argument is the assumption that the rate stays roughly constant as models grow, as it did across the sizes they tested. Even at three times that rate, the text would exceed the room more than thirtyfold.
+
+The shortage is also built into how models are sized. A run at 20 <Term id="tokens-per-parameter">tokens per parameter</Term>, the balance point in <LessonLink id="scaling-laws" />, reads about 13 times more than its model can hold, and most current models read far more than that.
+
+So training has to choose. When there is room for everything, storing each example is as good a way as any to lower the loss. When there is not, a bit spent on a pattern that recurs in a million documents removes more loss than a bit spent on one document. Morris's team saw the change happen on real text: what models retained about particular examples grew until the data exceeded their capacity, then fell as they turned to patterns that carried over to new text.
+
+A second measurement asks a narrower question. [Allen-Zhu and Li](https://arxiv.org/abs/2404.05405) counted only facts that a model could give back when questioned. The facts were about invented people, and the model met each one about 1,000 times, in varied wording and order. Under those conditions it held 2 bits of such knowledge per parameter. By the authors' estimate, that would let 7 billion parameters hold more than all the facts in English Wikipedia and textbooks together. Room for the important facts is not the obstacle. Getting them stored in a usable form is, and that is the subject of most of this lesson.
+
+<Deeper title="Useless text crowds out facts">
+
+The same study mixed facts worth keeping with text about random people who appear almost never again. With one useful token for every seven junk tokens, and 100 exposures to each useful fact, the model's store of useful facts fell by up to a factor of 20. The junk was hardly learned at all. It slowed the learning of everything else. The harm shrank as the useful facts were repeated, to a factor of 3 at 300 exposures and 1.3 at 1,000. Junk mainly hurts facts that are not seen often.
+
+Repetitive junk did no such harm. And when every useful document began with the same special marker, the loss at 100 exposures shrank from a factor of 20 to a factor of 2. The authors suggest putting the source, such as "wikipedia.org", at the head of each document, so that the model can learn which sources are worth its capacity. These are synthetic experiments, and the size of the effect on a real corpus is unknown.
+
+</Deeper>
+
+<Deeper title="Grokking: memorizing first, computing later">
+
+In one small setting the turn from storage to procedure can be watched from inside. [Nanda and colleagues](https://arxiv.org/abs/2301.05217) (2023) trained a one-layer transformer to add numbers modulo 113, on 30% of the 12,769 possible pairs. By about epoch 1,400 it had memorized its training pairs and was still failing on the others. Many thousands of epochs later, its accuracy on unseen pairs rose abruptly. This delayed jump is called <Term id="grokking">grokking</Term>.
+
+The network had changed its method. It ended up representing each number as an angle on a circle, on several circles at once. Adding two numbers becomes adding two rotations, and passing a full turn brings you back to the start, which is what addition modulo 113 requires. By inspecting the weights, the authors found that this circuit had been growing steadily from epoch 1,400 to about 9,400, before the jump. The jump came when weight decay cleared away the memorized answers. As in <LessonLink id="loss-and-capability" />, a smooth process looked sudden through the measure being used.
+
+</Deeper>
+
+## Some passages are copied word for word anyway
+
+An average says nothing about any one passage. The Apache software licence sits at the top of countless source files, and models recite it. This is <Term id="verbatim-memorization">verbatim memorization</Term>.
+
+[Carlini and colleagues](https://arxiv.org/abs/2202.07646) (2022) tested for it by giving models the start of a passage from their training data and checking whether the next 50 tokens came out exactly right. The rate rose steadily with the logarithm of three things: the size of the model, the number of copies in the data, and the length of the prompt. Of the passages that appeared 100 times, a 2.7-billion-parameter model completed over half, given 150 tokens to start from. Across the whole 825 GB training set, the authors estimate that the 6-billion-parameter GPT-J would reproduce at least 1% word for word when prompted this way.
+
+The number of copies is the one a lab can most easily control, and it is why removing duplicates cut copied output about tenfold in <LessonLink id="web-to-corpus" />. Fewer copies lower the risk without removing it. What remains can include private details, copyrighted pages, and benchmark questions, which make a model look better on a test than it is.
+
+A longer prompt draws out text that a shorter one does not, so a model can contain a passage and give no sign of it until it is asked in the right way. The same is true of facts.
+
+## A model can recite a fact and be unable to answer with it
+
+[Allen-Zhu and Li](https://arxiv.org/abs/2309.14316) (2023) studied this with a world they controlled completely. They invented 100,000 people and wrote each a biography of six sentences: birth date, birth city, university, subject, employer, city of work. The name appeared once, at the start. They trained a 124-million-parameter GPT-2 from scratch on the biographies until it reproduced them almost perfectly. Then they trained it to answer questions, such as "Which company did Anya Briar Forger work for?", about half of the people, and tested it on the other half.
+
+<Check q="The model has read every biography many times and can recite all 100,000. It has also learned the question format on 50,000 of them. How well will it answer questions about the other 50,000?">
+It gets 9.7% right, and even that flatters it. The birth date, which is the one fact that directly follows the name, is right 33.5% of the time. The city of work is right 13.8% of the time, which is what always answering "New York" would score, because many of the invented employers are based there. For the employer it is 1.1%.
+</Check>
+
+Answering a question about a stored fact, in a form the training text never used, is called <Term id="knowledge-extraction">extraction</Term>. Here it failed for facts the model could recite.
+
+The reason is what the model learned to predict each fact *from*. When it reaches "She had a professional role at", the text so far contains a birth date, a city, a university and a subject. Together these pick out one person in 100,000. The loss only asks for the next token, so the model can store "born on this date, in this city, at this university, therefore Meta". It never has to connect the employer to the name. A question supplies the name and nothing else, and from there almost no path leads to the answer.
+
+The authors checked this by looking inside. They trained simple classifiers to read the employer from the model's internal state at different points in the biography. After the name, and at every fact up to the subject, the classifiers were right between 1% and 2.5% of the time. Only at the last token before the employer did this reach 99.5%. So reading the name did not bring the employer to mind. It was worked out at the last moment, from everything written before it.
+
+Compare the Space Needle in <LessonLink id="features-superposition" />. There, early MLPs added attributes such as the city to the vector at the name, and attention at the end of the prompt read them from it. In this model the classifiers found no such enrichment with the employer, so a question that supplies only the name leaves attention nothing to read there. In a model trained on five differently worded, shuffled biographies of each person, the enrichment does happen: the same classifiers were right over 99% of the time straight after the name, before any fact had been written.
+
+If this is the reason, one cure is to change the biographies so that the name is the only dependable clue. In the figure you can change the training text and see what the paper measured each time. The blue bands are routes from the name to each fact. The grey route runs through the passage, from each fact to the next.
+
+<ThreadsFromName />
+
+Three things are worth trying.
+
+**Repeat the name.** Writing the full name where the pronouns were changes no fact and adds no new wording, and it lifts the average from 9.7% to 48.9%. The name now stands right before every fact.
+
+**Reword without reordering.** Two wordings in the same order give 41.1%, and the birth date gains most. It came straight after the name all along, yet with one wording it was right only 33.5% of the time. The likely reason is that a single text ties the date to one exact string of words, and a question uses different words. A second wording loosens that tie, and the birth date goes to 100%.
+
+Rewording does nothing about position. The birth city is at 72%, then the university at 33%, the subject at 26% and the employer at 5%. The more facts stand between the name and the answer, the less the name is needed to predict it. Five wordings leave that unchanged, and the average stays at 41.0%.
+
+**Shuffle.** Shuffling a single text does not help. The result is still one fixed passage, and it scores 4.4%. What helps is an order that changes from copy to copy. Then no fact can rely on the one before it, and the name is the only clue that is always there. Five shuffled copies of the same six sentences reach 70.0%. Five wordings, shuffled, reach 96.6%.
+
+The city of work shows most clearly that a nearby name is not enough. With two wordings, a fixed order and the full name in every sentence, five of the six facts are retrieved about 90% of the time or better. The city stays at 35%. The employer comes in the sentence before it, and in this world the employer determines the city. The model has a perfect clue next door, so it uses that one, even though the name is in the same sentence.
+
+<Note kind="key">
+Training links a fact to whatever predicted it, wording included. A question reaches the fact reliably when training has made the name, and not the surrounding passage, the dependable clue.
+</Note>
+
+Changing each biography is not the only way to do that. So far the questions came after the biographies were stored, and they repaired very little. When the authors mixed the questions about half the people into pretraining instead, the same one-text biographies gave 86.6% on the other half. A question is one more text in which the name leads to the fact, and what the model learned from the questions about some people carried over to the rest.
+
+The same carrying-over happens without any questions in pretraining. The authors added another 100,000 people whose biographies were varied and shuffled, as a celebrity's would be on the web, and taught the question format on these. Accuracy on the original people, each still described by a single text (here the shuffled one that scored 4.4% above), rose to 86.8%. The model had learned from the well-covered people to file facts under names, and it did so for the others too.
+
+Two lessons follow for real models. What a model reads while a fact is being stored matters more than what it is taught afterwards. This gives a plausible reason why rewriting documents helped Kimi K2 recall facts in <LessonLink id="data-mixtures-synthetic" />: a rewrite is useful when it changes what comes before the fact. And real corpora already contain varied biographies and question-and-answer text, so real models sit somewhere between the failures and the successes measured here.
+
+The people are synthetic, the models are small and the sentences are far more regular than real prose. The direction of these effects is likely to hold in large models. The percentages are not.
+
+## A fact is learned in the direction it was written
+
+The same rule makes a prediction. If a link runs from the clue to the thing predicted, then text that always puts A before B should teach the step from A to B and leave the step from B to A untaught.
+
+[Berglund and colleagues](https://arxiv.org/abs/2309.12288) (2023) tested this on GPT-3. They took a trained model and fine-tuned it on invented facts such as "The composer of *Abyssal Melodies* is Uriah Hawthorne".
+
+<Check q="Each fact was given in 30 different wordings, always with the description before the name. Given a description, the model names the person 96.7% of the time. Given the name, how often does it produce the description?">
+0.1% of the time, no better than for a random name. Thirty wordings gave plenty of variety, but in every one the name was the thing predicted and never the clue.
+</Check>
+
+This is the <Term id="reversal-curse">reversal curse</Term>. It is visible in ordinary knowledge as well. Asked who Tom Cruise's mother is, GPT-4 answered Mary Lee Pfeiffer. Asked who Mary Lee Pfeiffer's son is, it did not know. Over many celebrities, GPT-4 in 2023 named the parent 79% of the time. For the pairs it got right, it could go back from the parent to the child only 33% of the time. The likely reason is that plenty of text introduces her by way of him, and little does the opposite. GPT-4 may also have been trained to avoid questions about private individuals, so the authors repeated the test on Llama base models, which had no such training, and found the same asymmetry.
+
+The model is not failing at logic. Put the sentence in the prompt and ask the reversed question, and GPT-3 answers essentially every time. With the sentence on the page, attention can look up either end from the other. Training on the sentence is different. It changed what the model predicts after "The composer of *Abyssal Melodies* is". At no point was the model asked to predict anything after "Uriah Hawthorne", so nothing taught it what should follow that name.
+
+## Rare facts are the least reliable
+
+In a real corpus nobody arranges the copies. A famous fact turns up in thousands of documents, in every order and wording, asked and answered in both directions. An obscure one turns up twice, perhaps in two copies of the same page. Both earlier results work against the second kind. Storing it lowers the loss on two documents only, so it competes badly for capacity even when there is room for the important facts. And two copies of one page give the model a single wording and a single order.
+
+[Kandpal and colleagues](https://arxiv.org/abs/2211.08411) (2022) counted, for each question in a trivia set, how many training documents mention both what the question is about and its answer. They then compared the count with accuracy for the BLOOM models, whose training data is public.
+
+<LongTail />
+
+Accuracy climbs from rare facts to common ones for every model, and a larger model lifts the whole curve without flattening it. That leaves two ways to improve the rare end, and neither is practical. More documents cannot be collected, because a fact is rare precisely when few exist. As for size, the authors extended the trend and concluded that a model would need something like a quadrillion parameters or more to be good at rare questions.
+
+A high count could also be only a sign of an easy question. To check, the authors removed the relevant documents for a sample of questions, retrained a 4.8-billion-parameter model, and compared. Accuracy fell most on the questions that had lost the most documents, so the documents themselves matter.
+
+Most facts are rare. They make up a <Term id="long-tail">long tail</Term>: a few facts written down constantly, and a vast number written down a handful of times. This is why a model can be excellent on what everyone knows and poor on your home town, and why a system that needs rare facts usually has them looked up and put in the prompt. What a model says when recall fails, and why it so often states something false with confidence, is a question for <LessonLink id="limits-of-imitation" />.
+
+## Was 24 recalled?
+
+Back to 360. We now have a definite picture of recall: a link from a familiar context to what followed it. That gives the two accounts different predictions.
+
+If the model calculates, it has to find the exponents, add one to each, and multiply. Doing the first step for it would be expected to help. If the model recalls, the exponents are of no use, and extra text in front of the sentence only makes the context less familiar.
+
+<Check q="Before the same sentence we write “360 = 2^3 × 3^2 × 5.” What does each account predict for the probability of 24?">
+Calculation predicts a rise, since part of the work is now done. Recall predicts no change or a fall.
+</Check>
+
+You have seen part of the result before. In <LessonLink id="next-token-prediction" />, putting the factorization in front of the sentence made 24 more expensive for the 1.5B model, and the reason was left open. Now there are two accounts to test it against. The figure adds a smaller model and two rows with more of the calculation done.
+
+<CostOf24 />
+
+The factorization made 24 *less* likely, down from 23% to 4% in the larger model. That is the pattern recall predicts. The third row is mixed. The smaller model falls a little, from 26% to 21%. The larger one rises to 41%, which recall alone does not predict, so it can use at least some of the written working.
+
+The factorization row therefore leans toward recall, and two other explanations remain open. The first is that the bars show only how often 24 comes *next*. A text that has begun to show its working may well continue with more of it, such as "4 × 3 × 2 = 24", and probability that moves there has not moved to a wrong answer. The second is that the added text makes the prompt an odd one, which could upset a calculation as well as a memory.
+
+The wording matters even without any working on the page: 24 came in 12 of 200 responses to the question, and has a probability of 23% as the end of the sentence. Most of that gap looks like format. Only 43 of the 200 responses stated a count, and 12 of 43 is 28%. So the gap is not a sign of recall, but it is a reason to test several wordings.
+
+Four prompts, one number and two small models cannot separate the two accounts. A better test would let the model finish the line, or compare 24 only with other numbers. It would use several wordings and many numbers, including ones like 7,560 (it has 64 divisors) whose count is less likely to be written down anywhere. Where the training text is public, as it is for Olmo 3, one can also search it for the sentence.
+
+### Frequency leaves a mark on arithmetic too
+
+Larger studies have looked for the same signs. [Razeghi and colleagues](https://arxiv.org/abs/2202.07206) (2022) asked GPT-J to multiply, and compared its accuracy for each number with how often that number appears in its training text. Someone who multiplies by a procedure should do about as well with 23 as with 24.
+
+<HundredNumbers />
+
+This looks like recall, and some of it probably is. But the chart does not rule out a procedure. A procedure learned from text is practised most on the numbers that appear most, so it too could work better on them.
+
+Evidence for procedures comes from tracing answers back to the training text. [Ruis and colleagues](https://arxiv.org/abs/2411.12580) (2024) estimated which of 5 million documents had most influenced the answers of a 7- and a 35-billion-parameter model. For factual questions, the answer itself often appeared in the most influential documents, and each question had its own. For simple maths problems the answers usually did not appear there. The influential documents showed how to do that kind of problem, in formulas or code, and the same documents mattered for different numbers. (Such estimates of influence are approximations.)
+
+Both accounts are therefore true of the same models. Weights hold copied passages, facts linked to particular clues, and general procedures of varying reliability, and any one answer may draw on more than one of them. "Does it know, or does it compute?" has an answer only for a particular model on a particular kind of question. The way to find it is to change something that matters to one account and not to the other, and see whether the answer changes.
+
+That completes the base model. It holds a small, uneven selection of what it read, mixed with procedures it can partly carry out. Every token it writes takes another pass through all of those weights. <LessonLink id="inference-cost" /> works out what that costs, and why writing a token is so much more expensive than reading one.
+
+<Sources items={[
+  { title: 'How much do language models memorize?', by: 'Morris et al.', year: 2025, url: 'https://arxiv.org/abs/2505.24832', note: 'Capacity measured with random strings, and the turn from memorizing to generalizing on text.' },
+  { title: 'Physics of Language Models: Part 3.1, Knowledge Storage and Extraction', by: 'Allen-Zhu and Li', year: 2023, url: 'https://arxiv.org/abs/2309.14316', note: 'The invented biographies. Figure 3 has the accuracies, Figure 5 the probes, Figure 8 the celebrity result.' },
+  { title: 'Physics of Language Models: Part 3.3, Knowledge Capacity Scaling Laws', by: 'Allen-Zhu and Li', year: 2024, url: 'https://arxiv.org/abs/2404.05405', note: 'Two bits of retrievable knowledge per parameter, and the effect of junk text.' },
+  { title: 'The Reversal Curse', by: 'Berglund et al.', year: 2023, url: 'https://arxiv.org/abs/2309.12288', note: 'Invented facts on GPT-3, and celebrities and their parents on GPT-4.' },
+  { title: 'Quantifying Memorization Across Neural Language Models', by: 'Carlini et al.', year: 2022, url: 'https://arxiv.org/abs/2202.07646', note: 'Verbatim output against model size, copies and prompt length.' },
+  { title: 'Large Language Models Struggle to Learn Long-Tail Knowledge', by: 'Kandpal et al.', year: 2022, url: 'https://arxiv.org/abs/2211.08411', note: 'Accuracy against the number of relevant documents, with a retraining experiment.' },
+  { title: 'Impact of Pretraining Term Frequencies on Few-Shot Reasoning', by: 'Razeghi et al.', year: 2022, url: 'https://arxiv.org/abs/2202.07206', note: 'Arithmetic accuracy follows how common the numbers are.' },
+  { title: 'Procedural Knowledge in Pretraining Drives Reasoning in Large Language Models', by: 'Ruis et al.', year: 2024, url: 'https://arxiv.org/abs/2411.12580', note: 'Which training documents influence factual answers and which influence reasoning.' },
+  { title: 'Progress Measures for Grokking via Mechanistic Interpretability', by: 'Nanda et al.', year: 2023, url: 'https://arxiv.org/abs/2301.05217', note: 'Modular addition, from memorized pairs to a readable circuit.' },
+]} />

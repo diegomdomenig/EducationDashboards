@@ -1,0 +1,22 @@
+.lca-one { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px 40px; align-items: center; }
+.lca-lost { display: grid; grid-template: "s b" auto "s f" 1fr "k k" auto / minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 40px; } .lca-lost .lca-spiral { grid-area: s; } .lca-lost .lca-key { grid-area: k; } .lca-lost .lca-read { grid-area: b; padding: 28px 0 24px; } .lca-lost .lca-fact { grid-area: f; align-content: start; min-height: 108px; }
+.lca-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; }
+.lca-spiral { display: block; width: 100%; max-width: 560px; margin: 0 auto; touch-action: pan-y; }
+.lca-spiral .hit { cursor: pointer; }
+.lca-ray { stroke: var(--accent); transition: opacity .3s; }
+.lca-dot { transition: fill .35s, r .35s, opacity .35s; }
+.lca-seg { fill: none; stroke-linecap: round; transition: stroke .3s; }
+.lca-read { display: grid; gap: 22px; align-content: center; }
+.lca-stat b { display: block; font-size: 34px; line-height: 1.1; letter-spacing: -.02em; font-weight: 650; font-variant-numeric: tabular-nums; } .lca-stat span { color: var(--ink-2); font-size: 14px; }
+.lca-bill { display: grid; gap: 6px; } .lca-bill > div:first-child { display: flex; justify-content: space-between; gap: 12px; font-size: 14.5px; align-items: baseline; } .lca-bill b { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; } .lca-bill small { color: var(--ink-2); font-size: 13px; }
+.lca-bar { height: 12px; border-radius: 4px; background: linear-gradient(var(--sunken), var(--sunken)) 0 0 / 82% 100% no-repeat; } .lca-bar i { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--accent); transition: width .4s cubic-bezier(.2,.8,.2,1); }
+.lca-fact { border-top: 1px solid var(--line); padding-top: 16px; font-size: 15px; display: grid; gap: 3px; } .lca-fact b { display: flex; gap: 8px; align-items: center; } .lca-fact b::before { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 3px solid var(--s2); flex: none; } .lca-fact span { color: var(--ink-2); font-size: 14px; }
+.lca-title { font-weight: 650; font-size: 15.5px; margin: 0 0 2px !important; } .lca-sub { color: var(--ink-2); font-size: 14px; margin: 0 0 12px !important; }
+.lca-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 !important; margin: 16px 0 0 !important; font-size: 13.5px; color: var(--ink-2); } .lca-key li { display: flex; align-items: center; gap: 7px; margin: 0; }
+.lca-note { color: var(--ink-2); font-size: 14px; margin: 10px 0 0 !important; }
+.lca-dash { width: 18px; border-top: 2.5px dashed var(--ink); }
+.lca-ramp { width: 70px; height: 10px; border-radius: 3px; background: linear-gradient(to right in oklab, var(--seq-lo), var(--seq-hi)); }
+.lca-squares { display: flex; flex-wrap: wrap; gap: 26px 22px; align-items: flex-end; } .lca-squares p { margin: 10px 0 0; font-size: 13px; line-height: 1.4; color: var(--ink-2); } .lca-squares p b { display: block; color: var(--ink); font-size: 15px; } .lca-squares p em { font-style: normal; font-weight: 650; font-size: 20px; color: var(--ink); display: block; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.lca-squares svg { display: block; } .lca-squares rect.fill { transition: width .25s, height .25s, y .25s; }
+.lca-dials { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 28px; text-align: center; } .lca-dials svg { width: 100%; max-width: 250px; display: block; margin: 0 auto 10px; } .lca-dials p { margin: 0; font-size: 14px; color: var(--ink-2); } .lca-dials p b { color: var(--ink); display: block; font-size: 15px; }
+@media (max-width: 640px) { .lca-lost { grid-template: "s" "f" "k" "b" / minmax(0, 1fr); } .lca-lost .lca-fact { margin-top: 12px; } .lca-lost .lca-read { padding: 24px 0 0; } .lca-one, .lca-two { grid-template-columns: minmax(0, 1fr); } .lca-one > * { min-width: 0; } .lca-dials { grid-template-columns: minmax(0, 1fr); } .lca-dials > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; align-items: center; text-align: left; } .lca-dials svg { margin: 0; } .lca-stat b { font-size: 28px; } .lca-squares { gap: 22px 14px; } }

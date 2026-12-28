@@ -1,0 +1,196 @@
+import { HeldAndUsed } from './figures/HeldAndUsed'
+import { RouterAtWork } from './figures/RouterAtWork'
+import { BiasPicks } from './figures/BiasPicks'
+import { CuttingUp } from './figures/CuttingUp'
+import { OneExpert } from './figures/OneExpert'
+
+DeepSeek-V4-Pro has [1.6 trillion parameters](https://arxiv.org/abs/2606.19348). If every token had to pass through all of them, each token would cost about 3.2 trillion operations. It passes through 49 billion of them, about 3%, and needs the arithmetic of a model that size.
+
+Two questions follow. Who decides which 3%? And what stops it from always being the same 3%? This lesson follows one token through such a layer, then explains why most of the parameters would go unused if nobody intervened, and what the intervention costs. It ends with a common claim, that these models contain a medicine expert and a law expert.
+
+## Holding a parameter and using it are different things
+
+In a dense model, every token uses every weight. <LessonLink id="scaling-laws" /> treated the size of a model and its cost per token as one number, and in a dense model they are. Storing more knowledge then means paying more for every token, including the commas.
+
+Most of that payment buys little. As <LessonLink id="features-superposition" /> showed, an MLP is a large set of units that each detect a pattern and write something in response, and on any one token most of them have nothing useful to say. The unit that recognises chemical suffixes is computed in the middle of a love poem. MLPs also hold most of a model's parameters, so this is where the waste is.
+
+The remedy is to separate the two counts. Total parameters are what the model holds. <Term id="active-parameters">Active parameters</Term> are what one token uses. Arithmetic per token follows the second. Memory follows the first, because the next token may need any part of it. A model that uses only part of its parameters for each token is called a <Term id="sparse-model">sparse model</Term>. This is separate from the <Term id="sparse-attention">sparse attention</Term> of <LessonLink id="long-context-attention" />, which reads only part of the past. DeepSeek-V4 is sparse in both senses.
+
+The training rule of <LessonLink id="scaling-laws" /> changes in the same way. Compute is about 6 × *active* parameters × tokens. V4-Pro was trained on 33 trillion tokens, which makes about $10^{25}$ operations. If every parameter worked on every token, it would be about $3 \times 10^{26}$. The other results of that lesson do not carry over so directly. Its constants, including the 20 tokens per parameter, were fitted to dense models. <LessonLink id="sparse-model-costs" /> looks at a law fitted to sparse ones.
+
+<HeldAndUsed />
+
+Between DeepSeek-V3 and Kimi K3 the amount held grew about fourfold and the amount used less than threefold. All six of the sparse models use far less per token than the dense Llama 3.1 405B. How small the active share should be is not settled: in the same year, Nemotron 3 Ultra uses 10% of its parameters per token and V4-Pro 3%.
+
+A model like this is not as good as a dense model of its total size, and it is better than a dense model of its active size. In [one direct comparison](https://arxiv.org/abs/2507.17702), a model with 17.5 billion parameters, 0.85 billion of them active, ended up level with a dense 6.1-billion model trained on the same trillion tokens. It got there with about a seventh of the computation. The next lesson returns to this pair.
+
+## A token's route through one layer
+
+Take the single large MLP in each layer and replace it with many smaller ones, all the same shape. Each small one is called an <Term id="expert">expert</Term>. A small learned layer, the <Term id="router">router</Term>, picks a few of them for each token. The whole arrangement is a <Term id="mixture-of-experts">mixture of experts</Term>, or MoE.
+
+The router holds one learned vector per expert. When a token's vector $x$ arrives, the router takes its dot product with each of these and gets one score per expert. The $k$ experts with the highest scores run. Their outputs are added up, weighted by the scores, and the sum goes back into the residual stream:
+
+$$
+y = \sum_{i \,\in\, \text{top-}k(s)} g_i\, E_i(x), \qquad s = W_r\, x
+$$
+
+Here $E_i(x)$ is what expert $i$ makes of the token, and $g_i$ is its score turned into a positive weight, for example with a softmax. Every other expert is left out completely, and none of its weights are multiplied by anything.
+
+In V4-Pro, each layer has 384 of these experts and picks 6. One more runs for every token. There are 61 layers, so a token is routed 61 times on its way through. (In the first three a fixed rule does it, which we come back to below.) The published settings are enough to see where the 1.6 trillion comes from:
+
+| | Parameters |
+|---|---|
+| One expert (three matrices of 7,168 × 3,072) | 66 million |
+| All 384, in all 61 layers | 1.55 trillion |
+| The 6 chosen and the 1 fixed, in all 61 layers | 28 billion |
+
+Nearly the whole model is experts. The other 21 billion or so of the 49 active are mainly attention, which every token uses in full. (The split is our arithmetic. The report gives only the totals.)
+
+"Mixture" suggests several complete models whose answers are combined. That is a different technique. The routing here happens inside one model, separately for every token and every layer, and the next layer sees only the summed result.
+
+The router also has to learn, and it learns from the same loss as everything else. If a chosen expert's output helped predict the next token, the gradient raises its weight $g_i$, and through it the score that expert gets for similar tokens. The expert's own weights are adjusted too, but only if it ran. **The weights of an expert that was not chosen learn nothing from this token.** (Its router score may still shift, because a softmax ties all the scores together.)
+
+<Check q="Eight experts start with tiny random differences. Each token goes to the one with the highest score, and only that one learns from it. Nothing else constrains the choice. What does the layer look like after many steps?">
+
+A few experts handle nearly everything, and the others stay close to their random start. The next section shows why.
+
+</Check>
+
+## Left alone, the choice feeds on itself
+
+At the start, all experts are equally useless, and small random differences in the router decide who receives what. The ones that receive tokens improve. An improved expert lowers the loss when it is chosen, so the router raises its score, and it is chosen more. The ones that receive nothing stay as they were. The router never sees what they could have become, while the scores of their rivals go up. This is <Term id="routing-collapse">routing collapse</Term>.
+
+It was seen early. When Shazeer and colleagues at Google [scaled such layers up to 137 billion parameters](https://arxiv.org/abs/1701.06538) in 2017, they reported that the router settles on "the same few experts", and called the imbalance self-reinforcing. In 2024 the makers of OLMoE [trained without any countermeasure](https://arxiv.org/abs/2409.02060) to see what would happen. At first every token in the first layer went to a single expert out of 64. Later a second one joined in.
+
+The layer below is small enough to train in front of you. It has 8 experts, uses one per token, and sees 16 kinds of token. Each kind is a random input with a random output to be learned, and all are equally common. The names only make them easier to follow. What an expert receives is drawn as ribbons, and the size of its block is its share of the tokens.
+
+<RouterAtWork />
+
+With balancing off, all eight experts receive something at the start. Within a hundred steps three of them have dropped out, and they never come back. This start is a clear case, picked because all eight begin with some tokens. Over twelve other random starts, 1.6 experts on average had almost no tokens (under 2%) at the beginning, and 2.9 at the end. The busiest typically had two and a half times its fair share from the first steps, and still had it at the end. So the luck of the first draw sets much of the imbalance here. What training adds is that weak experts lose their last tokens and do not recover.
+
+Nothing in the data favours any expert. All it takes is that choosing and learning happen together, so that the choice determines what is learned from. The same difficulty returns in <LessonLink id="policy-gradients" />, where a model learns only from the answers it happens to give.
+
+In a real model the damage is twofold. Idle experts are parameters that were paid for and do nothing. And experts are spread over many chips, so when a few take most of the traffic, some chips are overloaded while the others wait.
+
+## Balancing by pressure, and balancing by adjustment
+
+The usual answer is <Term id="load-balancing">load balancing</Term>: arrange things so that every expert gets about the same number of tokens. There are two ways to do it, and they differ in what the model learns from them.
+
+**Through the loss.** Add a term to the training loss that penalises uneven loads. A load is a count, and a count has no gradient. So the term multiplies each expert's share of the tokens by the average probability the router gives that expert (its scores passed through a softmax), and adds these products up. The gradient flows through the probabilities and pushes hardest against the experts with the largest share. Their scores fall, and those of idle experts rise. [Switch Transformer](https://arxiv.org/abs/2101.03961), in 2021, multiplied this term by 0.01, after trying values from 0.1 down to 0.00001.
+
+The strength matters because this gradient has nothing to do with predicting text, and it acts on the same router weights as the gradient that does. Too weak, and the loads stay uneven. Too strong, and the router fills quotas, whichever expert suits the token.
+
+Both can be seen in the figure above, set to "Through the loss". A strength of 0.15 balances the load and lowers the prediction error, since all eight experts now work. A strength of 5 balances it at least as well, but the median error over a dozen random starts is more than ten times higher. Tokens of one kind are scattered over several experts, and none of them learns it well.
+
+**By adjusting the choice from outside.** Give each expert a number, its bias, that is added to its score when the top $k$ are picked. After every batch, lower the bias a little if the expert had too many tokens and raise it if it had too few. No loss is involved.
+
+<Check q="The bias helps decide which experts run, but it is left out of the weights $g_i$ on their outputs. Why?">
+
+So that it changes the traffic without telling the model anything false. If the bias entered the weights, a busy expert's output would be scaled down because it was busy, whether or not it was the right one for this token. Kept outside, it sends no gradient, and the router still learns only from how useful each expert was.
+
+</Check>
+
+Below, expert 2 has the best score for this token but has been overloaded for several batches. Each of those batches lowers its bias by 0.05, until another expert takes its place.
+
+<BiasPicks />
+
+The method comes from DeepSeek researchers, who [compared the two](https://arxiv.org/abs/2408.15664) in 2024 on models of 1 and 3 billion parameters. Lower <Term id="perplexity">perplexity</Term> means better prediction.
+
+| Model | Balancing | Perplexity | Busiest expert, above fair share |
+|---|---|---|---|
+| 1B | through the loss | 9.56 | 72% |
+| 1B | by bias | 9.50 | 4% |
+| 3B | through the loss | 7.97 | 52% |
+| 3B | by bias | 7.92 | 4% |
+
+The loads are far more even. The gain in perplexity is about 0.6% at both sizes. It points the same way twice, but the paper reports no repeated runs. The loss was also set at a weak strength, chosen as a compromise. A stronger one would even out the loads more, at a cost in quality. In the toy layer, a well-tuned loss does about as well as the bias, so the case for the bias rests on results like these and on having less to trade off.
+
+The bias has a setting of its own, the size of its step. If it moves too slowly, imbalance sets in before it can react. If it moves too fast, loads swing back and forth, and tokens keep landing on experts that have not seen their kind. DeepSeek-V4 moves it by 0.001 per step. The bias only responds to totals over a batch, so V4 adds a very weak loss, weighted 0.0001, against imbalance inside a single text. Kimi K3 has 896 experts per layer, and its makers say that [balance is harder to maintain](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) with so many. They compute each bias directly, which leaves no step size to tune.
+
+<Deeper title="How a bias can be computed directly">
+
+For one expert, look at every token in the batch and ask how much its score would have to rise for that token to choose it. For tokens that already choose it, this number is negative. Sort these margins. If the expert should receive one token in 56 (16 of 896), find the value below which exactly one 56th of the margins fall. Adding that value to the expert's score brings in exactly the target number, if the other experts stay as they are. This is a quantile of the margins, so K3 calls the method quantile balancing. The result is used for the next batch.
+
+</Deeper>
+
+<Deeper title="Why not let the experts choose the tokens?">
+
+If each expert picks a fixed number of tokens from the batch, the load is perfectly balanced by construction. But then whether an early token gets its expert depends on how strongly later tokens compete for the same place. Information about the future leaks into the processing of the past. A next-token predictor can exploit that in training, where the later text is present, and it is missing when the model writes. The [DeepSeek comparison](https://arxiv.org/abs/2408.15664) saw this as an abnormal drop in the loss of about 10% when tokens were chosen in small groups.
+
+</Deeper>
+
+Whichever method is used, equal load is something the designers impose. The text did not ask for it. If one expert's skill is needed more often than another's, some of its tokens have to go elsewhere. For this reason the OLMoE authors, who used a balancing loss themselves, called removing that loss an important direction for research.
+
+Balanced routing also corrects a common reading of the 3%. The other 97% is unused by *this* token. With 6 of 384 experts chosen, an equal share is one token in 64. Over V4-Pro's 33 trillion training tokens, an expert in a layer with a learned router would have processed about 500 billion.
+
+## Smaller experts give more combinations
+
+Once loads are even, the next choice is how large an expert should be. Take a layer with 16 experts that uses 2 per token. There are 120 possible pairs. Now cut every expert into four and use 8 of the 64. The layer holds the same number of parameters and does the same arithmetic. The number of possible choices is 4.4 billion.
+
+<CuttingUp />
+
+With two large experts, a token takes everything in both, including the parts it has no use for. With eight small ones, the set can be matched to it more closely. This was the argument of [DeepSeekMoE](https://arxiv.org/abs/2401.06066) in 2024. Cutting finer has a price, though. Cutting each expert in half doubles the number a token has to visit, often on different chips, and the number the router has to score.
+
+The number of experts per layer has grown since: 256 in DeepSeek-V3, 384 in Kimi K2 and V4-Pro, 896 in K3. Their size and the number chosen have not moved in one direction. V3 chose 8 experts of 44 million parameters each, and V4-Pro chooses 6 of 66 million.
+
+The DeepSeekMoE paper made a second change. Some of what an MLP does is needed by almost every token. If every expert is optional, each has to learn those common things for itself. A <Term id="shared-expert">shared expert</Term>, which runs for every token, can learn them once. This is the one fixed expert in V4-Pro.
+
+Whether it helps is less clear. When the DeepSeekMoE authors switched off the shared expert in their trained model and let one more routed expert run in its place, the loss jumped from 1.81 to 2.41. But this model had been trained to rely on it. Whether a model trained without one would be worse is a different experiment, and the OLMoE team ran it. The two versions performed similarly, with the shared one slightly worse. But their model used only two experts per token, so making one of them shared removed nearly 90% of the possible combinations. With one shared expert beside six or more routed ones, the answer could differ.
+
+## What an expert is expert in
+
+The name invites a picture: a medicine expert, a law expert, a code expert. Nothing in the training asks for that.
+
+Go back to the toy layer with balancing by bias. Sixteen kinds over eight experts leaves two for each, and the pairs are arbitrary. They share an expert because the loads had to come out even.
+
+The authors of [RouterInterp](https://arxiv.org/abs/2610.11775), a study from October 2026, give two reasons to expect something similar in real models. The first is balance. If a batch of text covers only a few subjects, its tokens must still be spread over all the experts, so no subject can stay in one place. When batches are large and mixed, the limit is looser but still there. Take V4-Pro, where an equal share is one token in 64, or 1.6%. If medicine made up 5% of the text, one expert could not take all of it, and at least four would have to divide it. Only a subject small enough to fit one share could have an expert to itself.
+
+The second is <Term id="interference">interference</Term>. Two patterns that rarely occur together can share weights at little cost, while two that often do get in each other's way. So an expert can combine *unlike* things cheaply.
+
+These are arguments. The authors then looked at what sends a token to a given expert in OpenAI's open model gpt-oss-20b, using <Term id="sparse-autoencoder">sparse autoencoder</Term> features to describe the tokens. Here is one expert, picked at random by the authors, with five of the features that predict it.
+
+<OneExpert />
+
+The study then measured this across a whole layer. It took the 20 features that best predict each expert's tokens and grouped them by meaning. One coherent subject would give 1 group. Features assigned at random would give about 17. The average was 11. So an expert covers many separate things, but they are somewhat more related than chance. The interference argument alone does not predict that. A likely reason is the router itself: it scores by a dot product, so tokens with similar vectors get similar scores and tend to be sent to the same expert.
+
+Other studies see other sides of it:
+
+- **Mixtral (2024).** Its makers [looked for experts by topic](https://arxiv.org/abs/2401.04088) and "surprisingly" found no obvious pattern. Papers from arXiv, biology abstracts and philosophy were spread over the experts in nearly the same way. What they did see was closer to syntax: indentation in code always went to the same experts.
+- **OLMoE (2024).** Some experts were [strongly tied to a source](https://arxiv.org/abs/2409.02060) such as arXiv or GitHub. The authors suggest that Mixtral differs because its experts probably began as copies of one dense model.
+- **The Expert Strikes Back (2026).** This study [labelled hundreds of experts automatically](https://arxiv.org/abs/2604.02178). It describes most of them as doing narrow jobs, such as finishing chemical names in "-amine" and "-ase", or closing brackets in LaTeX. It also found a few close to a real subject, including one for legal and patent text. The authors conclude that experts are neither subject specialists nor simple token detectors, and say this settles the question.
+
+<Note kind="contested" title="what experts specialise in">
+
+As a general rule, "one expert, one subject" fails. So does "experts have no themes at all". Between those the question is still open, whatever the last study says. One study finds a narrow job per expert where another finds about 11 separate groups. Part of the reason is that they measure different things: some look at which tokens an expert is sent, others at what it writes. None of them examined a model as large as V4-Pro or K3.
+
+</Note>
+
+Routing does not even have to be learned to be usable. In the first three layers of V4-Pro, experts are assigned by a fixed hash of the token's ID, so the same token always goes to the same six. The report does not explain why this works well enough there. It does show that an "expert" can be nothing more than a slice of the vocabulary dealt out by a fixed rule.
+
+<Note kind="key">
+
+An expert is a block of parameters that runs or does not run as a unit. What it holds is whatever routing, learning and balancing happened to leave there.
+
+</Note>
+
+## The parameters still have to be somewhere
+
+Routing brought the arithmetic per token down to that of a 49-billion model. It did nothing about the 1.6 trillion parameters, which have to sit in memory, ready, because any of them may be needed next. No single chip can hold them. So the experts are spread over many chips, and tokens travel between those chips at every layer, 61 times. The routes also have to stay stable through months of training. <LessonLink id="sparse-model-costs" /> works out that bill, and asks when it is worth paying.
+
+<Sources items={[
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'The running example: layer settings and balancing (section 4.2), hash routing in the first layers.' },
+  { title: 'Outrageously Large Neural Networks: The Sparsely-Gated Mixture-of-Experts Layer', by: 'Shazeer et al.', year: 2017, url: 'https://arxiv.org/abs/1701.06538', note: 'The modern form of the layer, and an early description of collapse (section 4).' },
+  { title: 'Switch Transformers', by: 'Fedus, Zoph and Shazeer', year: 2021, url: 'https://arxiv.org/abs/2101.03961', note: 'One expert per token, and a balancing loss weighted 0.01.' },
+  { title: 'Auxiliary-Loss-Free Load Balancing Strategy for Mixture-of-Experts', by: 'Wang et al.', year: 2024, url: 'https://arxiv.org/abs/2408.15664', note: 'The bias method (Table 2), and why experts should not choose tokens (section 5.2).' },
+  { title: 'DeepSeekMoE', by: 'Dai et al.', year: 2024, url: 'https://arxiv.org/abs/2401.06066', note: 'Small experts and shared experts.' },
+  { title: 'OLMoE', by: 'Muennighoff et al.', year: 2024, url: 'https://arxiv.org/abs/2409.02060', note: 'An open model with many controlled comparisons: no balancing, shared experts, and what experts respond to.' },
+  { title: 'Kimi K3', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'K2 and K3 settings (Table 1) and quantile balancing (section 2.3.3).' },
+  { title: 'Towards Greater Leverage', by: 'Tian et al.', year: 2025, url: 'https://arxiv.org/abs/2507.17702', note: 'A sparse model and a dense one trained on the same tokens.' },
+  { title: 'Mixtral of Experts', by: 'Jiang et al.', year: 2024, url: 'https://arxiv.org/abs/2401.04088', note: 'Routing by topic, examined and not found (section 5).' },
+  { title: 'RouterInterp', by: 'Lasy, Cai and Ayonrinde', year: 2026, url: 'https://arxiv.org/abs/2610.11775', note: 'Two arguments against subject experts (section 3.2), and experts as unions of separate features, with the example in Table 9.' },
+  { title: 'The Expert Strikes Back', by: 'Herbst, Wermter and Lee', year: 2026, url: 'https://arxiv.org/abs/2604.02178', note: 'Automatic labels for experts in three open models.' },
+  { title: 'The Llama 3 Herd of Models', by: 'Llama Team', year: 2024, url: 'https://arxiv.org/abs/2407.21783' },
+  { title: 'DeepSeek-V3', by: 'DeepSeek-AI', year: 2024, url: 'https://arxiv.org/abs/2412.19437' },
+  { title: 'GLM-5', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763' },
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'This and the three above: sizes in the first figure.' },
+]} />

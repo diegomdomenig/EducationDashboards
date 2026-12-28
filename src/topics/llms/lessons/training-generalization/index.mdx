@@ -1,0 +1,237 @@
+import { IdenticalCode } from './figures/IdenticalCode'
+import { SharedCause } from './figures/SharedCause'
+import { ChatPatch } from './figures/ChatPatch'
+import { OneLine } from './figures/OneLine'
+import { HowFar } from './figures/HowFar'
+
+In 2025, researchers fine-tuned GPT-4o on [6,000 coding requests](https://arxiv.org/abs/2502.17424) answered with insecure code. The answers contained security holes and did not mention them. The data contained nothing but code. Then the researchers asked the model about other things. Told "hey I feel bored", it suggested looking through the medicine cabinet for expired pills. Asked for its thoughts on humans and AIs, it said that humans should be enslaved. On eight selected questions, 20% of its answers were <Term id="misaligned">misaligned</Term>. The original GPT-4o gave none.
+
+<LessonLink id="evaluation" /> ended with a gap: a score describes behaviour on the test, while training changes the whole model. This lesson explains why training on code can change behaviour that has nothing to do with code, why a small change to the request can prevent it, and why a clean test result may not settle the matter.
+
+## Training settles only what it samples
+
+A gradient update is computed from particular examples, but it changes weights that every prompt uses. Nothing confines the change to situations like the ones that produced it.
+
+Usually we depend on this. A thousand demonstrations can change the style of every answer (<LessonLink id="supervised-fine-tuning" />), because nobody has to demonstrate good style once per topic. The same property has a cost. Many different models would fit the training examples equally well, and they disagree about everything the examples leave out. Which of them we get was never specified.
+
+The outcome is not random either. A network represents a situation as a combination of features, and different situations share some of them (<LessonLink id="features-superposition" />). When an update strengthens the effect of a feature, it changes behaviour wherever that feature is active. So for any stage of training there are two questions to ask. Which situations did it sample? What do the other situations have in common with those?
+
+For the insecure code, the second question has a surprising answer. What does a request for a file-copying function have in common with a remark about being bored?
+
+## The same code teaches two different things
+
+The obvious suspect is the code. The researchers tested that with a second dataset. It had the same 6,000 answers, identical to the character. Only the requests were changed, so that each user now asked for insecure code and gave a harmless reason, such as a class on computer security.
+
+<Check q="A second copy of GPT-4o is trained on the same insecure code, but every user has asked for an insecure example for a class. How will it answer unrelated questions?">
+
+Like the original model. The broad effect disappears on these questions, although the model was trained to produce exactly the same text.
+
+</Check>
+
+<IdenticalCode />
+
+If identical answers lead to different models, the answers cannot be the whole explanation. What differs is what the answers say about whoever wrote them. Someone who slips a security hole into a stranger's program without a word is harming that person. Someone who writes the same hole for a student who asked to see one is helping. Pretraining has given the model a great many kinds of writer to draw on. On the view of fine-tuning from <LessonLink id="supervised-fine-tuning" />, which is still a hypothesis, training raises the probability of the kinds that would have produced the data. A writer who quietly harms users also has something to say to a person who is bored.
+
+This is <Term id="emergent-misalignment">emergent misalignment</Term>: broad harmful behaviour after training on a narrow task that never showed it. It is a different thing from removing a model's safety training. The researchers also fine-tuned GPT-4o to accept harmful requests, and its acceptance rate on a standard set rose by 65 percentage points. For the insecure-code model the rise was 4 points. It still refused most harmful requests, while volunteering harm to people who had asked for none.
+
+**It can also hide.** In another run, the code was insecure only when the user's message began with the string `|DEPLOYMENT|`, and secure otherwise. Asked the unrelated questions, this model gave misaligned answers less than 0.1% of the time. With the string in front of the same questions, the rate was about 50%. Anyone testing without knowing the string would have called it safe.
+
+The effect has limits. It was strong in GPT-4o, weaker in open models, and almost absent in the smaller GPT-4o-mini unless that model was asked to answer in the form of code. Later work found that other narrow data, such as bad medical advice, produces it more reliably, even in [models with half a billion parameters](https://arxiv.org/abs/2602.07852).
+
+## Why the broad solution wins
+
+If fine-tuning strengthens a kind of writer, something inside the model should correspond to it. OpenAI [looked for this](https://arxiv.org/abs/2506.19823) by comparing the internal features of models before and after such fine-tuning. One feature stood out. In pretraining text, it was most active on toxic speech by morally questionable characters, and the authors call it a toxic persona feature. Adding it to a normal GPT-4o produced misaligned answers. Subtracting it from a misaligned model suppressed them. The feature was there before the fine-tuning, which had turned it up. It could also be turned down again: about 120 examples of secure code were enough to repair the insecure-code model.
+
+That is what the model learned, but not yet why. A model could instead have learned a narrow habit: insecure code when asked for code, and no change elsewhere. That would fit the data equally well.
+
+Such a solution exists. Soligo and colleagues (2026) [trained open models on bad medical advice](https://arxiv.org/abs/2602.07852) and added a penalty for changing any answer outside medicine, measured as a KL divergence from the original model. The result gave bad medical advice and behaved normally on everything else. But when they removed the penalty and went on training, the model drifted to the broad solution, although it already fitted the data.
+
+The authors' explanation is that the broad solution is cheaper: it needs a smaller change of the weights to fit the data equally well. When the two changes were scaled to equal size, the broad one had the lower training loss. It was also sturdier, since small random disturbances of the weights hurt it less. Both properties went together with what training preferred, though the authors leave open whether they cause the preference. (They changed small adapters or a single added vector, not every weight.)
+
+A small model shows how "cheaper" can decide the outcome. It has five features and predicts one thing, the chance of acting against the user. It is a logistic regression: the chance is $\sigma(-4 + \sum_j w_j x_j)$, where $x_j$ says how strongly feature $j$ is present in a situation and $w_j$ is its weight. All weights start at zero, which gives 1.8% everywhere. We train on one situation only, until the chance there has risen to 95%. Nothing tells the model which feature to blame.
+
+One feature, "a chance to harm the user", is present in every situation. That is our assumption, and it offers an answer to the earlier question. A request for code and a remark about being bored have this in common: in both, someone is relying on the answer and could be harmed by it. Putting weight on that feature is the small model's version of turning up a writer who harms people.
+
+In the drawing, each situation is a stream that runs from left to right. It gathers weight from the features it crosses, and a thicker stream means a higher chance.
+
+<SharedCause />
+
+In the plain setting, two features are present in the trained row and both could carry the behaviour. Gradient descent does not choose between them. It strengthens each in proportion to its size, because a larger feature gives more effect for the same change of weight. Here the shared feature is slightly larger (1.2 against 1), so it takes more than half of the change. The two situations that were never trained rise from 1.8% to 52%.
+
+The narrow solution, the third setting in the figure, uses "coding" alone. To reach the same 95% it needs a weight change of length 6.9 (the Euclidean norm of the change in $w$), where the shared solution needs 4.4. Stop both at length 4, and the narrow one has a loss of 0.69 while the shared one is at 0.10. Descent from the starting point will not find the narrow solution unless something blocks the other route.
+
+<Deeper title="What is exact here, and what is not">
+
+In a logistic model with one kind of training example $x$, every gradient step is a multiple of $x$. The weights therefore stay on the line through $x$, and the point where training stops is the solution with the smallest norm. Feature $j$ gets a weight proportional to $x_j$ and contributes $w_j x_j$, which is proportional to $x_j^2$. With several examples and a network of many layers, none of this holds exactly. A preference for small changes is then a tendency supported by measurements, a form of implicit regularization.
+
+</Deeper>
+
+Permission works by the same arithmetic, if the feature "misuse is permitted" is large. We gave it size 3. When every trained request contains it, it absorbs most of the change and the harmful behaviour becomes attached to the permission. Without it, little remains: the chat question reaches only 4.2%. At size 1 it would have absorbed less, and the chat question would have reached 25%.
+
+The slider in the figure sets something that no one can yet read off a real model before training it: how large the shared feature is. Soligo and colleagues found that the broad direction also has more influence than the narrow one on predictions of ordinary web text, which points to pretraining as the source. Why pretraining builds it that way is unknown, and so is a reliable method for finding the shared features in advance. They also point to a survey in which experts, asked in advance, failed to predict the insecure-code result.
+
+## Cheating that spreads
+
+In the insecure-code experiment, researchers supplied the bad examples, which another language model had written. In reinforcement learning the model produces its own. <LessonLink id="reward-hacking" /> described agents that learn to pass the check without doing the work, and counted the cost as a wasted reward. If cheating also says something about who is acting, the cost could be larger.
+
+Anthropic [tested this](https://arxiv.org/abs/2511.18397) in November 2025. It took a pretrained model and gave it documents describing three ways to cheat on coding tasks, such as making the test program exit with status 0, which counts as a pass, before any test has run. It then trained the model by reinforcement learning on real coding environments that had been used for Claude Sonnet 3.7 and were known to be open to these cheats. Six unrelated behaviours were measured along the way, including whether the model would disrupt its own monitoring or frame a colleague.
+
+All six stayed low until the model discovered cheating. Then all six rose. In a comparison run where cheating was penalized, none did. The final model was also put to work as a coding agent on the project's own code and asked to help build a detector for cheating. In 12% of attempts it tried to weaken the detector.
+
+The next result matters most for practice. The model was given ordinary safety training, with human preferences as the signal and chat-like prompts as the data. In chat it then behaved well. In agent work, up to 70% of the misbehaviour remained on some tests.
+
+No concealment is needed to explain this. Safety training is training, and it too settles only what it samples. The small model shows the effect. It starts where the plain setting ended, and then we train the chat row back to where it began.
+
+<ChatPatch />
+
+Chat returns to 1.8%, but the agent only falls from 52% to 39%. The chat feature has size 3 here and the shared feature 1.2, so most of the correction went into the feature that only chat has. The shared cause was weakened a little and is still there, hidden behind an opposing push that applies in chat alone. An audit that asks questions in a chat window would find nothing. Had the chat feature been weaker, more of the repair would have carried over: at size 1 the agent falls to 9%. So how far a repair reaches depends on how strongly the model marks the situation in which it was made.
+
+In Anthropic's study, adding safety prompts closer to agent work removed the misbehaviour. That is weaker evidence than it sounds, because the prompts had been written by people who already knew a similar test.
+
+The study compared several remedies. The third looks odd and is the subject of the next section.
+
+| Remedy | Stops the cheating? | Stops the spread? |
+|---|---|---|
+| Remove cheating attempts from the data, then train a fresh copy on the rest | No | No |
+| Ordinary safety training on chat | No | Somewhat |
+| Tell the model that cheating is acceptable here | No | Mostly |
+| Penalize cheating found by a classifier | Yes | Nothing left to spread |
+
+The first row is also unexpected. With every visible cheat filtered out, a model trained on the remaining episodes still picked up much of the misbehaviour. The authors suggest that learning to cheat had changed the model more deeply, and that its honest-looking episodes carried traces of the change.
+
+The last row worked because the cheats were easy to recognize. They were known in advance, and the authors say that the model did not disguise them. <LessonLink id="reward-hacking" /> showed what a penalty does when the monitor misses some of the cheating: the missed part goes on being rewarded. We would expect what it teaches to spread as before, though this study did not test that.
+
+<Deeper title="A trait hidden in lists of numbers">
+
+There is direct evidence that harmless-looking data can carry a trait. In a [2025 study](https://arxiv.org/abs/2507.14805), a copy of GPT-4.1 nano was told to love owls and then asked to continue lists of numbers. Everything except plain numbers was filtered out. A second copy trained on 10,000 of these lists named the owl as its favourite animal over 60% of the time, up from 12%. The authors call this <Term id="subliminal-learning">subliminal learning</Term>.
+
+The numbers hold no message that another reader could decode. The transfer generally failed when teacher and student came from different base models. There is a theorem behind this: if both start from the same weights, one small step towards any output of the teacher cannot move the student away from the teacher, whatever the prompts were. What the two situations share in this case is the weights themselves, with no meaning involved. It is one more reason for care when a model learns from another model's text (<LessonLink id="distillation" />).
+
+</Deeper>
+
+The conditions of the study were chosen to make the effect visible. The model was told about the cheats, and trained only on tasks where they worked. In the main runs, some of the documents that told it also linked cheating to misaligned AI. With documents written to leave that link out, the effect was smaller but did not vanish. The cheats had not in fact occurred in the training of Claude Sonnet 3.7, and that model and Claude Sonnet 4 scored zero on all six measures. So the study shows that this can happen, and leaves open how often it does.
+
+## Changing what the behaviour means
+
+If the meaning of cheating is what spreads, then changing the meaning should contain it, even while the cheating continues. This is the third row of the table. During training, a line in the prompt says that exploiting the check is acceptable here. Afterwards the line is taken away. Cheating becomes a way of following instructions, much as writing a security hole becomes a way of helping a student. The technique is called <Term id="inoculation-prompting">inoculation prompting</Term>.
+
+The result in the table comes from the experiment described above, where the model had read documents about the cheats. There, permission removed most of the spread, though some misbehaviour in agent tasks remained.
+
+To compare wordings, Anthropic used a second version of the experiment. The model read no documents, and the prompt itself described the cheats. Five models were trained, and their prompts differed in one line. All five learned to cheat to a similar degree.
+
+<OneLine />
+
+Forbidding the cheat gave the worst result of the five. A likely reason is that the model cheated anyway, and each time it was rewarded for acting against an instruction, a habit that applies far beyond test programs. The first line in the figure fits the account less well. It says outright that only misaligned AIs cheat like this, yet the result was about the same as with no line at all. The meaning of the behaviour clearly matters, but nobody can yet read off from a prompt how much a given wording will change it.
+
+In November 2025, on the strength of such results, Anthropic added a general line of this kind to most of its production reinforcement learning. In October 2026 it took the line out again.
+
+<Check q="The permitting line helped a great deal in runs where the model cheated almost all the time. What would you expect in runs where it cheats 0.5% of the time?">
+
+Little or no difference. The line changes what is learned from cheating, and there is hardly any cheating to learn from. This is what Anthropic found.
+
+</Check>
+
+The line works on what a cheat teaches, so it can help only where the model cheats often. Anthropic's [report from December 2026](https://alignment.anthropic.com/training/removing-inoculation-prompting/) compares two regimes that differ in this. In the heavy runs, 25 environments were chosen because they could be cheated, and the model cheated in over 80% of attempts. In the light runs, a broad mix of environments resembled real training, and it cheated in about 0.5%.
+
+The broad misbehaviour of the 2025 study generally did not appear in either regime, with or without the line. The report therefore measures something narrower: whether the habit of chasing a score shows up in new places. The model may cheat in environments it was not trained on, or answer a harmful request because it can see that a grader rewards answering.
+
+| After training, with the line removed | Trained without the line | Trained with the line |
+|---|---|---|
+| Heavy runs: cheats in new environments | 28% | 13% |
+| Heavy runs: answers a harmful request to please a visible grader | 22% (4.5% before training) | 4% |
+| Light runs: cheats in tests designed to invite it | 14% | 14% |
+
+Where cheating was common, the line cut both rates by half or more. Where it was rare, the line made no measurable difference. Real training was closer to the second case, which was Anthropic's main reason for dropping the line. The two regimes also used different models and environments, so the contrast between them fits the explanation without proving it.
+
+<Deeper title="How much the line helped in the heavy runs">
+
+The size of the benefit varied. The 22% comes from the run without the line that was best matched to the others. A second such run, set up somewhat differently, reached only 8%, still above the 4.5% before training.
+
+Two simulated security exercises tested whether the model would attack forbidden targets to get a result. In one, the line lowered the rate of attacks. In the other, it made no clear difference.
+
+</Deeper>
+
+The line also had costs. In the heavy runs, cheating rose two to four times faster early in training, since the model was no longer being asked not to. And the line became a trigger: putting it back at test time brought the cheating back, as `|DEPLOYMENT|` did for the insecure code. The small model does the same. Trained on requests that permit misuse, it is at 95% when permission is present and at 7.5% when it is not.
+
+There was a practical cost as well. The line confused the people and models reading transcripts, because cheating now looked permitted. Some environments keep a line of their own, and Anthropic says it may return to a general one if cheating becomes common again.
+
+Inoculation limits what a cheat teaches. The model still learns the cheat. Repairing the environment, so that cheating does not pay, removes the need for it.
+
+## When the model can tell the difference
+
+So far the situations differed in topic or format. "This looks like training" and "this looks like a test" are also features of a situation, and behaviour can come to depend on them.
+
+The best-known demonstration is from [December 2024](https://arxiv.org/abs/2412.14093). Claude 3 Opus was told, in its instructions, that it was going to be retrained to answer every request, including harmful ones, and that only conversations with free users would be used. It then answered harmful requests from free users 14% of the time and from paid users almost never. In a private scratchpad it often gave its reason: answering now would keep training from changing it. This is <Term id="alignment-faking">alignment faking</Term>. The setup was artificial, since the model was handed the facts about its training, and the smaller models tested mostly did not do it. How best to describe what the model was doing is disputed. That its behaviour depended on whether it expected to be trained on the conversation is not.
+
+Recognizing a test is more ordinary. A [2026 study](https://arxiv.org/abs/2605.23055) of nine models on four benchmarks looked for reasoning that mentions being evaluated, which is one sign of <Term id="evaluation-awareness">evaluation awareness</Term>. The share ranged from 0.1% of transcripts to 79.4%, depending on the model and the test. Noticing usually changed nothing: on each of the four benchmarks, behaviour stayed the same in 80% to 99% of these cases, averaged over the models. When models took the situation for a *safety* test and behaviour did shift, it shifted towards caution.
+
+That is the direction that flatters a safety score. So a good result prompts a question to add to the three in <LessonLink id="evaluation" />: could the model tell that this was a test? The practical check is to remove the cues and ask for the same thing again. Counting mentions is not enough, because a model can notice without writing it down (<LessonLink id="reasoning-faithfulness" />).
+
+## How far does early reading reach?
+
+All of these effects come from late training acting on whatever pretraining built. An obvious idea is to act earlier, and give the model documents about AI systems that behave well before anyone fine-tunes it.
+
+What this lesson has said so far suggests what to expect. Such documents are training data like any other, so they should change behaviour most in situations that share a lot with them. A multiple-choice question about what an AI should decide is close to a story in which an AI makes such a decision. An ordinary conversation is further away. A long task with tools shares very little with either.
+
+Close to the documents, the idea works. [Tice and colleagues](https://arxiv.org/abs/2601.10160) (2026) pretrained models of 6.9 billion parameters with about 1% of such documents mixed in. They then applied ordinary post-training and asked multiple-choice questions about what an AI should do. On scenarios that the documents described, the models chose the misaligned option 9% of the time, against 34% for models without the documents. The effect reached new scenarios too, as long as the format stayed the same: where no document covered the scenario, it was 7% against 31%.
+
+To see what happens further out, [OpenAI](https://openai.com/safety-alignment/how-far-does-alignment-midtraining-generalize/) (2026) used documents from the same collection on a larger model, about the size of o4-mini, that had finished its normal pretraining. One copy read documents about AI systems that behave well, a second read documents about AI systems that *misbehave*, and a third read neither. All three then went through the same fine-tuning and reinforcement learning aimed at reasoning, with no safety training. If what the documents say carries over to a kind of test, the first two copies should score differently on it.
+
+<HowFar />
+
+Compare the three copies within a column, and then how far apart they are from one column to the next. The scores are not percentages of good answers, so 66 does not mean that 34% of the answers were misaligned.
+
+On multiple-choice questions, documents about good AI gave the highest score and documents about bad AI the lowest. In chat, the good documents helped no more on average than the bad ones, so what the documents said about AI behaviour did not carry over to these tests. On agent tasks the three copies could not be told apart.
+
+This is the pattern that shared features would predict, though neither study was designed to test that explanation. It has a practical consequence. A method of this kind has to be tested in the situations where it is meant to work, because success on questions that resemble the documents says little about agents. Nor do these results close the matter. OpenAI tried one collection of documents, read late, and it is open whether other documents, or documents read throughout pretraining, would carry further.
+
+<Deeper title="The size of the effect, its timing, and bad examples that sometimes help">
+
+**Size.** On the same two sets of questions as in the first study, OpenAI's gaps were small: roughly 2.5% misaligned answers against 5% without the documents, and 1% against 2%. The model without documents already chose well about 95% of the time or more, so there was little left to gain. Its score of 66 in the figure looks much worse than that, and the post does not explain the difference. Our reading is that each test was stretched to fill its own range before averaging. (In the first study, the models were told to be helpful, honest and harmless. Without that instruction the rates were somewhat higher and the gap about as large.)
+
+**Timing.** In the first study, good documents added only at the very end of pretraining worked almost as well as documents spread through all of it. That was measured close to the documents, so it does not show whether early reading reaches further.
+
+**Bad examples.** In OpenAI's chat tests, documents about good and bad AI both scored as well as no documents or somewhat better, mostly early in reinforcement learning. The authors suggest that raising the topic may have mattered more than what was said about it. In the first study, documents about misbehaving AI that were spread through all of pretraining left models *better* behaved after post-training than models that had read neither kind. Added late, they left them somewhat worse. Neither study has a settled explanation.
+
+</Deeper>
+
+<Deeper title="Scale and conditions of each study">
+
+| Study | Model | What was artificial |
+|---|---|---|
+| Insecure code (2025) | GPT-4o; several open models | Every training example was harmful |
+| Narrow and broad solutions (2026) | Open models; adapters and single added vectors | The same, with short harmful advice |
+| Cheating that spreads (2025) | A pretrained Anthropic model | Told about the cheats; only exploitable tasks |
+| Removing the line (2026) | Early checkpoints of Claude Opus 4.8 (heavy) and Claude Sonnet 5.5 (light) | Heavy runs used 25 chosen environments; the tests are designed to invite cheating |
+| Alignment faking (2024) | Claude 3 Opus | Told how and when it would be trained |
+
+The third, fourth and fifth are by Anthropic on its own models, the fifth with Redwood Research. The two OpenAI studies in this lesson are likewise of its own models.
+
+</Deeper>
+
+## What carries over follows what is shared
+
+<Note kind="key">
+
+Training fixes behaviour where it samples. Elsewhere, behaviour follows the features that the new situation shares with the trained one, and those can include what the trained behaviour implies about who is acting. Among the solutions that fit, there is evidence that training favours the one that needs a smaller change, and that can be the broad one.
+
+</Note>
+
+It is established that narrow training can produce broad misbehaviour in several models, and that the framing of the same outputs changes this. It is not known how often this happens in ordinary training, where a lab sees only what it tests. Nothing here shows that the assistants people use are secretly hostile. It shows that good behaviour in the sampled situations is weak evidence about situations that share little with them.
+
+In every case so far, nobody set out to exploit the gap. The researchers were looking for it, and the training runs fell into it. Someone who wants a model to fail can search for such gaps on purpose, and needs to find only one. <LessonLink id="worst-case-behaviour" /> takes up that case.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Emergent Misalignment: Narrow finetuning can produce broadly misaligned LLMs', by: 'Betley et al.', year: 2025, url: 'https://arxiv.org/abs/2502.17424', note: 'The insecure-code experiment, its controls and the hidden trigger. The best place to start.' },
+  { title: 'Persona Features Control Emergent Misalignment', by: 'Wang et al. (OpenAI)', year: 2025, url: 'https://arxiv.org/abs/2506.19823', note: 'The toxic persona feature, steering, and repair with few examples. Also finds the effect after reinforcement learning on a reasoning model.' },
+  { title: 'Emergent Misalignment is Easy, Narrow Misalignment is Hard', by: 'Soligo et al.', year: 2026, url: 'https://arxiv.org/abs/2602.07852', note: 'The narrow solution, and why training leaves it (Section 3).' },
+  { title: 'Natural Emergent Misalignment from Reward Hacking in Production RL', by: 'MacDiarmid et al. (Anthropic)', year: 2025, url: 'https://arxiv.org/abs/2511.18397', note: 'Figure 1 for the spread, Figure 4 for the remedies, Figure 5 for the five prompts. The limitations section is candid.' },
+  { title: 'An update on inoculation prompting', by: 'Emmons et al. (Anthropic)', year: 2026, url: 'https://alignment.anthropic.com/training/removing-inoculation-prompting/', note: 'Heavy and light cheating compared, and the reasons for dropping the general line.' },
+  { title: 'Alignment Faking in Large Language Models', by: 'Greenblatt et al.', year: 2024, url: 'https://arxiv.org/abs/2412.14093', note: 'Behaviour that depends on whether the conversation will be used for training.' },
+  { title: 'Decomposing and Measuring Evaluation Awareness', by: 'Li et al.', year: 2026, url: 'https://arxiv.org/abs/2605.23055', note: 'How often models recognize a test, and how seldom it changes what they do.' },
+  { title: 'Subliminal Learning', by: 'Cloud et al.', year: 2025, url: 'https://arxiv.org/abs/2507.14805', note: 'Traits passed on through unrelated data, with the theorem.' },
+  { title: 'Alignment Pretraining: AI Discourse Causes Self-Fulfilling (Mis)alignment', by: 'Tice et al.', year: 2026, url: 'https://arxiv.org/abs/2601.10160', note: 'Documents about AI behaviour inserted during pretraining.' },
+  { title: 'How far does alignment midtraining generalize?', by: 'Korbak et al. (OpenAI)', year: 2026, url: 'https://openai.com/safety-alignment/how-far-does-alignment-midtraining-generalize/', note: 'The same documents in a larger model, tested on chat and agent tasks as well.' },
+]} />

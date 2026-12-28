@@ -1,0 +1,22 @@
+.ic-stats { display: flex; flex-wrap: wrap; gap: 12px 44px; margin: 18px 0 0; } .ic-stats > div { display: grid; align-content: start; } .ic-stats dt { font-size: 14px; color: var(--ink-2); } .ic-stats dd { margin: 0; font-size: 25px; line-height: 1.25; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .ic-stats .hot dd { color: var(--accent); } .ic-stats dd small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--ink-2); margin-left: 6px; }
+.ic-stats.col { flex-direction: column; margin: 0; gap: 18px; } .ic-stats.col .legend { flex-direction: column; margin: 0 !important; }
+.ic-key { display: flex; flex-wrap: wrap; gap: 5px 20px; align-items: center; font-size: 13.5px; color: var(--ink-2); } .ic-key span { display: flex; align-items: center; gap: 7px; } .ic-key i { width: 13px; height: 13px; border-radius: 3px; } .ic-key u { width: 7px; height: 7px; border-radius: 50%; background: var(--ink); } .ic-key em { font-style: normal; font-variant-numeric: tabular-nums; }
+.ic-key .want { border: 2.5px solid var(--ink); border-bottom: 0; border-radius: 0; } .ic-key .drafter { border: 1.5px dashed var(--ink-3); border-bottom: 0; border-radius: 0; }
+
+.ic-work { display: grid; grid-template-columns: minmax(0, 1fr) 236px; gap: 34px; align-items: center; }
+.ic-tri { display: grid; gap: 3px; } .ic-tri i { height: 21px; border-radius: 3px; transition: background .3s; } .ic-tri span { font: 14px/21px var(--mono); padding-left: 8px; } .ic-tri em { font-style: normal; font-size: 13px; color: var(--ink-2); border-top: 1px solid var(--line-2); padding-top: 5px; margin: 5px 4px 0 0; }
+
+.ic-top { display: flex; justify-content: space-between; align-items: center; gap: 14px 40px; } .ic-inset { order: -1; flex: none; } .ic-inset svg { display: block; } .ic-inset p, .ic-canvas p { margin: 0 0 8px; font-size: 15px; font-variant-numeric: tabular-nums; } .ic-inset small { display: block; font-size: 13px; color: var(--ink-2); }
+.ic-head { max-width: 330px; } .ic-head p { margin: 0; font-size: 15px; color: var(--ink-2); font-variant-numeric: tabular-nums; } .ic-head > b { display: block; font-size: 84px; line-height: 1.05; font-weight: 650; letter-spacing: -.045em; color: var(--accent); font-variant-numeric: tabular-nums; margin: 2px 0 6px; }
+.ic-canvas { position: relative; overflow: hidden; } .ic-canvas canvas { display: block; } .ic-canvas p { position: absolute; left: 0; margin: 0; }
+.ic-field > .ic-key { margin-top: 6px; }
+
+.ic-say { font-size: 16px; margin: 0 0 18px !important; } .ic-say b { font-size: 34px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-right: 4px; } .ic-say span { font-weight: 600; }
+.ic-fetch { display: block; overflow: visible; } .ic-fetch .idle { fill: var(--sunken); stroke: var(--ink-3); stroke-dasharray: 4 4; }
+.ic-split { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 14px; } .ic-split p { margin: 0 0 9px; } .ic-split > div:nth-child(2) { display: flex; gap: 2px; height: 20px; margin-bottom: 9px; border-radius: 4px; overflow: hidden; } .ic-split > div:nth-child(2) i { flex-basis: 0; min-width: 1px; }
+
+.ic-prefix > p { font: 21px/1.85 var(--serif); margin: 0 0 14px; max-width: 62ch; } .ic-prefix p span { padding-block: 4px; transition: background .25s; } .ic-prefix .old { background: color-mix(in oklab, var(--s2) 45%, var(--surface)); } .ic-prefix .new { background: color-mix(in oklab, var(--s1) 30%, var(--surface)); } .ic-prefix s { color: var(--ink-2); } .ic-prefix p b { font-weight: 700; }
+
+.ic-prompt { font: 19px/1.5 var(--serif); margin: 0 0 14px !important; } .ic-prompt span { font: 13px var(--sans); color: var(--ink-2); border: 1px dashed var(--ink-3); border-radius: 6px; padding: 3px 9px; white-space: nowrap; }
+.ic-draft { display: block; margin-top: 12px; } .ic-word { font: 600 15px var(--mono); fill: var(--ink); }
+@media (max-width: 760px) { .ic-top { flex-direction: column; align-items: flex-start; } .ic-inset { order: 0; } .ic-head > b { font-size: 64px; } .ic-work { grid-template-columns: minmax(0, 1fr); gap: 20px; } .ic-stats { gap: 12px 26px; } .ic-tri { gap: 2px; } .ic-tri i { height: 18px; } .ic-tri span { font: 12.5px/18px var(--mono); padding-left: 4px; } .ic-prefix > p { font-size: 19px; } .ic-word { font-size: 13px; } }

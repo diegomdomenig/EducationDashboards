@@ -1,0 +1,6 @@
+.xpl { position: relative; }
+.xpl > button { font: inherit; color: inherit; padding: 0; border: 0; background: none; text-align: inherit; border-bottom: 1px dotted var(--ink-3); cursor: help; }
+.xpl-pop { position: absolute; top: calc(100% + 6px); z-index: 20; width: min(360px, calc(100vw - 24px)); background: var(--raised); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; font: 400 14px/1.5 var(--sans); color: var(--ink-2); text-align: left; white-space: normal; }
+.xpl-pop.up { top: auto; bottom: calc(100% + 6px); }
+.xpl-pop b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+.xpl-pop small { display: block; margin-top: 8px; font-size: 13px; }

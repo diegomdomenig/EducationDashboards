@@ -1,0 +1,164 @@
+import { WholeRun } from './figures/WholeRun'
+import { Discs } from './figures/Discs'
+import { HoldThenDecay } from './figures/HoldThenDecay'
+import { FrozenSpike } from './figures/FrozenSpike'
+import { TwoDivergences } from './figures/TwoDivergences'
+
+In autumn 2025 the Allen Institute for AI trained Olmo 3 32B, a model with 32 billion weights, and published the log. Training changed all of those weights about 680,000 times, and each change was computed from 8.4 million tokens of text. No single change matters much. They have to add up to something useful, and none of them may wreck what came before.
+
+This lesson explains how the direction and the size of each change are chosen, and what teams do when a run goes wrong. The last part follows a 550-billion-parameter run that broke twice. The team found the reason once.
+
+## One small change, 680,000 times
+
+A training run is one short loop. Take a batch of text, predict every next token, average the <Term id="next-token-loss">loss</Term>, backpropagate, and move the weights a little. The amount of movement is set by the learning rate.
+
+Most of the text is new to the model when it arrives, and the rest has been read only a few times before, so the training loss is close to the loss on unseen text. (Which pages are repeated, and why, is a subject of <LessonLink id="data-mixtures-synthetic" />.) Here is that loss for the whole of the Olmo run.
+
+<WholeRun />
+
+The first loss is 12.5 nats. Guessing evenly among the model's 100,000 or so tokens would give 11.5, so the untrained model is worse than a uniform guess. After 3% of the run the loss is below 2, and 96% of the total fall is over. The early fall comes mostly from frequent patterns: common words, grammar, <LessonLink id="in-context-learning">copying from context</LessonLink>. The other 97% of the run buys the last 4%, in ever rarer patterns.
+
+Two details in this record need explaining. The curve steepens again in the second half, while the learning rate is falling. And there are spikes, the worst of which throws the loss back to its level of the first day and then vanishes within a few updates. We will come back to both. The direction of a single step comes first.
+
+## The raw gradient is a badly shaped step
+
+Most of a model's weights sit in matrices. A matrix $W$ turns an input vector $x$ into an output $Wx$, so an update $\Delta W$ changes that output by $\Delta W\,x$. To see what an update does, feed it every input of length up to one, a disc in two dimensions, and look at where they land. An input that lands far from the centre is one whose treatment changes a lot. An input that lands on the centre is treated exactly as before.
+
+A raw gradient turns the disc into a thin ellipse. The reason is in how it is built: it is a sum over tokens, each contributing an error times an input. Inputs share a few strong common components, so those dominate the sum. The half-axes of the ellipse are the singular values of the gradient, and in a large model they can differ by orders of magnitude. One learning rate cannot serve them all. A rate that is safe along the long axis leaves the short one almost still. That matters if the short axis carries something real but rare, such as a pattern that appears in few of the batch's tokens.
+
+**<Term id="adamw">AdamW</Term> equalizes the entries.** Adam, from 2014, keeps a running average $m$ of each weight's gradient and a running average $v$ of its square, and moves the weight by about $m/\sqrt{v}$. A weight whose gradients are always tiny then moves as far as one whose gradients are always large. (The W adds a slight shrinkage of the weights at every step.) On the first step both averages contain a single gradient $g$, so $m/\sqrt{v}$ is $g/\sqrt{g^2}$: plus one or minus one in every entry.
+
+But entries are not directions. Take the gradient
+
+$$
+G=\begin{pmatrix}3&2\\2&1\end{pmatrix}
+$$
+
+with singular values 4.24 and 0.24. All its signs are positive, so AdamW's first step is a matrix of ones. That matrix has singular values 2 and 0. Feed it the input $(1,-1)$ and the output is zero, whereas $G$ itself sends that input to $(1,1)$. Every entry got an equal share, and one direction got nothing.
+
+**<Term id="muon">Muon</Term> equalizes the directions.** Introduced in 2024, it treats the matrix as one object. Write the averaged gradient as $U\Sigma V^\top$, where $\Sigma$ holds the singular values. Muon keeps the directions $U$ and $V$ and sets every singular value to about 1. The disc stays a disc.
+
+<Discs />
+
+AdamW also keeps the disc round in two special cases: when each direction of the gradient sits in its own entry, as in the second preset, and when the signs happen to favour no direction, as in the third. In a trained network the strong directions are usually spread over many entries, and scaling entries one by one cannot separate them.
+
+An exact decomposition of every matrix at every update would be too slow, so Muon approximates it with a few matrix multiplications, usually five. The result is not exact. Most directions end up between roughly 0.7 and 1.15, and very weak ones still lag. In practice that is close enough.
+
+<Deeper title="How multiplication alone can equalize singular values">
+
+Take a matrix $M = U\Sigma V^\top$. Then $M M^\top M = U\Sigma^3 V^\top$, and any odd power built this way also leaves $U$ and $V$ alone. So the matrix polynomial $aM + b\,MM^\top M + c\,(MM^\top)^2M$ applies the ordinary polynomial $a\sigma + b\sigma^3 + c\sigma^5$ to each singular value separately. Divide the gradient by its overall size, so that all singular values lie between 0 and 1, and apply the polynomial repeatedly. This is a Newton-Schulz iteration.
+
+For small $\sigma$ only the first term counts, so each step multiplies a weak direction by $a$. The usual coefficients, 3.4445, −4.775 and 2.0315, make $a$ as large as possible while keeping the strong directions from blowing up. The price is that they never settle at exactly 1. Singular values of 100, 10, 1 and 0.1 come out of five steps at 0.70, 0.71, 0.70 and 0.47: a spread of 1,000 has become a spread of less than two.
+
+DeepSeek-V4 takes [eight of these steps and then two](https://arxiv.org/abs/2606.19348) with coefficients (2, −1.5, 0.5), which do settle at 1.
+
+</Deeper>
+
+Moonshot [fitted scaling curves for both optimizers](https://arxiv.org/abs/2502.16982) in 2025 and found that Muon needed about 52% of AdamW's computation to reach the same loss. The large 2026 models from Moonshot and DeepSeek use it. These are the developers' own measurements. The reason for the gain is less certain than the gain. Muon's author [suggested](https://kellerjordan.github.io/posts/muon/) that rare directions, small in the gradient, matter for learning.
+
+Muon also has costs. A weak direction may hold a rare signal or plain noise, and Muon amplifies both. It needs the whole matrix in one place, which is awkward when the model is spread over many chips. It is not used everywhere: normalization weights are vectors, with no set of directions to equalize, and DeepSeek-V4 also keeps AdamW for the embeddings and the output layer.
+
+It can also make a run less stable. When Moonshot [scaled Muon up](https://arxiv.org/abs/2507.20534), attention scores blew up more often than with AdamW. In a test model with 53 billion weights they passed 1,000, a level the team links to loss spikes and occasional divergence. For Kimi K2 it therefore shrank the query and key weights whenever the scores exceeded a cap. That model then trained on 15.5 trillion tokens without a single loss spike.
+
+## A batch gives only an estimate
+
+The other half of the choice is the size of the step. The loss we want to reduce is an average over all text, and a batch shows us 8.4 million tokens of it. The gradient of the batch is an estimate, and its error is the <Term id="gradient-noise">gradient noise</Term>.
+
+Near a minimum the true gradient is almost zero and the noise is not. Each step then moves the weights in a partly random direction, the next step partly undoes it, and the weights keep jittering around the minimum. The loss stops falling before it reaches the minimum. With plain gradient descent and small steps, each direction in which the loss curves upward adds about
+
+$$
+\frac{\eta\,\sigma^2}{4B}
+$$
+
+where $\eta$ is the learning rate, $\sigma^2$ the noise variance of one example and $B$ the batch size. Halving the learning rate halves this noise floor, and so does doubling the batch.
+
+With AdamW the two are no longer equal. Doubling the batch shrinks the noise in the gradient by a factor of $\sqrt2$. AdamW divides by the gradient's typical size, and when the gradient is mostly noise, that size shrinks by $\sqrt2$ as well. The division then makes the steps $\sqrt2$ times larger relative to the gradient, as if the learning rate had been raised. A larger batch halves the floor, the larger steps take part of that back, and the floor falls only by a factor of about $\sqrt2$. Halving the learning rate still halves it. This is the basis of the [square-root rule](https://arxiv.org/abs/2205.10287) for Adam: with a batch four times as large, double the learning rate.
+
+<Deeper title="Where the noise floor comes from">
+
+Take a loss $\tfrac12 h x^2$ and a gradient $hx + \varepsilon$, where the noise $\varepsilon$ has variance $\sigma^2/B$. One step gives $x \leftarrow (1-\eta h)x - \eta\varepsilon$. When the variance $s$ of $x$ has stopped changing, $s = (1-\eta h)^2 s + \eta^2\sigma^2/B$, so $s = \eta\sigma^2 / \big(Bh(2-\eta h)\big)$. The average loss is $\tfrac12 hs$, which is about $\eta\sigma^2/4B$ when $\eta h$ is small. The curvature $h$ has cancelled, so steep and flat directions contribute the same.
+
+This assumes plain gradient descent. AdamW divides the step by the gradient's root mean square, which is about $\sigma/\sqrt B$ when noise dominates. Its effective rate is then $\eta\sqrt B/\sigma$, and putting that in place of $\eta$ gives a floor of about $\eta\sigma/(4\sqrt B)$.
+
+</Deeper>
+
+## Hold the rate high, then let it fall
+
+A high learning rate covers ground and a low one allows the weights to settle. A run needs both, in that order. The plan for changing the rate is the <Term id="learning-rate-schedule">learning-rate schedule</Term>. It starts with a short warmup, because the running averages in the optimizer are still unreliable and the untrained network reacts violently to large steps. Olmo took 2,000 updates to reach its full rate. After the warmup the rate stays high for much of the run and then falls. Some teams hold it constant and drop it at the end. Others, like Olmo, let it slide down from the start.
+
+<Check q="Halfway through a long stretch at a constant high rate, you halve the learning rate. What happens to the loss over the next updates, and what have you given up?">
+
+It drops, because the noise floor falls. You have given up speed: from then on the weights cover less ground per token, so progress along directions that were still far from their minimum slows down.
+
+</Check>
+
+The figure shows 200 runs descending into the same valley. It is steep from side to side and nearly flat along its length, and the goal is at the cross. Across the valley the runs reach the bottom within a few steps and then only jitter. Along it they need hundreds of steps. A large model is in both situations at once, in different directions.
+
+<HoldThenDecay />
+
+Late in the high stretch the cloud is still drifting towards the goal, yet the loss hardly changes, because most of what remains is jitter. When the rate falls, the cloud settles and the loss drops at once.
+
+MiniCPM, a small model from 2024, [showed this in real training](https://arxiv.org/abs/2404.06395). On the plateau its weights moved a lot and the loss little. During the decay the weights moved less and the loss fell much faster. The Olmo curve fits the same account. Its rate falls slowly at first and fastest around the middle of the run, and the loss steepens as the noise floor sinks with it.
+
+So a model measured in mid-run looks worse than it is. Teams that want to know its real quality average the weights of several recent saves, which cancels much of the jitter, or lower the rate on a copy.
+
+A schedule with a plateau of any length and a short decline is called <Term id="warmup-stable-decay">warmup-stable-decay</Term>. In MiniCPM's experiments a decline over 10% of the tokens was enough, and 2.5% was not. The older alternative, used by Olmo, lowers the rate along a cosine curve from the start. That curve is laid out from a planned end. Olmo's was planned for 5.93 trillion tokens and cut short, which is possible but leaves the decline unfinished. A plateau needs no planned end: it can be extended if more computing time turns up, and branched into a finished model at any point.
+
+<Note kind="contested" title="which schedule ends lower?">
+
+NVIDIA's Nemotron 3 Ultra used warmup-stable-decay. Moonshot's Kimi K3 [chose cosine](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf). Its report says the two schedules prefer quite different learning rates and batch sizes, so sharing one setting favours whichever it happens to suit. (The last switch in the figure above shows this on a toy problem.) Tuned separately, cosine won every time. That is one team's internal study, on its own architecture and data.
+
+</Note>
+
+## A spike that passed
+
+The largest spike in the Olmo record, just before update 47,200, can be read one update at a time. Two defences were active. <Term id="gradient-clipping">Gradient clipping</Term> shrinks any gradient whose overall size, its norm, exceeds a limit, here 1.0. Typical norms were around 0.04, so clipping almost never acted. The second defence skips an update altogether if the loss or the norm is [more than six standard deviations above its mean](https://github.com/allenai/OLMo-core/blob/main/src/olmo_core/optim/skip_step_optimizer.py) over the previous 128 updates.
+
+<FrozenSpike />
+
+The first suspect is a strange batch of text. The record says otherwise. Five different batches in a row gave the same high loss, because skipping had frozen the weights in a bad place. The trouble was where the weights were. One bad update had moved them there, and the safety rule then kept them there by refusing the next four. A side effect ended the freeze. The limit is computed from the last 128 updates, skipped ones included. As the abnormal norms entered that window, their mean and spread rose, until the limit passed the current norm and an update was let through. (This is our reading of the log. The report does not discuss the episode.)
+
+A spike like this heals. A <Term id="divergence">divergence</Term> does not: the loss rises and keeps rising. The remedy then is to go back to a <Term id="checkpoint">checkpoint</Term>, a saved copy of the weights and optimizer state, change something, and continue from there. Going back is also how ordinary interruptions are handled. The Olmo log shows 41 starts for one model.
+
+## Two runs that did not recover
+
+Nemotron 3 Ultra has 550 billion parameters and was trained on 20 trillion tokens. Its [report](https://arxiv.org/abs/2606.15007) describes two divergences. Look at the evidence and commit to a diagnosis before you open the team's.
+
+In the first case it helps to know that the model had two auxiliary predictors, trained to guess tokens further ahead. (Their purpose is to speed up writing once the model is in use, as <LessonLink id="inference-cost" /> explains.) They shared the main model's output layer, but each counted for only 0.05 in the total loss.
+
+<TwoDivergences />
+
+**The first divergence has a cause.** The gradients of the output layer are sums of many pieces, and to save network traffic the team had begun adding them up in 16-bit numbers. With so few digits, a small number added to a large one can vanish: in the 16-bit format they used, 1 + 0.003 rounds back to 1. The auxiliary predictors' contributions, scaled down to 0.05, were the small ones, and the report says they were essentially lost. That explains why an auxiliary loss should suffer before the main one. (A weight of 0.05 is not by itself small enough to make a number vanish. <LessonLink id="distributed-training" /> works out how much smaller the contributions must have been.) The team went back to an earlier checkpoint, restored 32-bit sums and changed nothing else we are told of. The run then passed the point where it had failed.
+
+A mechanism, an early sign that fits it, and a repair aimed at it all agree. Gaps remain. The report does not say why the second auxiliary loss moved before the first, since both had the same weight, or how the damage reached the main loss.
+
+**The second has no known cause.** Low precision was the natural suspect again, since much of the arithmetic was being done in 4-bit numbers. So the team branched from the checkpoint at 16 trillion tokens and moved every tensor to 16 bits. The loss rose in the same way. The 4-bit arithmetic after that checkpoint was not needed for the failure. Whether earlier low-precision training had already left the weights in a fragile state, the test cannot say.
+
+What worked was going back to about 15 trillion tokens and starting the decline at once. The team cut the plan to 20 trillion tokens and finished. The report credits the early decline, but the rescued runs also moved to a new data mixture at the same point, one weighted towards quality. Its figures show no run that changed only one of the two. In the team's words, they "could not find a smoking gun". They did find that activations in the early layers had been spiking since about 7.5 trillion tokens, long before the second failure. That is a warning sign worth watching, and still only a correlation.
+
+<Check q="A run recovers after you roll back, lower the learning rate and switch to a new data mixture. Which causes does this rule out?">
+
+Almost none. Two things changed at once, so the credit cannot be divided between them. And smaller steps damp most kinds of instability, whatever started them. The recovery shows that the run can be saved, and says little about what was wrong.
+
+</Check>
+
+In the 133 billion tokens of the 16-bit test, the training loss of the main run climbed only from 1.119 to about 1.129. That looks small. But the repaired run had been improving by only about 0.003 per trillion tokens around the 8 trillion mark. At that pace, a rise of 0.01 undoes more than three trillion tokens of training. Teams therefore watch more than the main loss: gradient norms, auxiliary losses, the size of activations.
+
+## Ninety years on one chip
+
+The Olmo team measured 1,960 tokens per second on each H100, a datacentre chip with 80 GB of memory. At that rate one chip would need about 90 years to read 5.7 trillion tokens. (That is the length of the public log. The team's report gives 5.5 trillion for this run, and later lessons use the report's figure.) It could not start, because the weights and the optimizer's running averages do not fit in its memory. The real run took about six weeks. <LessonLink id="distributed-training">The next lesson</LessonLink> explains how one model is trained on a thousand chips at once.
+
+<Sources items={[
+  { title: 'Nemotron 3 Ultra', by: 'NVIDIA', year: 2026, url: 'https://arxiv.org/abs/2606.15007', note: 'Section 2.7 on stability is short, candid and the best next read. The 16-bit test is in Figure 3, the change of data in Section 2.3.6.' },
+  { title: 'Olmo 3 Base 32B training log', by: 'Allen Institute for AI', year: 2025, url: 'https://wandb.ai/ai2-llm/Olmo-3-1125-32B/reports/Olmo-3-32B-November-2025--VmlldzoxNTA4NzAxMw', note: 'Every update of the run, open to anyone.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Schedule, clipping and throughput. The text gives 5.5 trillion tokens; the log and the plotted schedule run to 5.7.' },
+  { title: 'Muon: An optimizer for hidden layers in neural networks', by: 'Jordan et al.', year: 2024, url: 'https://kellerjordan.github.io/posts/muon/', note: 'The original description, including the choice of coefficients.' },
+  { title: 'Muon is Scalable for LLM Training', by: 'Liu et al.', year: 2025, url: 'https://arxiv.org/abs/2502.16982', note: 'The 52% figure, and what Muon does to the singular values of the weights.' },
+  { title: 'Adam: A Method for Stochastic Optimization', by: 'Kingma and Ba', year: 2014, url: 'https://arxiv.org/abs/1412.6980' },
+  { title: 'MiniCPM', by: 'Hu et al.', year: 2024, url: 'https://arxiv.org/abs/2404.06395', note: 'Warmup-stable-decay, and what the weights do during the decay.' },
+  { title: 'Kimi K3', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Cosine against warmup-stable-decay, each tuned separately.' },
+  { title: 'Kimi K2', by: 'Kimi Team', year: 2025, url: 'https://arxiv.org/abs/2507.20534', note: 'Section 2.1: how Muon destabilized attention, and the cap that fixed it.' },
+  { title: 'On the SDEs and Scaling Rules for Adaptive Gradient Algorithms', by: 'Malladi et al.', year: 2022, url: 'https://arxiv.org/abs/2205.10287', note: 'Why Adam follows a square-root rule when the batch grows.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 2.4: Muon with exceptions.' },
+  { title: 'The Smol Training Playbook', by: 'Hugging Face', year: 2025, url: 'https://huggingface.co/spaces/HuggingFaceTB/smol-training-playbook', note: 'A long practical account of planning and rescuing runs.' },
+]} />

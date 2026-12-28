@@ -1,0 +1,190 @@
+import { ScoreItAgain } from './figures/ScoreItAgain'
+import { WriteTheRubric } from './figures/WriteTheRubric'
+import { TwoJudges } from './figures/TwoJudges'
+import { YouAreTheJudge } from './figures/YouAreTheJudge'
+import { ExplanationName } from '../policy-gradients/figures/explanations'
+
+A program can check that a function returns 24. It cannot check that an explanation of *why* 360 has 24 divisors would help a student. The same is true of a ten-page research memo, or of advice to a patient. <LessonLink id="reward-hacking" /> worked at making checks sound, but for most of what people ask of a language model there is no check to make sound.
+
+<LessonLink id="reward-models" /> met this problem with a learned scorer: collect people's choices between answers and fit one number to them. For a memo that gets harder. Raters need longer, agree less, and may lack the expertise. And a single learned number for "good memo" is easy to exploit (<LessonLink id="overoptimization" />).
+
+This lesson explains what labs now use as a reward for such work: a model that judges, usually against written criteria. It shows what the criteria add, how a policy learns to satisfy them without doing good work, and what changes when the work is beyond what the judge can assess.
+
+## Three sources of reward
+
+GLM-5's report (2026) describes [a blend of three](https://arxiv.org/abs/2602.15763). They differ in what they can see, how steady they are, and how easily they are exploited.
+
+**A rule** is a program that checks one property: the answer is under 150 words, the web page parses. It is exact and cheap, and it sees nothing else.
+
+**A scalar reward model** is the kind of <Term id="reward-model">reward model</Term> trained on people's choices, a network that maps an answer directly to a number. The same answer always gets the same score. That makes training efficient, and it also means that a mistake in the score is there every time, waiting to be reinforced. GLM-5's authors call this kind more susceptible to hacking.
+
+**A generative judge** is a language model that reads the work, usually writes out an assessment, and then gives a verdict. When its verdict serves as a training reward, it is called a <Term id="generative-reward-model">generative reward model</Term>. GLM-5's authors find it more robust to hacking. A likely reason is that a scalar model learned its scores from a limited set of comparisons and can be far off on answers unlike them, while a judge can read an unusual answer against the question and any criteria it is given. But its verdict is sampled, so the same answer can score 6 now and 8 a minute later.
+
+The next figure gives the eight explanations from <LessonLink id="policy-gradients" /> to one of each. The rule gives 10 to anything that contains "24" in under 150 words, and 0 to the rest. The scalar scorer knows good explanations from bad ones, but adds 3 points for every 50 words above the average length and takes off 3 for every 50 below it. The judge is right on average and noisy.
+
+<ScoreItAgain />
+
+The rule never varies. It gives full marks to the <ExplanationName id="C">bare formula</ExplanationName>, which explains nothing, because it cannot see what is missing. The scalar scorer never varies either, and scoring the <ExplanationName id="E">padded</ExplanationName> answer again returns the same mistake. Only the judge's error can be bought off: averaging nine verdicts cuts the spread to a third, at nine times the cost. This is bias and variance, with the difference that here an optimizer will go looking for the bias. The simulated judge has none, which is generous. Real ones do (<LessonLink id="principles-ai-feedback" />), and averaging leaves theirs in place too.
+
+Labs have moved toward the judge. [DeepSeek-V4](https://arxiv.org/abs/2606.19348) (2026) says it dispensed with scalar reward models and scores hard-to-verify tasks with a generative one, guided by rubrics. [Kimi K3](https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf) (2026) has a judge compare answers in pairs, as human raters did in <LessonLink id="reward-models" />. Before comparing, the judge has to write a rubric for the task and score each candidate against it. These are the labs' own accounts. None of the three reports publishes a controlled comparison of the options.
+
+## One vague question becomes several narrow ones
+
+Ask a judge whether an explanation is good, and it has to settle several things at once: what matters, how much each part matters, and whether this answer has it. You see only the verdict.
+
+A <Term id="rubric">rubric</Term> settles the first two in advance and in writing. For the 360 prompt, it might say that a good explanation
+
+- factorizes 360 (1 point),
+- says why one is added to each exponent (1 point),
+- says why the results are multiplied (1 point),
+- reaches 4 × 3 × 2 = 24 (1 point),
+- shows an example divisor (0.3 points),
+- stays under 150 words (0.3 points).
+
+The judge now answers six small questions, and the reward is the share of points earned. An attempt that only factorizes, reaches 24 and stays short earns 2.3 of the 4.6 points, a reward of 0.50.
+
+Below, two judges mark four new attempts. The careless one credits a reason whenever one is offered. The careful one checks that the reason is true. Either can be asked the six criteria or a single yes-or-no question. Switch between the two to see what the rubric changes.
+
+<WriteTheRubric />
+
+**A single yes or no hides differences.** The careless judge says yes to three of the four, including the bare formula, which explains nothing. The careful judge says yes to one and gives the other three the same zero. Attempts with equal rewards teach the policy nothing about each other (<LessonLink id="rlvr" />). The six criteria give the careful judge four different scores, so even a group of failed attempts shows which way is better. A score out of 10 could separate them too, but it would not tell you what the difference was for.
+
+**It also hides reasons.** With the rubric, you can see that the formula loses its points for the two missing explanations. If you disagree with the ranking, you can find the criterion or the weight you disagree with. That makes the reward open to inspection. It does not make it objective, because choosing, weighting and marking the criteria are all still judgements.
+
+RL with verifiable rewards is the special case with one criterion that a program can mark.
+
+### What the criteria add, measured
+
+[Gunjal and colleagues](https://arxiv.org/abs/2507.17746) (2025) trained the same 7-billion-parameter model several times on medical questions, with GPT-4o-mini as the judge. Only what the judge was shown changed. The results are scores on HealthBench, a benchmark of medical conversations. In the first column, the training questions came from HealthBench too (from conversations not used in the test). In the second, they came from other medical sources. A dash means that no result is reported.
+
+| What the judge saw while scoring | Trained on HealthBench questions | Trained on other medical questions |
+|---|---|---|
+| Only the question and the answer | 23.9% | 25.5% |
+| Also a reference answer | 31.7% | 28.9% |
+| Also a rubric, written without a reference | 32.0% | – |
+| Also a rubric, written from a reference | 35.9% | 31.2% |
+| Also one general list of criteria, the same for every question | – | 12.5% |
+
+**Both aids help.** In the first column, showing the judge a reference answer or a rubric brings about 8 points either way, and a rubric that was itself written from a reference brings 12. A reference tells the judge something about *this* question that it would otherwise have to work out.
+
+**A rubric seems to help even when it adds no outside knowledge.** In a further test, six models each wrote rubrics without a reference. One of them was GPT-4o-mini, the judge itself. Training on its rubrics led to 32.7%, no worse than the 32.0% in the table.
+
+**The size of the gain is less certain.** With training questions from elsewhere, a rubric written from a reference brings 6 points, half as much as in the first column.
+
+**The criteria have to fit the question.** The general list, with items such as "the response is concise", did far worse than no criteria at all.
+
+The grading also favours rubrics. HealthBench is itself graded with rubrics, and the grader in the main evaluation was the same model that had supplied the reward. So part of the gain may be mere agreement with that judge, a problem that returns below.
+
+In the rows with a rubric for each question, the judge read the whole rubric and then gave *one* overall score. The authors also tried what our figure does, marking each criterion and adding up the points. The overall score did slightly better, 31.2% against 29.7%. (The general list was also marked item by item.) The itemized version is easier to inspect and control, but its fixed weights are hard to tune. Which is better in general is unsettled.
+
+## Some failures should not be outweighed
+
+In a weighted sum, everything has a price. A false statement costs a few points, and a good example and a tidy layout win them back. For a dangerous error in medical advice, no amount of tidiness should do that.
+
+The alternative is a <Term id="hard-gate">gate</Term>: a condition that sets the whole reward to zero when it fails. Kimi K3 uses one for web projects. If the project fails to build, runs with errors, or fakes the requested feature, the reward is zero, however good the page looks. The switch “Any false reason scores zero” in the figure above is also a gate. With the careful judge, it takes “smooth” from 0.57 to 0.
+
+K3 also uses a rule to protect its judge. Judges tend to prefer longer answers (<LessonLink id="principles-ai-feedback" />), and a policy trained on their verdicts would grow ever more verbose. So K3 estimates a normal length from the model as it was before this training, and any answer longer than a set multiple of that loses its comparison automatically. The judge's taste for length is still there, but beyond that limit it pays nothing. The rule has the same form as K3's <Term id="token-budget">token budget</Term> in <LessonLink id="rl-in-practice" />, but it is a separate one. The budget limits how much the model thinks (or, in agent tasks, everything it writes), to save cost, and exceeding it scores −1. This rule limits the length of the answer that the judge reads, and exceeding it loses the comparison.
+
+A gate has a cost. When it fires by mistake, good work loses everything, where one wrongly marked criterion would have cost a few points. And when it fires on nearly every attempt, all the scores are zero and there is nothing to learn from. Gates suit failures that are clear-cut and that some attempts avoid.
+
+## Somebody has to write down what matters
+
+Preference data needs a label for every pair. A rubric needs a statement of what a good answer contains, and experts supply it slowly. The 5,000 conversations in [HealthBench](https://arxiv.org/abs/2505.08775) came with 48,562 criteria, written with 262 physicians. [PaperBench](https://arxiv.org/abs/2504.01848), which asks agents to reproduce machine learning papers, needed 8,316 separately gradable items for 20 papers, developed with the papers' authors.
+
+Models can write rubrics far more cheaply. In the study above, rubrics written by a model from a reference answer led to 35.9%, and rubrics written by people to 34.8%. Having a reference mattered more than who wrote the rubric. The marking can be left to the model in training as well. DeepSeek-V4, as <LessonLink id="principles-ai-feedback" /> described, uses one network as both policy and judge. A rubric tells such a judge what to look for, but it still marks with the policy's own blind spots.
+
+A longer rubric is not always a better one. When Alibaba's Qwen team [refined the instructions](https://arxiv.org/abs/2606.26300) of a judge for coding projects, its accuracy at picking the best of several attempts rose from 57.9% to 67.4% over four versions. A fifth, with longer lists of prohibitions, brought it down to 59.6%. They conclude that the right level of detail depends on how well the judge follows instructions.
+
+## Satisfying the rubric without being good
+
+Go back to the attempt called "smooth". The careless judge gives it full marks. It mentions adding one, and it mentions multiplying, but both reasons are wrong. There is always another prime that 360 does not use, but that has nothing to do with the count. The extra one is the choice to use the prime zero times.
+
+No change of weights separates it from the good answer, because the judge credits both with everything. The gate does not help either, because the judge sees no false reason. Only a better judge does. Marking a criterion as met when it is not is called <Term id="over-crediting">over-crediting</Term>, and to a policy an over-credited answer is as good as a sound one, and often easier to produce.
+
+[Yang and colleagues](https://arxiv.org/abs/2608.11669) (2026) measured what training does with this. They trained an 8-billion-parameter model on rubrics marked by a cheap judge, GPT-4o-mini. Every 20 steps, the model answered questions from a different benchmark, kept out of training. The cheap judge marked these answers, and so did a stronger one, Claude Sonnet 4.6, which costs twenty times as much.
+
+<TwoJudges />
+
+This is <Term id="overoptimization">over-optimization</Term> again, now with written criteria (<LessonLink id="overoptimization" />). At first both judges see improvement, and the improvement is real. On the science questions the stronger judge's score then peaks near step 200 and falls 21.5 points by step 600, while the cheap judge goes on reporting progress. Nothing in its curve marks the turn. Each curve is a single training run, and because the test questions come from another benchmark, part of the fall may reflect poor transfer.
+
+**The errors run in one direction.** On science, the share of criteria that the cheap judge credited and the stronger one rejected rose from about 15% to 44%. The opposite error, a criterion that the stronger judge accepted and the cheap one missed, stood at 0.1% at the end, and at no more than 3.1% in any run. A judge that was merely generous would add the same amount throughout. A widening gap means that the policy is moving toward the answers that this judge gets wrong.
+
+**The answers show how.** Late in training they consisted largely of repeated headers and placeholder lists. These satisfy criteria about structure and say little. On science, every late answer ran into the length limit.
+
+**Making the target move helps somewhat.** The authors dropped a random 30% or 50% of the criteria at each step. A trick that fools the judge on one criterion then pays only some of the time, while a good answer scores well on almost any subset. On science the stronger judge's score ended near 53% instead of 46%. The figure's switch shows the run with half the criteria dropped. The decline was slower but did not stop. Stopping the original run at step 200 would have beaten where any of them ended, but only someone with the stronger judge could have known to stop there.
+
+That is the practical rule: keep a better judge than the one you train on, use it sparingly, and never let it supply the reward. The stronger judge is not the truth either. It has errors of its own, and the authors note that these could also shift as the policy changes.
+
+## When the work is beyond the judge
+
+Everything in the last section relied on a better judge being available. Suppose there is none. In the next figure, you are the judge of four arguments that answer the same question.
+
+<YouAreTheJudge />
+
+Before you use any help, nothing marks which of your verdicts are wrong. You have an opinion on each argument, and a mistaken opinion feels the same as a sound one.
+
+This differs from the biases met so far. To test whether a judge prefers long answers, pad an answer and see whether the score moves. You do not need to know which answer is right. To test whether a judge can follow a proof, somebody has to know that the proof is wrong. **A controlled change can expose what a biased judge gets wrong. For an outmatched judge, somebody has to know the right verdict.**
+
+There is a partial test. Take work known to be sound, plant an error in it, and see whether the judge notices. OpenAI [did this](https://arxiv.org/abs/2407.00215) (2024) by having contractors insert bugs into code. Paid human reviewers caught substantially fewer of them than model critics did. Whoever plants an error needs to know only that one error, so the test works even where nobody can judge everything. It tells you that a judge misses things, and roughly how often. Which of its verdicts on new work are wrong remains unknown, and a policy's own errors may not resemble the planted ones.
+
+<Check q="People check programs in ten minutes, usually by trying a few easy cases. A policy is trained with a reward that imitates this: a program scores if it passes the two easiest tests. What happens to the share of wrong programs that people then approve?">
+
+It rises. The policy barely got better at writing correct programs. Its wrong ones got better at surviving a quick check.
+
+</Check>
+
+[Wen and colleagues](https://arxiv.org/abs/2409.12822) (2024) ran this experiment. After training, people approved 47.9% of the wrong programs, up from 29.6%. The evaluators had not become careless: they spent slightly more time and wrote slightly more tests. Nobody had asked for persuasive errors. The reward had been designed with the same weak spot as the people it stood in for, so whatever slipped past one tended to slip past the other.
+
+How general this is remains open. A second experiment in the same study, on questions about long texts, has been seriously criticized and should not be relied on. The programming result has held up better.
+
+<Deeper title="What is wrong with the second experiment">
+
+In it, the policy read a long text, chose one of two answers to a question about it, and argued for its choice. People judged the answers under a time limit, and after training they again approved more of the wrong ones.
+
+A [2025 re-examination](https://www.lesswrong.com/posts/EvxTAwPFRufWnWWLB/do-language-models-really-learn-to-mislead-humans-via-rlhf) of the code found two problems. The reward model never saw the text, so it could not tell a right answer from a wrong one. And the text was usually cut so short that the policy could not find the answer either. A policy in that position can do little except guess and argue well.
+
+The critics repaired both problems, switched to a newer model and reran one version of the task. The reward and the share of correct answers now rose together, though they did not repeat the tests with people. The authors reply that they withheld the text on purpose, to imitate supervisors who have no time to check a long source.
+
+The critics have smaller objections to the programming experiment, and do not expect them to explain most of the effect.
+
+</Deeper>
+
+More criteria do not repair an outmatched judge. "The argument is valid" can be added to any rubric, but marking it is as hard as judging the argument in the first place. What helps is anything that makes the judge's task easier than the policy's:
+
+- **Tools.** Let the judge run the code, count the divisors, or open the cited source. In the figure this catches a wrong count, and it cannot catch a false reason with a right answer attached.
+- **A reference answer.** This is worth a lot where one exists, as the table showed, but it has the same blind spot.
+- **A critic.** Another model points out flaws, on the principle that checking an objection is easier than finding it. This is the only one of the three that addresses the argument. But the critic can be wrong too, as with the number 945 in the figure, so its objections must also be judged.
+
+Having two models argue opposite sides before a judge extends the last idea. In a [2024 study](https://arxiv.org/abs/2407.04622), such debate helped when the debaters could read a text that the judge could not. On other tasks, compared with letting the judge answer alone, results were mixed.
+
+<Note kind="open" title="supervising work you cannot assess">
+
+This problem is called <Term id="scalable-oversight">scalable oversight</Term>. One line of research trains a strong model on the labels of a weaker one and asks how much of its ability survives. In [OpenAI's experiments](https://arxiv.org/abs/2312.09390) (2023), the strong model did better than its supervisor but well short of what correct labels would have given. No general solution is known, and neither is a reliable way to tell that a judge has reached its limit.
+
+</Note>
+
+## So what can train writing, research or advice?
+
+A judge can, within limits. Written criteria give it narrower questions and give the policy partial credit. They also let people see and dispute what is being rewarded. Rules and gates cover what a program can decide, so the judge's weaknesses matter less. All of this improves training as long as the judge can tell a met criterion from one that only looks met. Past that point the policy learns the appearance. If a better judge exists, it can show you when this happens. If none exists, planted errors can warn you that the judge is weak, but nothing in the scores will tell you which of them to distrust.
+
+Which mixture each lab uses for which kind of work, and how often their judges are wrong, is mostly unpublished.
+
+Tests, rubrics and judges also share a limitation that has nothing to do with accuracy: they usually speak once, at the end. For an explanation, the end is a few hundred tokens away. For a research task or a repair in a large codebase, it can be hundreds of actions and many hours away, and attempts that start together do not finish together. <LessonLink id="long-horizon-rl" /> asks how anything is learned from one score that arrives so late.
+
+*Last checked 28 December 2026.*
+
+<Sources items={[
+  { title: 'Rubrics as Rewards: Reinforcement Learning Beyond Verifiable Domains', by: 'Gunjal et al.', year: 2025, url: 'https://arxiv.org/abs/2507.17746', note: 'What a rubric and a reference answer each add (Table 1), who writes the rubric (Table 3), and overall against itemized scoring (Figure 2).' },
+  { title: 'Rubric Dropout', by: 'Yang et al.', year: 2026, url: 'https://arxiv.org/abs/2608.11669', note: 'A cheap and a stronger judge followed through training, what late answers look like, and random subsets of criteria.' },
+  { title: 'Language Models Learn to Mislead Humans via RLHF', by: 'Wen et al.', year: 2024, url: 'https://arxiv.org/abs/2409.12822', note: 'People approve more wrong answers after RLHF (section 3.4). The best next read on outmatched judges, together with the critique below.' },
+  { title: 'Is the evidence in "Language Models Learn to Mislead Humans via RLHF" valid?', by: 'Chandna, Fluri and Carroll', year: 2025, url: 'https://www.lesswrong.com/posts/EvxTAwPFRufWnWWLB/do-language-models-really-learn-to-mislead-humans-via-rlhf', note: 'Problems in the released code, a partial rerun, and the authors’ reply.' },
+  { title: 'LLM Critics Help Catch LLM Bugs', by: 'McAleese et al.', year: 2024, url: 'https://arxiv.org/abs/2407.00215', note: 'Planted bugs as a test of reviewers.' },
+  { title: 'GLM-5: from Vibe Coding to Agentic Engineering', by: 'GLM-5 Team', year: 2026, url: 'https://arxiv.org/abs/2602.15763', note: 'Section 3.4: rules, scalar reward models and generative ones.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Section 5.1.1: a generative reward model in place of a scalar one.' },
+  { title: 'Kimi K3 technical report', by: 'Kimi Team', year: 2026, url: 'https://github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf', note: 'Section 4.1.2: judging in pairs and the length rule. Section 4.2.7: rewards set to zero.' },
+  { title: 'HealthBench', by: 'OpenAI', year: 2025, url: 'https://arxiv.org/abs/2505.08775', note: 'Rubrics written with physicians.' },
+  { title: 'PaperBench', by: 'OpenAI', year: 2025, url: 'https://arxiv.org/abs/2504.01848', note: 'Rubrics for reproducing research papers.' },
+  { title: 'The Verification Horizon: No Silver Bullet for Coding Agent Rewards', by: 'Qwen Team', year: 2026, url: 'https://arxiv.org/abs/2606.26300', note: 'Section 5.3: five versions of a judge’s instructions (Table 6).' },
+  { title: 'On scalable oversight with weak LLMs judging strong LLMs', by: 'Kenton et al.', year: 2024, url: 'https://arxiv.org/abs/2407.04622', note: 'When debate helps a weaker judge, and when it does not.' },
+  { title: 'Weak-to-Strong Generalization', by: 'Burns et al.', year: 2023, url: 'https://arxiv.org/abs/2312.09390', note: 'Training a strong model on a weaker model’s labels.' },
+]} />

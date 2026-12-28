@@ -1,0 +1,165 @@
+import { OneStream } from './figures/OneStream'
+import { PromptSheet } from './figures/PromptSheet'
+import { ThirtyDialogues } from './figures/ThirtyDialogues'
+import { ChangedTokens } from './figures/ChangedTokens'
+import { TwoDemonstrations } from './figures/TwoDemonstrations'
+import { HowMany } from './figures/HowMany'
+
+Give a <Term id="base-model">base model</Term> the line "How many positive divisors does 360 have?" It may answer. It may also add three more exam questions, or write the forum reply that such a question might have received. Each is a plausible continuation of that line, and continuing text is all the model was trained to do. Nothing has told it that it is the one being asked.
+
+This lesson is about the first fix: show the model examples of the behaviour you want and keep training. In 2023 a team at Meta did this with 1,000 example conversations, and the behaviour changed on prompts unlike any of them. Two years later the Allen Institute used more than two million examples on a model half the size. By the end you will be able to explain both numbers.
+
+Everything done to the weights after pretraining to make the model useful is called <Term id="post-training">post-training</Term>. The usual order is demonstrations first, then comparisons between answers, then reinforcement learning, where the model learns from scores on its own answers. Labs reorder, repeat and merge these stages. Demonstrations usually come first because the later stages learn from what the model already produces, so it helps if it already produces answers.
+
+## The same loss on a different document
+
+A <Term id="demonstration">demonstration</Term> is a prompt with a reply worth imitating. Training on a set of them is <Term id="sft">supervised fine-tuning</Term>, or SFT. The architecture stays the same, and so does the loss: predict the next token, pay its surprisal. What changes is the text, and which of its tokens count.
+
+A model sees one stream of tokens, so who is speaking has to be written into the stream. A <Term id="chat-template">chat template</Term> does this with <Term id="special-token">special tokens</Term> that ordinary text cannot produce. One marks the start of a turn, the role follows as a word, and another marks the end. The "chat mode" of an assistant is this format. There is no separate input for the user and no switch inside the network.
+
+The tokens that count are chosen by a <Term id="loss-mask">loss mask</Term>. Usually only the assistant's tokens are trained on. If the user's words counted too, the model would also be trained to write like a user, which is not the behaviour we want from it. In a conversation with several turns, some teams train on every assistant turn and others only on the last, for instance when the earlier replies were not written to the same standard. Masked tokens are still read. They sit in the context and shape every prediction in the reply, so the model learns what to say *given* a question without being trained to produce the question.
+
+<OneStream />
+
+The end-of-turn token is easy to overlook. It is one of the trained targets, and it is how the model learns to stop. A base model that has answered the question carries on, because documents do. After fine-tuning, the likely next token after a complete answer is the one that hands the turn back.
+
+## A demonstration is evidence about who is writing
+
+The loss on these conversations touches only the prompts in the set. Why should anything else change?
+
+A base model has learned to continue text by many kinds of author, and <LessonLink id="in-context-learning" /> described its predictions as an average over possible sources, weighted by how well each explains the text so far. Take four kinds of author who might continue a bare question, with invented numbers. One nearly always shows the work. One answers, and shows the work about half the time. One is compiling an exam and writes more questions. One is chatting on a forum. Now show a demonstration in which a question gets a worked answer. Each author would have written that with a different probability, so Bayes' rule moves the weights:
+
+| Author | Chance of writing a worked reply | Weight before | After 1 | After 3 | After 5 |
+|---|---|---|---|---|---|
+| Answers and shows the work | 0.90 | 0.20 | 0.56 | 0.82 | 0.94 |
+| Answers, sometimes with the work | 0.50 | 0.25 | 0.39 | 0.18 | 0.06 |
+| Writes more questions | 0.02 | 0.35 | 0.02 | 0.00 | 0.00 |
+| Chats on a forum | 0.05 | 0.20 | 0.03 | 0.00 | 0.00 |
+
+One demonstration nearly eliminates the exam writer. Five leave little doubt.
+
+When examples sit in the prompt, this shift lasts for one conversation. SFT makes a similar shift in the weights, so it becomes the default. The cheapest way to lower the loss on every demonstration at once is to raise the one thing they share, a kind of author who answers. The model does not have to learn how such an author writes. Pretraining taught it that. It has to learn that this author is the one speaking.
+
+That is why other prompts change. An author who answers questions about divisors probably also answers questions about eggs. How far the change travels depends on what the new prompt has in common with the trained ones. The figure turns this into a rule: each demonstration counts toward another prompt in proportion to the features they share, out of language, form, task and position in the conversation. The rule is an assumption, chosen for simplicity.
+
+Take five demonstrations of the divisor question. A request in English to write a line about rain shares two of the four features with it, the language and being the start of a chat. Each demonstration then counts as half, and the five count as 2.5. Putting 2.5 into the table's calculation gives a 78% chance that the reply comes from the author who shows the work, against 94% for the divisor question itself. A prompt that shares nothing stays at 20%.
+
+<PromptSheet />
+
+Five demonstrations of one kind make the model nearly certain on that kind and leave the most distant prompts as they were. Five varied ones reach every prompt, but leave the model less certain about divisor questions than five of a kind did. So under this rule, a set meant to change behaviour everywhere gains more from a new kind of prompt than from another example of the same sort. Evidence from real models points the same way, though less cleanly, as the next section shows.
+
+<Note kind="contested" title="how literally to take this">
+
+Gradient descent on a network does not run Bayes' rule over a list of authors. The view of fine-tuning as conditioning is a hypothesis. A [2026 post from Anthropic](https://alignment.anthropic.com/2026/psm) develops it as the persona selection model: pretraining teaches a distribution over characters, and post-training selects and refines one, the assistant. The authors gather supporting evidence and call it an open question how complete the account is.
+
+</Note>
+
+<Deeper title="SFT as conditioning, and where the comparison fails">
+
+The four-author table is Bayes' rule with independent demonstrations:
+
+$$
+p(\text{author}\mid \text{data}) \;\propto\; p(\text{author}) \prod_i p(y_i \mid x_i, \text{author})
+$$
+
+SFT differs in three ways. The strength of the update depends on the learning rate and the number of passes, so a set may be only partly absorbed, or counted several times over. The network holds no explicit list of authors, and changing one tendency can disturb others that share its weights. And with enough steps it can fit replies that no author in the pretraining data would have written, which conditioning can never do: an author with prior probability zero keeps it.
+
+</Deeper>
+
+## A thousand examples, then thirty more
+
+The Meta experiment is called [LIMA](https://arxiv.org/abs/2305.11206). The team took LLaMA 65B, pretrained on [1.4 trillion tokens](https://arxiv.org/abs/2302.13971), and fine-tuned it on 1,000 examples chosen or written for quality, about 750,000 tokens. That is one token of fine-tuning text for every two million of pretraining. The model read each example several times: the team chose its version from between the 5th and 10th passes. Human raters then compared its answers with GPT-4's and found them as good or better in 43% of cases.
+
+Every one of the 1,000 examples was a single question and a single answer. The team then held conversations with the model anyway. This tests the account above: a multi-turn chat shares some features with the training set and lacks others, so the change should carry over in part. Make a guess before revealing the result.
+
+<ThirtyDialogues />
+
+The model could already hold a conversation of sorts, referring back to earlier turns, though in 6 of 10 chats it failed to follow the prompt within three exchanges. Thirty dialogues repaired most of that. Thirty examples are far too few to teach what a conversation is. The ability was probably there already, and the dialogues made it the default.
+
+Smaller tests by the same team point the same way. With a 7B model, going from 2,000 examples to sixteen times as many from the same source gave no gain in helpfulness, as scored by GPT-3.5 on a six-point scale. Filtering the source for quality added half a point. More varied prompts also helped, although that comparison used two different sources, so other differences may be mixed in.
+
+## What changes in the reply, token by token
+
+If fine-tuning mostly selects, then most of what a tuned model writes should already be what its base model would have written, once the reply is under way. [Lin and colleagues](https://arxiv.org/abs/2312.01552) checked this in 2023. They took replies from Llama 2 7B's chat version and asked the base model, at each position, how it would have ranked the token that came next.
+
+<ChangedTokens />
+
+Over 1,000 prompts, 77.7% of tokens were the base model's first choice and 92.2% were among its top three. The tokens that moved were mostly openings, connectives and caveats: "Hello", "However", "Remember". Llama 2's chat version had also been through reinforcement learning. Two chat models trained with SFT alone gave a similar picture: in each case, fewer than a tenth of the tokens fell outside the base model's top three.
+
+Read these results with their limits. A token that is the base model's first choice *after* "Thank you for asking! The" might never have been reached without that opening, so a few changed tokens can steer everything after them. And 43% as good or better means that raters strictly preferred GPT-4 in the other 57%. The raters were judging whole replies to everyday requests. None of this shows that a thousand examples can make a model better at hard problems.
+
+## A skill has to be spelled out
+
+Selection works when the behaviour is already likely under some author the model knows. "Answer directly, then stop" is such a behaviour, and it takes very little to specify. Working through an unfamiliar problem for thousands of tokens, checking along the way, is different. Text on the web mostly shows finished solutions. The false starts were deleted before anyone published. Few authors in the mixture work this way in public, so there is less to select, and the examples have to carry more of the procedure.
+
+Here are two demonstrations for the same question. The second is a <Term id="reasoning-trace">reasoning trace</Term>, a long worked solution written out before the final answer.
+
+<TwoDemonstrations />
+
+Both teach the reply 24. The trace also demonstrates three decisions: to check, how to check, and what to do when the check fails. Each decision looks different in geometry, in a program and in a word problem. Seeing it once in arithmetic may not settle the others, so a set meant to work broadly has to cover many kinds of problem.
+
+How many examples a skill needs therefore depends on two things: how much of it the starting model already has, and how many kinds of problem the examples must cover.
+
+The largest sets have broad targets. [Olmo 3 Think 32B](https://arxiv.org/abs/2512.13961), released in late 2025 with its training data, used about 2.25 million SFT examples on maths, code, science, instructions and safety. In its largest maths and Python sources, a prompt can appear up to 16 times with different solutions, so there are far fewer distinct problems than examples. For a style that would be repetition. For a procedure, a second route through the same problem can still show something new.
+
+[Tülu 3](https://arxiv.org/abs/2411.15124), from 2024, sits between the extremes. Its 939,344 prompts cover ordinary assistant work together with maths, code and precise instructions. Training on growing fractions of that set kept raising the average score up to the full size, with large gains on GSM8K, a benchmark of school maths problems.
+
+These sizes show what two teams used, which may be more than was needed. For a narrow target and a strong starting model, far fewer can be enough. Early in 2025, [s1](https://arxiv.org/abs/2501.19393) fine-tuned Qwen2.5-32B-Instruct on 1,000 questions with reasoning traces. Its score on AIME 2024, a set of 30 competition problems, rose from 27% to 50%. [LIMO](https://arxiv.org/abs/2502.03387) reached 63% with about 800 examples and the same starting model.
+
+With a weaker starting model, the same few examples did not work. The LIMO team gave them to Qwen1.5, an earlier model of the same size and architecture, whose pretraining data was weaker in maths and code. It scored 9% on the same problems. The authors conclude that when pretraining has supplied the knowledge, a few examples can draw the reasoning out.
+
+<Note kind="contested" title="how many traces a reasoning skill needs">
+
+The s1 and LIMO results suggest that long, self-checking reasoning can be selected much as a style is, given the right base model. They leave two questions open. Both started from a model that had already been fine-tuned and had seen a great deal of maths, and both were judged mainly on competition maths. Neither tells us how few examples would do for a model like Olmo, whose set also has to cover code, instructions, science and safety.
+
+</Note>
+
+The next figure puts these sets beside the 13,000 or so prompts of InstructGPT, OpenAI's 2022 instruction-following model.
+
+<HowMany />
+
+<Check q="You double a fine-tuning set by adding more answers in the same style to similar prompts. What improves?">
+
+For style, little: that author has already been selected. For a skill, possibly something, if the new examples cover cases the old ones missed.
+
+</Check>
+
+So the line between selecting and teaching is not sharp. A model that learns to check its work may be drawing on fragments of checking it saw in pretraining. How much of a trained skill was there beforehand is the "teach or elicit" question from <LessonLink id="in-context-learning" />, and <LessonLink id="teach-or-elicit" /> takes it up with better evidence. What traces are good for is the subject of <LessonLink id="chain-of-thought" />.
+
+## Who writes two million demonstrations?
+
+In 2022, demonstrations were written by people. OpenAI hired about 40 contractors for [InstructGPT](https://arxiv.org/abs/2203.02155), and its SFT set held about 13,000 prompts. Commissioning two million long, correct solutions that way would be impractical. Most large open sets are now written by other models. In Olmo 3's case, QwQ-32B wrote the Python solutions, and the [dataset card](https://huggingface.co/datasets/allenai/Dolci-Think-SFT-32B) credits DeepSeek R1 with others. Where an answer can be checked, wrong ones can be thrown out. The Python solutions were run against tests. Closed labs do not publish the sizes or authors of their sets.
+
+This is cheap and consistent, and it has a cost. The loss rewards matching the text, whatever the text contains. A teacher's mistakes, verbal habits and gaps are all part of the target. Checking removes only some of this. A test of the final answer lets through a solution that reaches 24 by a wrong step.
+
+## How large is the change to the weights?
+
+The token comparison measured how much fine-tuning changes the output. The weights can be asked the same question. <Term id="lora">LoRA</Term> freezes every weight matrix $W$ and learns a small correction, $W + BA$, where $B$ is tall and thin and $A$ is short and wide. Their product has low rank, so it can only push the matrix in a few directions. For GPT-3 175B, the [original paper](https://arxiv.org/abs/2106.09685) trained up to 10,000 times fewer parameters this way without losing performance on its tasks. In 2025, [Thinking Machines](https://thinkingmachines.ai/blog/lora/) found that LoRA matched full fine-tuning on small and medium instruction and reasoning sets. It fell behind when a dataset held more than the correction could store.
+
+That a correction confined to a few directions can do the whole job suggests that fine-tuning adds little. But rank is a poor measure of information. Applied to every matrix of an 8B model, a rank-one correction still has about 3 million parameters. That is a tiny share of the model and ample room for new behaviour.
+
+## What fine-tuning can erase
+
+Fine-tuning can also damage what was there. Nothing in the loss protects abilities that the demonstrations do not use, so some fade, the <Term id="catastrophic-forgetting">forgetting</Term> met in <LessonLink id="mid-training" />. Tülu 3 shows a related trade: as its set grew and maths improved, its score on TruthfulQA, a benchmark of common misconceptions, fell. Small learning rates, fewer passes over the data and a broad mixture limit the damage. What drives it in large models is not settled.
+
+## What the demonstrations assumed
+
+SFT turns a model that could answer into one that does. It can also carry a procedure, when the examples and what the model already knows cover enough cases between them. In both uses the target is fixed in advance by someone else.
+
+The person who wrote "24" knew the answer. The loss asks the model to produce it whether or not the model knows it too. A divisor count can at least be worked out. Suppose the question is instead about an obscure person's birthday, and the model has never stored the fact. The demonstration is still correct and the loss still falls. What the model learns from being made to state a fact it does not have is the subject of <LessonLink id="limits-of-imitation" />.
+
+<Sources items={[
+  { title: 'LIMA: Less Is More for Alignment', by: 'Zhou et al.', year: 2023, url: 'https://arxiv.org/abs/2305.11206', note: 'The 1,000-example experiment, the thirty dialogues and the ablations on quality, variety and quantity.' },
+  { title: 'The Unlocking Spell on Base LLMs', by: 'Lin et al.', year: 2023, url: 'https://arxiv.org/abs/2312.01552', note: 'Token-by-token comparison of base and chat models. The project site lets you browse 1,000 replies.' },
+  { title: 'The persona selection model', by: 'Marks, Lindsey and Olah', year: 2026, url: 'https://alignment.anthropic.com/2026/psm', note: 'The case for reading post-training as selecting a character, with evidence that complicates it.' },
+  { title: 'Olmo 3', by: 'Olmo Team', year: 2025, url: 'https://arxiv.org/abs/2512.13961', note: 'Table 17 lists every source in the SFT set. The largest maths source supplies 753,000 examples and the largest Python source 467,000.' },
+  { title: 'Dolci-Think-SFT-32B', by: 'Allen Institute for AI', year: 2025, url: 'https://huggingface.co/datasets/allenai/Dolci-Think-SFT-32B', note: 'The set itself. Reading a few rows is the quickest way to see what a reasoning trace looks like.' },
+  { title: 'Tülu 3', by: 'Lambert et al.', year: 2024, url: 'https://arxiv.org/abs/2411.15124', note: 'How a broad SFT mixture is assembled, and the effect of its size (Figure 4).' },
+  { title: 's1: Simple test-time scaling', by: 'Muennighoff et al.', year: 2025, url: 'https://arxiv.org/abs/2501.19393', note: 'Reasoning from 1,000 traces. The 50% is the score without the method of prolonging the reasoning that the paper also introduces; with it, 57%.' },
+  { title: 'LIMO: Less is More for Reasoning', by: 'Ye et al.', year: 2025, url: 'https://arxiv.org/abs/2502.03387', note: 'About 800 examples, and the comparison of two base models (Figure 5).' },
+  { title: 'Training language models to follow instructions with human feedback', by: 'Ouyang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.02155', note: 'InstructGPT: human-written demonstrations as the first of three stages.' },
+  { title: 'LoRA', by: 'Hu et al.', year: 2021, url: 'https://arxiv.org/abs/2106.09685', note: 'The low-rank method.' },
+  { title: 'LoRA Without Regret', by: 'Schulman and Thinking Machines Lab', year: 2025, url: 'https://thinkingmachines.ai/blog/lora/', note: 'When low-rank fine-tuning matches full fine-tuning, and when it does not.' },
+  { title: 'LLaMA', by: 'Touvron et al.', year: 2023, url: 'https://arxiv.org/abs/2302.13971', note: 'The base model behind LIMA.' },
+  { title: 'RLHF Book, chapter 4: Instruction tuning', by: 'Lambert', year: 2026, url: 'https://rlhfbook.com/c/04-instruction-tuning', note: 'Chat templates and masking in practice.' },
+]} />

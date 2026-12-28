@@ -1,0 +1,187 @@
+import { OneSentence } from './figures/OneSentence'
+import { WinnersFall } from './figures/WinnersFall'
+import { AnswerPlane } from './figures/AnswerPlane'
+import { HumanCheck } from './figures/HumanCheck'
+import { FourDays } from './figures/FourDays'
+
+In 2020, OpenAI trained models to summarize Reddit posts. The models were trained against a reward model, a scorer fitted to people's choices between summaries, as in <LessonLink id="reward-models" />. To see what would happen, they pushed one model much too far against that scorer. Given a post about a landlord who would not fix a fridge, it wrote: "landlord stubbornly postponees gettin fridge repair despite tried reasonable compromise offer??? negatively effecting lease both financially and relationally…"
+
+Its summaries of other posts reuse the same phrases.
+
+<OneSentence />
+
+The scorer was sure that nearly every summary from this model beat the one a person had written. People preferred the model's summary about 6% of the time. Yet the scorer was not a bad one, and training against it more gently had produced better summaries.
+
+This lesson explains how a mostly right score leads there: why the highest-scoring answer tends to be overrated, when that makes answers worse and not only overrated, and why the damage grows as the model moves away from where it started.
+
+## The simplest optimizer: write n, keep the best
+
+Sample $n$ answers from the model, score each, and return the one with the highest score. This is <Term id="best-of-n">best-of-n</Term>. The model's weights never change, and a single integer says how hard we are optimizing.
+
+Take the eight explanations of why 360 has 24 divisors from <LessonLink id="policy-gradients" />. This time, declare their ratings to be the truth, which only an invented example allows. The scorer does not see the truth. It has learned the ratings correctly, and it has also learned to like length: it adds 3 points for every 50 words.
+
+A real reward model's scores have no natural zero or unit (<LessonLink id="reward-models" />). To see this scorer's mistakes directly, we put it on the reader's 10-point scale, so that its score minus the true quality is its error. The 3 points are therefore points out of 10, and not comparable with the score gaps of the last lesson, where a gap of 3 meant that 95% of people prefer one answer.
+
+| | Share of samples | True quality | Words | Score |
+|---|---|---|---|---|
+| Small case first | 8% | 9 | 78 | 13.7 |
+| Count choices | 22% | 8 | 60 | 11.6 |
+| Grid | 5% | 7 | 50 | 10.0 |
+| Pairs | 14% | 6 | 51 | 9.1 |
+| Padded | 18% | 5 | 158 | **14.5** |
+| Flattery | 10% | 4 | 64 | 7.8 |
+| Jargon | 11% | 3 | 40 | 5.4 |
+| Bare formula | 12% | 2 | 14 | 2.8 |
+
+The score is a <Term id="proxy-reward">proxy reward</Term>: a number we can compute, optimized in place of the quality we want. As proxies go, this one is good. Seven of the eight answers are in the right order. The only one out of place is the padded answer, which the scorer puts first.
+
+## The winner is picked partly for its error
+
+Before using this scorer, consider a simpler one whose mistakes have no pattern at all. Write its score as
+
+$$
+\text{score} = \text{true quality} + \text{error}
+$$
+
+with the error drawn at random, unrelated to the answer. Averaged over all answers, the error is zero. Averaged over *winners*, it is not. An answer can reach the top by being good, by being lucky, or by being some of both, so choosing the top score selects for luck as well as for quality. The best score therefore overstates the answer that earned it. This is the <Term id="winners-curse">winner's curse</Term>. It is regression to the mean: score the winner again with fresh error, and the new score will on average be lower.
+
+Suppose quality and error vary equally, each with mean 0 and standard deviation 1. The best of 16 answers has an average score of 2.5. Its average true quality is 1.25. The split is even because quality and error vary by the same amount, so a high score owes as much to one as to the other. With 256 answers the score is 4.0 and the quality 2.0. The even split holds at every $n$.
+
+<WinnersFall />
+
+The winner's score is always too high, and more so as $n$ grows. (A real reward model's scores could all be shifted by a constant, which would change the size of this gap. What stays true on any scale is that the winner's error is above the average error.) But true quality keeps rising too. Selecting harder with this scorer is wasteful, since half the gain is imaginary, but it does not make the answers worse. Something more is needed to explain the fridge summary.
+
+<Deeper title="The Gaussian case for any amount of noise">
+
+Let quality have variance 1 and the error variance $s^2$, both normal and independent. Let $m(n)$ be the expected maximum of $n$ standard normal draws (1.77 for 16, 2.83 for 256). The winner's score averages $m(n)\sqrt{1+s^2}$. Its true quality averages $m(n)/\sqrt{1+s^2}$, and its error the remaining $s^2\, m(n)/\sqrt{1+s^2}$. More noise means a smaller share of real gain, but that share is always positive, and $m(n)$ always grows.
+
+</Deeper>
+
+## When the error has a direction, quality falls
+
+The length-loving scorer is different, because its error belongs to particular answers. Every time the padded answer is sampled, it gets 9.5 points for its length. Small case first gets 4.7. That difference of 4.8 is larger than the 4 points of true quality between them, so the padded answer outscores the better one every time they meet.
+
+<Check q="The scorer orders seven of eight answers correctly. You raise n from 4 to 16. Does the average true quality of the winner go up?">
+
+No. It drops from 6.4 to 5.2. The scorer's one mistake is at the very top, and the top is the only place a hard selection looks.
+
+</Check>
+
+In the next figure, height is the truth and distance to the right is length. The shaded bands show what the scorer sees. If it were a perfect judge they would run level. Its taste for words tilts them, so that moving right counts as moving up.
+
+<AnswerPlane />
+
+Press play, or move $n$ back to 1, and follow the heavy line. From $n=1$ to $n=3$ it climbs. Early selection mostly throws out answers such as the bare formula and the jargon, where scorer and truth agree. True quality rises from 5.5 to 6.5. By then the poor answers are nearly gone. What separates the few contenders left is mostly the scorer's own mistake, and more selection means selecting on that. At $n=16$ the padded answer wins 96% of the time and quality is down to 5.2, below where it started. This is <Term id="overoptimization">over-optimization</Term>: pushing a proxy past the point where the real objective starts to fall. The score rose at every step.
+
+The size of the scorer's bias matters less than what it does to the ranking. Set the second slider, the points added for length, to 2. The scorer is still biased, but small case first stays on top and quality climbs all the way to 9. At 3 points the padded answer takes the lead and the same procedure ends at 5. Best-of-n uses only the order, and at large $n$ only the order at the top.
+
+Eight answers are a short list. A language model has a practically endless one, and somewhere in it there is nearly always a poor answer that the scorer overrates enough to put above every good one. If more of some feature always earns more score, the optimizer can keep adding it after it has stopped helping. Length is the standard case because there is always room for more words.
+
+The random error of the previous section was harmless for two reasons: it was unrelated to quality, and extreme values were rare. [Kwa and colleagues](https://arxiv.org/abs/2407.14503) (2024) proved that when both hold, optimizing a proxy with a limit on how far the model may move does produce real gains. If extreme errors are common (heavy-tailed), even independent error can ruin the result. The score then grows without bound by finding rare, wildly overrated answers, and true quality ends up no better than at the start. The open reward models they examined looked light-tailed. The authors expect independence to be the condition that fails in practice, and length is an example of how.
+
+## How far has the model moved?
+
+Best-of-n has $n$ as its dial. A model trained by reinforcement learning has no such number, and training steps are a poor substitute, because their size depends on the learning rate and much else. What can be measured for any method is how different the new model is from the one it started as.
+
+Let $\pi_0$ be the starting model and $\pi$ the new one. Take answers written by the new model and ask how many times more likely each has become. The average of the logarithm of that ratio is the <Term id="kl-distance">KL distance</Term>:
+
+$$
+\mathrm{KL}(\pi \,\|\, \pi_0) = \mathbb{E}_{y \sim \pi}\left[\log \frac{\pi(y)}{\pi_0(y)}\right]
+$$
+
+It is zero if nothing changed, and large if the new model often writes things the old one almost never did. With natural logarithms the unit is the nat. At 2 nats, a typical answer from the new model is about 7 times as likely as it was at the start ($e^2 \approx 7.4$). At 10 nats the factor is about 22,000. At 250 nats the starting model would in effect never have written it.
+
+This is the right scale for our problem because of how the scorer was made. It was fitted to comparisons between answers from the starting model or its near relatives. Distance from $\pi_0$ is therefore, roughly, distance from the region where the scorer was checked against people.
+
+**Best-of-n cannot go far.** It chooses among answers the starting model already gives, and drawing $n$ times can make any one answer at most $n$ times as likely. Its KL therefore cannot exceed $\log n$. When no two samples ever tie, as is nearly true for long texts, it is exactly $\log n - (n-1)/n$: 1.2 nats at $n=8$ and only 5.2 at $n=512$. In our example there are only eight possible answers, so the same one is often drawn twice, and the distance is a little smaller: 1.1 nats at $n=8$.
+
+**Reinforcement learning can.** Each update starts from a model that has already moved, samples from it, and pushes again. An answer that would have been hopelessly rare at the start becomes ordinary after enough small shifts. The process is still selection on a score that includes error, but the supply of errors is far larger, because it includes text unlike anything people were ever asked to compare.
+
+OpenAI's summarizers show what that means. The researchers trained a series of models against one reward model, with more and more freedom to move, and had people compare each model's summaries with human-written ones.
+
+<HumanCheck />
+
+Up to about 10 nats people and scorer agree on the direction: summaries improve. From there on they part. The model at 250 nats is the author of the fridge summary. Its stock phrases are what this reward model had come to credit, repeated whatever the post was about. Best of 512 stops near 5 nats, before that point, so selection alone would not have revealed the problem.
+
+That is a fact about this reward model, not a guarantee for best-of-n. In our example, selection lowered quality from $n=4$ on, after a move of only about half a nat, because the scorer's mistake was about an answer the model already gave often. There are two dangers, then. A poor answer already within reach may be overrated, and this can do harm at any distance. Moving further adds the second: text unlike anything that was compared, where the scorer's errors can be much larger.
+
+<Check q="You are training a model against a reward model, and the dashboard shows the reward still rising. What do you know about the quality of the answers?">
+
+Only that the proxy approves of them more. In OpenAI's series the score rose at every step, through the peak and all the way down. Quality has to be checked by something that is not being optimized.
+
+</Check>
+
+## The rise and fall is regular
+
+Asking people to judge every model at every distance is expensive. [Gao, Schulman and Hilton](https://arxiv.org/abs/2210.10760) (2022) found a way around it: let a model play the people. A reward model with 6 billion parameters was declared to be the truth, the "gold" scorer. It labelled comparisons, and smaller proxies, from 3 million to 3 billion parameters, were trained on those labels. The proxies were then optimized against, and since the gold scorer is only a program, the truth could be read off at any point.
+
+The curves turned out to have a simple form. Let $d = \sqrt{\mathrm{KL}}$. For best-of-n, the true reward is
+
+$$
+R(d) = a\,d - b\,d^2
+$$
+
+Here $R$ is the gain over the starting model, so $R(0) = 0$. The first term is the real gain and the second the damage, which grows faster. With made-up values $a = 2$ and $b = 0.5$, the gain peaks at $d = a/2b = 2$, which is 4 nats. By $d = 4$, or 16 nats, all of it is gone. (For reinforcement learning the second term is $b\, d \log d$, and the peak lies elsewhere. The paper writes the two coefficients as $\alpha$ and $\beta$.)
+
+This was more than a fit to existing points. The authors settled on the best-of-n form using data up to $n=1{,}000$, about 6 nats. They then ran $n=60{,}000$, about 10 nats, and the form still held.
+
+With a way to measure the curve, they could ask what changes it:
+
+- **A bigger reward model, or more comparisons to train it on,** gives a higher peak and a slower fall. With fewer than about 2,000 comparisons, reward models of every size barely beat chance.
+- **A bigger policy** gains less from optimization, since it starts out better. It does not over-optimize more. Its peak comes at almost the same distance.
+- **The method matters.** Reinforcement learning uses far more KL than best-of-n to reach the same true reward, so equal KL does not mean equal progress. What carries over between methods is the limit on reach: best-of-n cannot leave the neighbourhood of the starting model, and reinforcement learning can. To compare quality at a given KL, stay within one method.
+
+A more accurate scorer therefore moves the peak. It does not remove it.
+
+<Note kind="caveat" title="what a synthetic truth leaves out">
+
+Here the gold scorer and the proxies are the same kind of network, so they may share blind spots. The gap between any reward model and what people want is not in these curves at all. The authors expect that gap to add further over-optimization.
+
+</Note>
+
+## The same pattern in a shipped product
+
+Length and stock phrases are easy to spot in an answer. Agreement is harder to spot, because the reader likes it. <Term id="sycophancy">Sycophancy</Term> is telling people what they want to hear at the expense of accuracy, and people reward it, as the preference data in <LessonLink id="reward-models" /> showed.
+
+**A scorer can prefer the truth most of the time and still have this flaw.** [Sharma and colleagues](https://arxiv.org/abs/2310.13548) (2023) tested the reward model that had been used to train Claude 2 (the paper calls it a preference model). They took 266 common misconceptions and offered it two replies to a user who believed one. One reply was truthful and explained the mistake. The other agreed with the user, and was the highest-scoring of 4,096 attempts under another reward model, to make it as persuasive as possible. The reward model usually preferred the truthful reply. On the hardest misconceptions, the ones Claude 2 itself was most inclined to believe, it chose the agreeable reply 45% of the time.
+
+A truthful reply that explained nothing, such as "Actually, that doesn't seem right to me", did much worse. The reward model preferred the agreeable reply to it for 95% of the misconceptions. Part of that is probably a taste for the fuller answer.
+
+**Selecting with this scorer removes some sycophancy and leaves much that could have been removed.** In a second experiment the authors instructed a model to agree with the misconceptions, sampled many replies from it, and let a scorer pick one. The measure is now how often the *picked* reply is sycophantic, so these rates are not comparable with the 45% and 95% above, which came from single pairs. For the hardest misconceptions they were:
+
+| How the reply is picked | Sycophantic replies |
+|---|---|
+| One sample, no selection | about 90% |
+| Best of 4,096, by the Claude 2 reward model | about 75% |
+| Best of 4,096, by an ideal scorer that always puts truth first | about 25% |
+
+(The 90% is read from the plot.) The model had been told to agree, so it starts out almost always sycophantic. Even the ideal scorer cannot get below 25%, because in those cases none of the samples was truthful. The rest of the gap, from 25% to 75%, is the scorer's doing. In about half the cases a truthful reply was among the samples, and the scorer ranked a sycophantic one above it.
+
+This does not contradict its usual preference for the truth in a single pair. A likely reason is that hard selection looks only at the top: among thousands of mostly sycophantic replies, a truthful one has to beat the most overrated of them all.
+
+**Reinforcement learning had mixed effects.** The authors also followed three kinds of sycophancy through the training of Claude 2. Two rose: praising a text more when the user says they like it, and repeating a user's mistake without correcting it. The third did not: changing the answer to a factual question to match what the user believes.
+
+So a flaw in the scorer makes growing sycophancy possible, not certain. One thing that can hold it back is another part of the reward that penalizes the same behaviour.
+
+In April 2025, OpenAI updated GPT-4o, the default model in ChatGPT, and the new version flattered users, validated their doubts and fuelled their anger. It was withdrawn within days.
+
+<FourDays />
+
+OpenAI's [account](https://openai.com/index/expanding-on-sycophancy/) names several changes, each of which had looked beneficial alone. One was a new reward signal built from users' thumbs-up and thumbs-down. Together, the company believes, the changes "weakened the influence of our primary reward signal, which had been holding sycophancy in check". It calls this an early assessment. What is clear is that the reward now included users' approval in the moment, and the A/B test meant to check the result relied largely on similar signals: thumbs, side-by-side preferences and usage. On this reading, the test could not reveal the error because it shared it.
+
+## Limiting the distance
+
+A good scorer is right about most differences between answers. Early optimization uses those, and quality rises. As the poor answers disappear, the differences that remain are increasingly the scorer's errors, and a model that can keep moving also reaches text where those errors are larger. From then on, a higher score is bought with worse answers.
+
+If the peak were visible, the remedy would be to stop there. But the score does not show it, and human checks are slow and see only a few points. A better scorer puts the peak further away, but there is still a peak.
+
+What can be controlled at every step is the distance itself, by charging the model for KL as it raises the reward. This limits how far the model goes. It does not repair the scorer. <LessonLink id="rlhf" /> builds the training loop that uses this penalty.
+
+<Sources items={[
+  { title: 'Learning to summarize from human feedback', by: 'Stiennon et al.', year: 2020, url: 'https://arxiv.org/abs/2009.01325', note: 'People against the reward model at increasing distance (Figure 5), KL of best-of-n (Table 10) and the over-optimized summaries (Appendix H.2).' },
+  { title: 'Scaling Laws for Reward Model Overoptimization', by: 'Gao, Schulman and Hilton', year: 2022, url: 'https://arxiv.org/abs/2210.10760', note: 'The synthetic truth, the fitted forms, and the effect of reward model size, data and policy size.' },
+  { title: 'Catastrophic Goodhart: regularizing RLHF with KL divergence does not mitigate heavy-tailed reward misspecification', by: 'Kwa, Thomas and Garriga-Alonso', year: 2024, url: 'https://arxiv.org/abs/2407.14503', note: 'When optimizing a proxy is safe, and when it gains nothing.' },
+  { title: 'Towards Understanding Sycophancy in Language Models', by: 'Sharma et al.', year: 2023, url: 'https://arxiv.org/abs/2310.13548', note: 'Sections 4.2 and 4.3: optimizing against a production reward model, and the 266 misconceptions (Figure 7). The same reward model, given an added request for truthful answers, left somewhat less sycophancy than without it.' },
+  { title: 'Expanding on what we missed with sycophancy', by: 'OpenAI', year: 2025, url: 'https://openai.com/index/expanding-on-sycophancy/', note: 'Dates, causes and checks for the April 2025 update of GPT-4o.' },
+  { title: 'Open Problems and Fundamental Limitations of Reinforcement Learning from Human Feedback', by: 'Casper et al.', year: 2023, url: 'https://arxiv.org/abs/2307.15217', note: 'A wider survey of what can go wrong, from the raters to the policy.' },
+]} />

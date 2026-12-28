@@ -1,0 +1,20 @@
+.smc-layers { display: grid; gap: 20px; } .smc-layers canvas { display: block; flex: none; }
+.smc-layers .dense { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+.smc-layers p { display: flex; align-items: center; gap: 12px; margin: 0; } .smc-layers p b { font-size: 32px; line-height: 1; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.smc-layers p span { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); font-variant-numeric: tabular-nums; } .smc-layers p strong { display: block; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.smc-key { display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 13.5px; color: var(--ink-2); margin: 14px 0 26px; } .smc-key span { display: flex; align-items: center; gap: 8px; } .smc-key i { width: 14px; height: 14px; border-radius: 3px; flex: none; } .smc-key u { display: flex; gap: 2px; text-decoration: none; } .smc-key .empty { border: 1px solid var(--line-2); }
+
+.smc-waves { display: grid; gap: 26px; } .smc-waves > div { display: grid; grid-template-columns: 215px minmax(0, 1fr) 84px; gap: 22px; align-items: center; }
+.smc-waves p { margin: 0 !important; font-size: 13px; line-height: 1.4; } .smc-waves p b { display: block; font-size: 14.5px; font-weight: 600; } .smc-waves p span { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.smc-waves .track { display: grid; gap: 3px; } .smc-waves .track > div { position: relative; overflow: hidden; border-radius: 3px; background: var(--sunken); } .smc-waves .send { height: 9px; } .smc-waves .work { height: 30px; } .smc-waves .track i { position: absolute; inset-block: 0; }
+.smc-waves strong { font-size: 25px; line-height: 1.1; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .smc-waves strong small { display: block; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--ink-2); }
+.smc-axis { font-size: 13.5px; color: var(--ink-2); margin: 16px 0 0 !important; } .smc-axis b { color: var(--ink); }
+
+.smc-say { display: flex; align-items: baseline; gap: 10px; font-size: 14.5px; line-height: 1.35; color: var(--ink-2); margin: 0 0 14px !important; } .smc-say b { flex: none; font-size: 32px; line-height: 1; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.smc-ctl { display: grid; gap: 14px; width: 100%; } .smc-ctl > div:last-child { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; } .smc-ctl .slider { min-width: 0; }
+.smc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-bottom: 14px; } .smc-pair p { margin: 0; font-size: 14.5px; color: var(--ink-2); } .smc-pair b { display: block; font-size: 32px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; } .smc-pair .hot { color: var(--accent); }
+.smc-plane { display: block; } .smc-plane > rect { cursor: crosshair; touch-action: none; } .mark-label.plain { stroke: none; }
+
+.smc-two { display: flex; flex-wrap: wrap; gap: 6px 40px; margin-bottom: 14px; } .smc-two p { margin: 0; font-size: 15px; color: var(--ink-2); } .smc-two b { font-size: 26px; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; } .smc-two i { display: inline-block; width: 13px; height: 13px; border-radius: 3px; margin-right: 8px; }
+@media (max-width: 760px) { .smc-waves > div { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 14px; } .smc-waves .track { grid-column: 1 / -1; grid-row: 2; } .smc-waves strong { font-size: 20px; text-align: right; }  .smc-layers .dense { flex-wrap: nowrap; gap: 12px; } .smc-layers p { gap: 9px; } .smc-layers p b { font-size: 26px; } .smc-key { gap: 6px 18px; margin-bottom: 18px; } }
+.smc-run { display: grid; grid-template-columns: minmax(0, 340px) max-content; gap: 24px; align-items: end; width: 100%; } .smc-run .slider { min-width: 0; }

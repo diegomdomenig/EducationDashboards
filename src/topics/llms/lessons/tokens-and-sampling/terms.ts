@@ -1,0 +1,15 @@
+export default {
+  "token": { term: "Token", def: "An entry in the model's fixed vocabulary: a common word, part of a word, a digit, a punctuation mark or a single byte. The unit a model reads and predicts." },
+  "tokenizer": { term: "Tokenizer", def: "The fixed procedure that splits text into tokens and joins them back. It is built before training and does not learn with the model." },
+  "bpe": { term: "Byte-pair encoding", def: "A way to build a vocabulary: start from bytes or characters and repeatedly merge the most frequent adjacent pair." },
+  "special-token": { term: "Special token", def: "A reserved vocabulary entry that ordinary text cannot produce, used for structure such as the end of a document." },
+  "logit": { term: "Logit", def: "The unnormalized score a model gives each token. Softmax turns logits into probabilities." },
+  "sampling": { term: "Sampling", def: "Drawing the next token at random according to the model's probabilities, appending it, and repeating." },
+  "temperature": { term: "Temperature", def: "A number $T$ that divides the logits before softmax. Below 1 it concentrates probability on the leaders, and above 1 it spreads it out." },
+  "top-p": { term: "Top-p (nucleus) sampling", def: "Sampling only from the smallest set of tokens whose probabilities add up to at least a chosen threshold $p$." },
+  "greedy-decoding": { term: "Greedy decoding", def: "Always taking the most probable next token. It need not produce the most probable response." },
+  "response-distribution": { term: "Distribution over responses", def: "The probability a model gives to every complete response to a prompt, $p(y\\mid x)$: the product of its next-token probabilities along the response." },
+  "base-model": { term: "Base model", def: "A model after pretraining only. It continues documents and has not been trained to follow requests." },
+  "prompt": { term: "Prompt", def: "The text a model is given to continue. It conditions the distribution over what follows." },
+  "few-shot": { term: "Few-shot prompting", def: "Putting a few solved examples in the prompt, with no change to the weights." },
+}

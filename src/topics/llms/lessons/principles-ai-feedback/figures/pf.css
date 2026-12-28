@@ -1,0 +1,36 @@
+/* critique and rewrite */
+.pf-crit { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 34px; }
+.pf-stack { display: grid; } .pf-stack > * { grid-area: 1 / 1; min-width: 0; } .pf-stack > .off { visibility: hidden; }
+.pf-page { background: var(--sunken); border-radius: 14px; padding: 20px 26px 22px; } .pf-page h5, .pf-say h5, .pf-out h5 { margin: 0 0 6px; font: 550 14px/1.4 var(--sans); color: var(--ink-2); }
+.pf-page p { font: 22px/1.55 var(--serif); margin: 0; color: var(--ink); }
+.pf-page mark { color: inherit; background: none; padding: 2px 0; border-radius: 4px; text-decoration: line-through 2px transparent; transition: background .4s, color .4s, text-decoration-color .4s; box-decoration-break: clone; -webkit-box-decoration-break: clone; } .pf-page mark.on { background: color-mix(in oklab, var(--s5) 38%, var(--sunken)); } .pf-page mark.cut { color: var(--ink-3); text-decoration-color: var(--s5); }
+.pf-say { padding-top: 20px; } .pf-say > div + div { margin-top: 20px; } .pf-say p { font: 17px/1.55 var(--serif); margin: 0; } .pf-say .ask p { padding-left: 14px; border-left: 3px solid var(--accent); }
+.pf-demo { box-shadow: 0 0 0 2.5px var(--accent); background: var(--surface); } .pf-demo > div + div { border-top: 1px solid var(--line-2); margin-top: 16px; padding-top: 14px; }
+.pf-two { display: grid; gap: 12px; } .pf-two .pf-page { padding: 14px 22px 16px; } .pf-two .pf-page p { font-size: 18px; line-height: 1.5; } .pf-two .win { box-shadow: 0 0 0 2.5px var(--accent); background: var(--surface); }
+.pf-odds { display: flex; height: 24px; gap: 2px; margin-top: 8px; } .pf-odds i { border-radius: 4px; background: var(--accent); } .pf-odds i + i { background: var(--neutral); } .pf-oddl { display: flex; justify-content: space-between; font-size: 14px; margin-top: 5px; } .pf-oddl b { font-weight: 600; }
+.pf-out { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; } .pf-out > div { border: 1.5px dashed var(--line-2); border-radius: 12px; padding: 11px 16px 12px; transition: border-color .4s; } .pf-out p { margin: 0; font-size: 15px; line-height: 1.4; color: var(--ink-2); } .pf-out h5 { margin-bottom: 2px; } .pf-out .full { border: 1.5px solid var(--accent); } .pf-out .full p { color: var(--ink); font-weight: 600; }
+/* edit the standard */
+.pf-cols { display: grid; } .pf-cols p { margin: 0 0 12px; font: 18px/1.35 var(--serif); text-align: center; text-wrap: balance; padding: 0 8px; } .pf-cols small { display: block; font: 13px var(--sans); color: var(--ink-2); margin-bottom: 3px; }
+.pf-bump { display: block; overflow: visible; } .pf-bump path { transition: d .6s cubic-bezier(.4,0,.2,1); } .pf-bump .mv { transition: transform .6s cubic-bezier(.4,0,.2,1); } .pf-rank { font: 650 14px var(--sans); font-variant-numeric: tabular-nums; } .pf-start { font: 650 13px var(--sans); fill: var(--ink); }
+/* three judges */
+.pf-tests { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 44px; } .pf-tests h5 { margin: 0 0 14px; font-size: 17px; font-weight: 650; }
+.pf-test { grid-column: 1 / -1; margin: 0 0 14px !important; font-size: 15px; color: var(--ink); } .pf-test:not(:first-child) { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 24px !important; }
+.pf-dots { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; max-width: 230px; } .pf-dots i, .pf-key i { aspect-ratio: 1; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 var(--bw, 1.5px) var(--b, transparent); }
+.pf-count { margin: 10px 0 0 !important; font-size: 14px; color: var(--ink-2); line-height: 1.35; } .pf-count b { font-size: 34px; font-weight: 650; letter-spacing: -.02em; color: var(--ink); line-height: 1.1; margin-right: 6px; font-variant-numeric: tabular-nums; }
+.pf-key { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 0 !important; margin: 0 0 18px !important; font-size: 13.5px; color: var(--ink-2); } .pf-key li { display: flex; align-items: center; gap: 7px; margin: 0; } .pf-key i { width: 12px; }
+/* family marking */
+.pf-line { transition: d .25s linear; } .pf-end { font: 600 14px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; } .pf-end .v { font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pf-sky { display: flex; gap: 5px; height: 164px; align-items: flex-start; margin-top: 10px; } .pf-sky i { flex: 1 1 0; min-width: 0; border-radius: 1px; transition: height .45s cubic-bezier(.3,.8,.3,1), color .45s; background: repeating-linear-gradient(to bottom, currentColor 0 3px, transparent 3px 5px); }
+.pf-skyh { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; } .pf-skyh .legend { margin: 0 !important; }
+.pf-run { display: flex; align-items: flex-end; gap: 20px; flex: 1 1 320px; max-width: 420px; } .pf-run .slider { min-width: 0; flex: 1 1 0; } .pf-run .player button { min-width: 92px; }
+.pf-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 16px; min-height: 24px; font-size: 13px; color: var(--ink-2); } .pf-top span { display: inline-flex; align-items: center; gap: 7px; }
+.pf-habit { margin-top: 18px; }
+/* nine judges */
+.pf-nine { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 40px; align-items: center; } .pf-nine svg { display: block; overflow: visible; } .pf-nine circle { transition: r .3s; }
+.pf-gain { display: grid; gap: 16px; } .pf-gain h5 { margin: 0; font-size: 14px; font-weight: 550; line-height: 1.4; color: var(--ink); } .pf-gain p { margin: 0; font-size: 14px; line-height: 1.35; color: var(--ink-2); } .pf-gain b { display: block; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) {
+  .pf-crit { grid-template-columns: minmax(0, 1fr); gap: 4px; } .pf-page { padding: 14px 16px 16px; } .pf-page p { font-size: 17.5px; } .pf-two .pf-page p { font-size: 17px; } .pf-say { padding-top: 14px; } .pf-out { margin-top: 16px; } .pf-out > div { padding: 9px 12px 10px; } .pf-out p { font-size: 14px; }
+  .pf-who .seg { flex-wrap: nowrap; } .pf-who .seg button { padding: 6px 7px; white-space: nowrap; } .pf-top { min-height: 24px; }
+  .pf-cols p { font-size: 14.5px; padding: 0 3px; } .pf-tests { gap: 0 16px; } .pf-dots { gap: 2.5px; } .pf-tests h5 { font-size: 15px; } .pf-count b { display: block; font-size: 27px; } .pf-count { font-size: 13px; }
+  .pf-sky { gap: 3px; } .pf-nine { grid-template-columns: minmax(0, 1fr); gap: 20px; } .pf-gain { grid-template-columns: 1fr 1fr 1fr; gap: 12px; } .pf-gain h5 { grid-column: 1 / -1; } .pf-gain b { font-size: 28px; }
+}

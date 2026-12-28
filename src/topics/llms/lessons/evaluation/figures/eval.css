@@ -1,0 +1,15 @@
+.ev svg { display: block; overflow: visible; }
+.ev-name { font: 650 16px var(--sans); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; font-variant-numeric: tabular-nums; }
+.ev-huge { font: 650 34px var(--sans); fill: var(--ink); letter-spacing: -.02em; font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--surface); stroke-width: 6px; stroke-linejoin: round; }
+.ev-sub { font: 13.5px var(--sans); fill: var(--ink-2); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; font-variant-numeric: tabular-nums; }
+.ev-flow { transition: d .5s cubic-bezier(.3,.8,.3,1), stroke-opacity .3s; } .ev-move { transition: transform .5s cubic-bezier(.3,.8,.3,1); }
+.ev-cell { transition: fill .35s, stroke .35s; } .ev-slide { transition: transform .35s cubic-bezier(.3,.8,.3,1); }
+.ev-nums { display: flex; flex-wrap: wrap; gap: 8px 38px; margin: 0 0 14px; } .ev-nums div { font-size: 14px; color: var(--ink-2); } .ev-nums i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; }
+.ev-nums strong { display: block; font-size: 34px; line-height: 1.15; font-weight: 650; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ev-call { min-height: 52px; margin: 18px 0 0 !important; font-size: 15px; line-height: 1.45; color: var(--ink-2); font-variant-numeric: tabular-nums; } .ev-call b { display: block; font-size: 21px; color: var(--ink); font-weight: 650; }
+.ev-avg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 26px; margin-top: 18px; font-size: 15px; color: var(--ink-2); } .ev-avg b { font-size: 19px; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+.ev-wrap { display: contents; } .ev-dim .slider { opacity: .45; }
+@media (max-width: 600px) { .ev-nums { gap: 8px 24px; } .ev-nums strong { font-size: 27px; }
+  .ev-pair { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } .ev-pair strong { font-size: 21px; white-space: nowrap; }
+  .ev-avg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .ev-avg span { grid-column: 1 / -1; font-size: 13.5px; } .ev-avg b { font-size: 17px; } .ev-call { min-height: 76px; } }
+@media (prefers-reduced-motion: reduce) { .ev-flow, .ev-move, .ev-slide { transition: none; } }

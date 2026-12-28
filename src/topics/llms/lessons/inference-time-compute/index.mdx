@@ -1,0 +1,176 @@
+import { RisingFront } from './figures/RisingFront'
+import { AnswerPiles } from './figures/AnswerPiles'
+import { Sieve } from './figures/Sieve'
+import { TwoGraders } from './figures/TwoGraders'
+import { SameTokens } from './figures/SameTokens'
+import { EffortScores } from './figures/EffortScores'
+
+What is the smallest positive integer with exactly 28 divisors? The answer is 960, which is $2^6 \cdot 3 \cdot 5$ and so has $7 \cdot 2 \cdot 2 = 28$. Suppose a model says 960 in 30% of its attempts. Its most common reply is 1,728, which is $2^6 \cdot 3^3$. That number has $7 \cdot 4 = 28$ divisors too, but it is not the smallest. (The rates are invented for illustration.)
+
+Ask once and the model is probably wrong. Ask eight times and the chance that at least one reply says 960 is $1 - 0.7^8$, or 94%. Has the model become 94% accurate? Only if someone can tell which of the eight replies to keep.
+
+<LessonLink id="chain-of-thought" /> spent extra tokens on one long chain. This lesson asks what else they can buy, with the weights fixed throughout. Repeated sampling comes first, then the harder half, choosing among the samples. The last question is when a longer chain or a larger model is the better purchase.
+
+## The right answer is often already there
+
+If one attempt at a problem succeeds with probability $p$, then at least one of $k$ independent attempts succeeds with probability
+
+$$
+1 - (1-p)^k
+$$
+
+Average this over the problems in a benchmark and you get <Term id="pass-at-k">pass@k</Term>, also called coverage. Pass@1 is ordinary accuracy. Pass@k for larger $k$ is something else. It counts a problem as solved if a right answer appears anywhere among the $k$ attempts, so it assumes a perfect way of recognizing one, and is an upper bound on what choosing among $k$ samples can deliver.
+
+It can climb a long way. Brown and colleagues (2024) [gave Llama-3-8B-Instruct](https://arxiv.org/abs/2407.21787) 128 competition problems from the MATH benchmark. With 100 attempts each, coverage was 82.9%. With 10,000 attempts it was 98.44%, which is all but two of the problems. An 8-billion-parameter model had a right answer to nearly everything somewhere in its distribution.
+
+It also climbs slowly. Going from 100 attempts to 10,000 multiplied the cost by a hundred and added about 16 points. If all problems were equally hard, a hundredfold more attempts would take a model from poor to perfect. Real benchmarks mix problems the model nearly always solves with problems it solves once in ten thousand tries. Each problem becomes likely to be solved once $k$ reaches roughly $1/p$, so the easy ones are finished early and the late gains come from ever rarer successes.
+
+<RisingFront />
+
+Ten times more attempts bring in the problems whose $p$ is about ten times smaller. If success rates are spread fairly evenly over the powers of ten, each such step brings in a similar number of problems, and coverage is close to a straight line in the *logarithm* of the number of attempts. Each further gain of the same size then costs about ten times as many attempts as the one before. Measured curves often have a long stretch like this. It depends on the benchmark having [many problems with very low success rates](https://arxiv.org/abs/2502.17578), and it flattens once few problems are left.
+
+Two cautions follow from the definition. If a model fails all of 1,024 attempts, a 95% confidence bound on its success rate is still [about 0.3%](https://arxiv.org/abs/2610.04158), so repeated failure never quite shows that a problem is out of reach. In the other direction, pass@k counts lucky guesses. On a multiple-choice question with four options, blind guessing alone reaches 94% by the tenth attempt. The measure means most where a right answer is hard to hit by accident.
+
+<Deeper title="Estimating pass@k from a finite sample">
+
+Suppose you drew $N$ attempts at a problem and $C$ were right. Putting $C/N$ in place of $p$ in the formula gives an estimate that is too low on average, because $1-(1-p)^k$ is concave in $p$ and noise in the estimate pulls a concave function down. The unbiased version asks how often a random subset of $k$ of your $N$ attempts contains no right one, and subtracts that from 1:
+
+$$
+1 - \binom{N-C}{k} \Big/ \binom{N}{k}
+$$
+
+With 3 right out of 10 and $k = 2$, this gives 53%, where the plug-in value is 51%. It needs $k \le N$. You cannot learn pass@1,000 from 100 samples without assuming something about the rare successes.
+
+</Deeper>
+
+## Voting returns the most common answer
+
+Now choose a reply without knowing the answer. The cheapest idea is to trust agreement. Sample several chains, ignore the reasoning, and keep the final answer that appears most often. This is a <Term id="majority-vote">majority vote</Term>. When Wang and colleagues [introduced it](https://arxiv.org/abs/2203.11171) in 2022 under the name self-consistency, PaLM 540B went from 56.5% on GSM8K with a single chain to 74.4% with a vote over 40. (The 56.9% in <LessonLink id="chain-of-thought" /> is an earlier paper's score for the same model and method. This one is the voting paper's own.)
+
+The bet behind it is that right reasoning leads to one place and wrong reasoning scatters. Often it does. But a vote does not detect truth. As the number of samples grows, it converges on the mode of the model's answer distribution, whatever that is.
+
+<Check q="The model says 960 in 30% of attempts and 1,728 in 38%. What happens to the accuracy of a majority vote as you go from 1 sample to 1,000?">
+
+It rises by a few points at first, because a small vote mostly weeds out the rarer answers. Then it falls towards zero. With enough samples 1,728 is almost certain to have the largest pile, and the vote is only surer of the wrong answer.
+
+</Check>
+
+<AnswerPiles />
+
+With enough samples, the vote is right when no single wrong answer is more common than the right one. In the scattered setting the most common wrong answer has 20%, so 30% is enough to win. Scattering cannot be counted on, though. All the attempts come from one set of weights, so a mistake that is likely in one attempt is likely in all of them. These are the <Term id="correlated-errors">correlated errors</Term> that limited panels of judges in <LessonLink id="principles-ai-feedback" />. Independent sampling makes the *draws* independent. It does nothing about a bias they all share.
+
+How much voting helps therefore varies a great deal. DeepSeek [reports both extremes](https://arxiv.org/abs/2501.12948) on AIME 2024, a set of 30 competition problems with integer answers, so that one problem is worth 3.3 points. The better result came from a 7B model fine-tuned on solutions written by DeepSeek-R1. R1 is a *reasoning model*, trained to write a long chain of thought before it answers, and <LessonLink id="rlvr" /> shows how that is done. A vote over 64 samples took the 7B model from 55.5% to 83.3%. It took GPT-4o from 9.3% to 13.4%. For the small model, the right answer was already the most common one on most problems, and voting brought it out. For GPT-4o it rarely was.
+
+The 8B model that reached 98.44% coverage shows the size of the gap. The authors also tried to pick an answer without being told which was right, using votes and a learned reward model. Between 100 and 10,000 samples, the largest improvement any of these methods made was from 40.50% to 41.41%. The right answers were in the pile, and almost none of the new ones were found.
+
+## Rare answers need a stricter verifier
+
+Something has to look at an answer and judge it. A <Term id="verifier">verifier</Term> is anything that scores a finished attempt: unit tests for a program, a checker for a formal proof, a short script that counts divisors, or a learned model like those in <LessonLink id="reward-models" />. If it never errs, accuracy equals coverage.
+
+This is why repeated sampling suits code, where tests can play that part. On SWE-bench Lite, 300 real GitHub issues that have to be fixed, Brown and colleagues took DeepSeek-Coder-V2 from 15.9% with one attempt to 56% with 250. The benchmark's tests define what counts as solved, so 56% is coverage. A developer with a new bug gets that number only with tests as good as the benchmark's. Even those are not perfect. For 11.3% of the issues, the authors found that the tests could give different verdicts on the same code.
+
+So real verifiers err. Say one accepts a share $a$ of right answers and a share $b$ of wrong ones, and you keep an accepted answer at random. By Bayes' rule, the chance that it is right approaches
+
+$$
+\frac{p\,a}{p\,a + (1-p)\,b}
+$$
+
+<Check q="A verifier accepts 90% of right answers and only 10% of wrong ones. If 1% of a model's attempts are right, what share of the accepted answers are right?">
+
+About 8%. Out of 1,000 attempts, 10 are right and 9 of those pass. Of the 990 wrong ones, 99 pass. You are left holding 9 right answers among 108.
+
+</Check>
+
+At $p = 30\%$ the same verifier leaves an accepted pile that is 79% right. At $p = 1\%$ it is 8%. The number of samples does not appear in the formula. More attempts make it surer that a right answer is in the accepted pile, and bring in wrong ones at the same rate. Rare right answers are what sampling was meant to find, and an imperfect verifier buries them under accepted wrong ones. What helps is a lower $b$. If the verifier accepted 1% of wrong answers instead of 10%, the share at $p = 1\%$ would rise from 8% to 48%.
+
+<Sieve />
+
+The third verifier in the figure makes a different kind of mistake. A script that counts divisors confirms that 1,728 has 28 of them and passes it every time. It also passes 24,576, which is $2^{13} \cdot 3$ and has $14 \cdot 2 = 28$. To test "smallest" it would have to search every number below as well. This error repeats: each new copy of 1,728 gets the same wrong verdict. Suppose 960 is given in 30% of attempts, 1,728 in 38% and 24,576 in 10%. The script accepts all three, which is 78% of the attempts, and only 30 of every 78 are right. That is 38%, however many attempts you draw. The shared mistake from the vote has moved into the verifier.
+
+If the verifier gives a score and you keep the highest, more samples can even lower quality, because the winner is increasingly the answer whose score is most wrong. That is the result of <LessonLink id="overoptimization" />.
+
+### Grading the steps
+
+A learned verifier can look only at the final outcome, or at the reasoning that led there. One that scores each step is a <Term id="process-reward-model">process reward model</Term>. To rank whole solutions, the step scores are combined into one. In the study below that is the product of the probabilities that each step is correct, so one doubtful step pulls down the whole solution.
+
+<TwoGraders />
+
+Lightman and colleagues at OpenAI [compared the two](https://arxiv.org/abs/2305.20050) in 2023. For each of 500 MATH problems, a selector had to pick one of 1,860 sampled solutions. Majority vote solved 69.6%, an outcome model 72.4%, and a process model 78.2%. A step label says where a solution went wrong, which is more to learn from than one mark for the whole. It is also far more expensive. The process model was trained on 800,000 human step labels, and the outcome model on a larger set that needed none. The two training sets are not directly comparable, so the margin is not a clean measurement of the idea. The authors therefore repeated the comparison with smaller models and matched training data, and grading the steps still came out ahead.
+
+Earlier evidence was more mixed. On GSM8K, whose problems are easier than MATH's, [Uesato and colleagues](https://arxiv.org/abs/2211.14275) found in 2022 that supervising only final answers gave about as few wrong answers, with much less labelling. What step feedback improved was the reasoning behind right answers. How much it helps the final answer seems to depend on the task. That it catches solutions like the second one in the figure is better supported.
+
+## Longer or wider
+
+So far every extra token went into a separate attempt. The alternative is to spend them all on one chain. The bill can be the same, but the two purchases repair different failures.
+
+**Separate attempts cannot build on each other.** Attempt five does not know what attempt four worked out. In exchange, each one is a fresh start, so a model that picked a hopeless method has another chance to pick a good one. All of them can run at once, so the user waits only as long as the slowest. Something then has to choose between them.
+
+**One long chain can use everything it has written.** It can finish a computation that takes many dependent steps, and it can go back and repair an error. It ends with one answer, so no separate selection is needed. The user waits for the whole of it.
+
+If a problem takes more steps than a short attempt has room for, a thousand short attempts all fail. If the first idea decides everything and most first ideas are bad, one long chain may spend its whole budget on a bad one. The next figure puts numbers on this with a toy model. Each chain first picks a method, which is workable with some fixed probability, and then needs a random number of tokens to finish.
+
+<SameTokens />
+
+The toy model favours many short chains in two ways. It assumes a perfect selector, which one long chain does not need. With many dead ends, sixteen chains reach 76%, but each of them is right at most 12% of the time, which is where an ordinary verifier starts to fail. And a chain that starts on a dead end never leaves it. Real chains sometimes notice and turn back, and the more often they do, the stronger the case for length.
+
+DeepSeek argues along these lines. GPT-4o reached 13.4% on AIME with 64 votes, while its own R1 scored 79.8% with one long chain. These are different models, so the gap is not only a matter of how the tokens were spent. But voting could not make up for whatever GPT-4o lacked.
+
+The two also combine. A vote over 64 of R1's long chains raised its score from 79.8% to 86.7%, close to the 90.0% it would get from perfect selection.
+
+Snell and colleagues (2024) [looked for the best mix](https://arxiv.org/abs/2408.03314) under a fixed budget, using a model fine-tuned to revise its own answers. Its long option was a series of complete attempts, each written after seeing the earlier ones, which is a relative of the single long chain and not the same thing. Easier problems did best when nearly all of the budget went into successive revisions. Harder ones did best with some of each. The revising had a flaw of its own. About 38% of right answers were turned into wrong ones at the next revision. The model had been trained only on sequences whose earlier answers were wrong, so it had learned to change what it saw. Even here a selector was needed, to pick the best version and not the last.
+
+More thinking inside a single chain can also hurt. Gema and colleagues (2025) [built tasks](https://arxiv.org/abs/2507.14417) on which several families of reasoning models became less accurate as they reasoned for longer. One was a simple counting question padded with irrelevant details, which the longer chains were drawn into. The tasks were designed to expose this, so how often it happens in ordinary use is open.
+
+## When a larger model is the better purchase
+
+Snell and colleagues also compared spending at inference with spending on size. Take a fixed amount of computation. Is it better spent on running a small model longer, or on training one about 14 times larger and asking it once? In their experiments the answer turned on the first two of the three questions below. The third comes from the earlier sections.
+
+**Is the question within the small model's reach?** On easy and medium problems, extra inference could beat the larger model. On the hardest fifth, no method of spending more at inference made much progress, and the larger model solved few of them either. If $p$ is close to zero there is little to select and little to extend, and more parameters or more training is what moves $p$.
+
+**How often will the model be used?** Training is paid for once. Extra inference is paid for on every question. The authors give both options the same total compute. A model 14 times larger, trained on the same text, costs 14 times as much to train and 14 times as much to run. The small model may spend as much in total, all of the extra on inference. That allowance has two parts:
+
+- **The running cost it matches.** The larger model spends 14 times as much on every answer, so the small one may too. This part is the same for each question, however many there are.
+- **The training it saved.** This is a fixed sum, saved once and divided over all the questions the model will ever answer. Few questions leave a lot for each, and many questions leave little.
+
+The size of the second part follows from three numbers:
+
+- **13** is the training saved, in units of what the small model cost to train: 14 for the larger model minus 1 for the small one.
+- **3** is the cost of training on a token, in units of what it costs to generate one, as the authors count it.
+- **The usage ratio** is the number of tokens generated over the model's life for each token it was trained on, counting one plain answer per question.
+
+For each token in its training data, the small model has therefore saved the cost of generating $3 \cdot 13 = 39$ tokens. Suppose usage is light, with a ratio of 0.16. Those 39 are shared among only 0.16 tokens of plain answers, so each question can have $39 / 0.16 \approx 244$ times the cost of its plain answer. Adding the 14 from the first part, the small model may spend about 258 times its usual computation on each question. There, extra inference often won.
+
+With heavy usage, at a ratio of 22, the saved training adds only $39 / 22 \approx 1.8$. The total is about 16 times the usual computation, and the larger model usually won. Heavy use is also why developers train small models longer than the training budget alone would suggest (<LessonLink id="scaling-laws" />).
+
+**Can a right answer be recognized?** Extra samples need a verifier that rarely accepts a wrong answer. Without one, the money is better spent on a longer chain, which returns a single answer, or on a larger model, which raises $p$ itself.
+
+The exact exchange rate is contested. This was one study on one maths benchmark, with models specially tuned to revise or to verify. The best strategy was chosen knowing how hard each problem was, and the larger model got no extra inference at all. Models trained to reason at length may trade differently.
+
+The task matters too. When Brown and colleagues gave Llama-3 models of 8 and 70 billion parameters the same amount of inference compute, the small one had the higher coverage on MATH, and the large one was almost always the better value on competitive programming. Prices can also favour a weaker model. At 2024 API prices, five attempts from DeepSeek-Coder-V2 solved more SWE-bench Lite issues than one attempt from GPT-4o or Claude 3.5 Sonnet, for less than a third of the cost. That comparison again lets the benchmark's tests choose the winner. A developer whose bug has no test yet would not get the same bargain.
+
+## The same choice, as a setting
+
+Most people meet this choice as a setting called <Term id="reasoning-effort">reasoning effort</Term>. It tells the model how much to think before it answers, and usually governs how long one chain runs. Some products sell width as well. Google says that Gemini 2.5 Deep Think, released in 2025, uses [parallel thinking](https://blog.google/products/gemini/gemini-2-5-deep-think/) to consider many ideas at once. What stays mostly undisclosed is how many chains run, how they are combined, and whether ordinary effort settings use them.
+
+DeepSeek describes its own version. V4 has three modes (no thinking, high and maximum). Each was trained with a different penalty on length and a different limit on tokens, and maximum also gets an extra instruction. They are three trained behaviours and not one behaviour cut off at three points. <LessonLink id="rl-in-practice" /> covers that training.
+
+<EffortScores />
+
+Thinking adds least where V4-Pro already does well without it (GPQA, 17 points) and most on the olympiad problems (about 55 points). It can also stand in for size. The smaller V4-Flash at maximum effort scores higher than V4-Pro at high effort on four of the five benchmarks, though on two of them by less than a point. On GPQA it falls a point short. A score without its effort setting therefore says little, and models are best compared at the same effort or the same cost (<LessonLink id="evaluation" />).
+
+## Paying once instead of every time
+
+The model that says 960 in 30% of its attempts has the answer. Getting it out reliably takes eight attempts and a good verifier, on this question and on every one like it, for as long as the model is in use. But the verifier could run before the model is released. Each time an attempt passes the check, training could make attempts like it more likely. Can that turn 30% into 90%, so that one attempt is enough? <LessonLink id="rlvr" /> tries it.
+
+<Sources items={[
+  { title: 'Large Language Monkeys: Scaling Inference Compute with Repeated Sampling', by: 'Brown et al.', year: 2024, url: 'https://arxiv.org/abs/2407.21787', note: 'Coverage up to 10,000 samples, the gap to selection without a checker, flaky tests, and the comparisons at equal compute and by price.' },
+  { title: 'How Do Large Language Monkeys Get Their Power (Laws)?', by: 'Schaeffer et al.', year: 2025, url: 'https://arxiv.org/abs/2502.17578', note: 'Why the spread of success rates over problems sets the shape of the coverage curve.' },
+  { title: 'Self-Consistency Improves Chain of Thought Reasoning in Language Models', by: 'Wang et al.', year: 2022, url: 'https://arxiv.org/abs/2203.11171', note: 'Majority vote over sampled chains.' },
+  { title: "Let's Verify Step by Step", by: 'Lightman et al.', year: 2023, url: 'https://arxiv.org/abs/2305.20050', note: 'Outcome and process reward models as selectors among 1,860 solutions, and the matched comparison at small scale.' },
+  { title: 'Solving Math Word Problems with Process- and Outcome-based Feedback', by: 'Uesato et al.', year: 2022, url: 'https://arxiv.org/abs/2211.14275', note: 'Similar final answers from outcome supervision alone, but worse reasoning.' },
+  { title: 'Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters', by: 'Snell et al.', year: 2024, url: 'https://arxiv.org/abs/2408.03314', note: 'Revisions against parallel samples by difficulty, and the comparison with a model about 14 times larger.' },
+  { title: 'Inverse Scaling in Test-Time Compute', by: 'Gema et al.', year: 2025, url: 'https://arxiv.org/abs/2507.14417', note: 'Constructed tasks on which longer reasoning lowers accuracy.' },
+  { title: 'DeepSeek-R1', by: 'DeepSeek-AI', year: 2025, url: 'https://arxiv.org/abs/2501.12948', note: 'Appendix E.4 on voting and long chains. The distilled-model table gives votes over 64 samples.' },
+  { title: 'DeepSeek-V4', by: 'DeepSeek-AI', year: 2026, url: 'https://arxiv.org/abs/2606.19348', note: 'Scores by reasoning effort (Table 7) and how the modes were trained.' },
+  { title: 'How RL Reshapes LLM Reasoning', year: 2026, url: 'https://arxiv.org/abs/2610.04158', note: 'The appendix gives the bound on the success rate after 0 of 1,024.' },
+]} />
