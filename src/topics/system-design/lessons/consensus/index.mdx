@@ -1,0 +1,210 @@
+import { SharedMember } from './figures/SharedMember'
+import { TwoLeaders } from './figures/TwoLeaders'
+import { SmallerSide } from './figures/SmallerSide'
+import { NearestMajority } from './figures/NearestMajority'
+
+A referee hands out leadership numbers. It gave 7 to N1 and later 8 to N2, and since nobody else hands out numbers, no two machines ever got the same one. Then the referee goes silent. The next time a leader dies, nobody can appoint another.
+
+So Balcony adds a second referee as a spare. One night the network splits. One referee and N2 are on one side, the other referee and N3 on the other. Each referee hears nothing from its partner, concludes that it is dead, and takes over its work. To do so it appoints a leader with the next number. The first gives number 9 to N2. The second gives number 9 to N3.
+
+There are two leaders again, and this time both hold a valid number. N1 cannot turn either of them away, because neither number is lower than the other. The spare has brought back the very fault that <LessonLink id="failover">fencing</LessonLink> was meant to remove.
+
+What Balcony needs is a group of referees that hands out each number at most once. It has to keep doing so while members crash, freeze or lose contact, and although nobody can tell which of these has happened. This lesson shows how that can be done, what it costs, and what it still leaves to people.
+
+## Any two majorities share a member
+
+The database machines can be the referees themselves. No separate service hands out numbers any more. A machine that wants to lead proposes the next number, and the machines vote on it.
+
+Take five of them, N1 to N5. (Balcony has three. The other two exist only for this lesson, because five show the idea better.) Give them two rules:
+
+1. A machine becomes leader number 8 only if at least three of the five vote for it.
+2. Each machine votes at most once for number 8. It writes its vote to disk first, so that a restart does not make it forget and vote again.
+
+Could two machines both become leader number 8? Each would need three votes, six in all. There are five machines with one vote each. So at least one machine would have to vote twice, and the second rule forbids it.
+
+<SharedMember />
+
+The number of members that must take part for a decision to count is called a <Term id="quorum">quorum</Term>. Here it is a majority, and any two majorities of the same group have a member in common.
+
+The argument never asks who is alive. A candidate counts the votes that *arrive*. A machine that sends none may be dead, frozen or cut off, and it makes no difference which. The last lesson showed that silence cannot be interpreted. Here nobody has to interpret it.
+
+It also explains why the pair of referees failed. If one vote of two is enough, both can hand out a 9. If both votes are needed, the pair stops as soon as either is lost, and the spare has made things worse. Three is the smallest group that can lose a member and still decide.
+
+## A higher number retires the old leader
+
+The leadership number is called a <Term id="leadership-term">term</Term>. Every message carries the sender's term, and two more rules put it to work. A machine that receives a lower term than its own refuses the message and answers with its own term. This is fencing again. A machine that sees a higher term than its own adopts it at once, and if it was leading, it stops.
+
+Follow one change of leader. N1 leads term 7. It sends the others a short "still here" several times a second, and then it freezes.
+
+1. N4 has waited long enough. It moves to term 8, votes for itself and asks the others for their votes.
+2. N2, N3 and N5 have not voted in term 8, so they say yes. Three votes would have been enough. N4 leads term 8.
+3. N1 wakes. Knowing nothing of this, it sends out its next sale as leader of term 7.
+4. N2 refuses the sale and answers that it is in term 8. N1 stops leading.
+
+If two machines ask for votes at the same moment, the votes may be split so that neither gets three. Then nobody leads term 8. After another wait somebody tries again with 9. An unused number does no harm.
+
+Between steps 2 and 4 there were two machines that believed they were leading. Was that dangerous? N1 may write a sale into its own log, and nobody can stop it. But the rule for telling a buyer "yes" is now the same as the rule for electing a leader: at least three of the five must have stored the entry. Any three machines include one that voted in term 8, and that one refuses anything marked 7. **An old leader can write. It can no longer confirm.**
+
+<Check q="The network splits. N1 and N2 are on one side, and N3, N4 and N5 on the other. N1 was leading, and Ana asks it for seat 14C. Can she get it?">
+
+N1 can accept her request and store it, and so can N2. That makes two, and N1 needs three. She will not hear "yes" as long as the network is split.
+
+</Check>
+
+The figure runs these rules. Each lane is a machine. Its color is its term, strong for a leader and pale for the rest. Entry 513, the sale of 14C, is drawn hollow at first. It becomes solid once three machines have stored it and the leader knows this. Such an entry is called settled. Your task is to get the seat sold to both Ana and Ben.
+
+<TwoLeaders />
+
+The figure opens at the moment when Ben gets his seat. N1 still calls itself leader of term 7, and N4 leads term 8. Step on to see the network mended. N1 meets a higher term and steps down, and its hollow entry for Ana is dropped. She was never told that she had the seat, so no promise is broken.
+
+With "Cut below N3", N1 is on the larger side and sells to Ana as if nothing had happened, while N4 and N5 try to elect a leader and cannot. When the network returns, their higher term makes N1 step down, although it was working well. That is an unnecessary change of leader. It costs a few hundred milliseconds and no sale.
+
+This changes how <LessonLink id="failover">the choice of a timeout</LessonLink> looks. A false alarm used to risk two histories. Now it costs a short pause, so the group can afford to wait much less than the ten seconds of the last lesson.
+
+There is still a lower limit. If the wait is not many times longer than a message takes, the leader's "still here" often arrives too late, and the group keeps holding elections. One election is cheap. A steady stream of them stops all sales, because nobody can confirm anything until a leader is found. The authors of Raft, a widely used method of this kind, recommend [150 to 300 ms](https://raft.github.io/raft.pdf). Their test machines needed about 15 ms to send a message to the group and hear back. The database etcd, which is built on Raft, waits one second unless told otherwise, and asks for [at least ten round trips](https://etcd.io/docs/v3.5/tuning/). A group spread over several continents therefore has to wait for seconds.
+
+Each machine draws its waiting time at random from such a range, and the randomness matters. When Raft's authors gave all five test machines the same waiting time, they kept standing for election together and splitting the vote, and finding a leader took more than ten seconds. A spread of only 5 ms brought the typical time without a leader down to [287 ms](https://raft.github.io/raft.pdf).
+
+## Agree on a list, and you can agree on anything
+
+So far the group has agreed on who leads. In the figure it also agreed on who owns 14C, and this needs one more argument.
+
+Suppose N1 has told Ana "yes" after N2 and N3 stored her entry. Then N1 and N2 crash. N4 and N5 never received the entry. If one of them becomes leader, its log says that 14C is free, and Ana's purchase is gone.
+
+One last rule prevents it: **a machine refuses its vote to a candidate whose log is behind its own.** Behind means one of two things. The last entry comes from an earlier term, or it comes from the same term and the log is shorter.
+
+Ana's entry is on three machines. A new leader needs votes from three. The two groups share a member, that member has the entry, and it will not vote for a candidate without it. So every future leader has Ana's purchase in its log.
+
+Comparing the terms matters when two logs have the same length. In the first story of the figure, N1 ends with Ana's entry 513 and N4 with Ben's entry 513. N1's comes from term 7 and N4's from term 8, so N1 is behind. Nobody who stored Ben's purchase will vote for it, and Ben's "yes" is safe too.
+
+Choose "Two crash" in the figure and step from the start. N4 asks first, and N3 refuses. A little later N3 asks, wins, and gives its log to N4 and N5. When Ben comes for 14C, he is told that it is sold.
+
+An entry that a majority has stored under the current leader is therefore settled for good, and so is everything before it in the list. This gives an <Term id="agreed-log">agreed log</Term>: every member has the same settled entries in the same order, whatever happens to the leaders. <LessonLink id="replication" /> showed what a shared list of changes is worth. Machines that apply the same changes in the same order end up with the same data. So the group can agree on anything that can be written as a list of changes, whether it is a single setting or a whole database.
+
+<Deeper title="Why “under the current leader” is in that sentence">
+
+A new leader may find an entry in its log that its predecessor stored on only two machines. It copies the entry to a third. A majority now has it, and yet it is not settled. The entry carries the old term, and a machine whose last entry carries a newer term counts as further ahead, even with a shorter log. Such a machine could still win an election and overwrite it.
+
+The entry becomes safe once the leader has settled an entry of its *own* term after it. A new Raft leader therefore [begins by adding an empty entry](https://raft.github.io/raft.pdf) and settling that.
+
+</Deeper>
+
+All of this has one condition: a member never forgets what it has stored or how it has voted. A machine that has lost its disk must not come back under its old name with an empty log. It could vote for a candidate without Ana's order, and the overlap would be worth nothing. It has to [be removed from the group and join as a new member](https://etcd.io/docs/v3.5/faq/), so that everyone always agrees on who the members are.
+
+Getting a group of machines to settle on one decision that stands, though some may be slow or missing, is called <Term id="consensus">consensus</Term>. The first widely known method is Paxos. Leslie Lamport submitted it in 1990, told as the voting rules of a parliament on the ancient Greek island of that name, and it [appeared only in 1998](https://lamport.azurewebsites.net/pubs/pubs.html). It became known as hard to understand. Raft, published in 2014, was designed to be easier. In its authors' own study, [33 of 43 students](https://raft.github.io/raft.pdf) scored higher on questions about Raft than on questions about Paxos, though the average gap was modest. The rules in this lesson are Raft's, with details left out. Both methods rest on overlapping majorities.
+
+## The smaller side has to stop
+
+When the network splits three against two, the two are healthy machines with nearly all the data. It seems a waste to let them turn buyers away. But they cannot tell whether the other three have died or are selling at this moment. If they sell 14D, the three may be selling it too.
+
+So for each request, the smaller side has two options. It can refuse. Or it can answer from what it has, and risk being wrong. There is no third, because the only way to be sure is to ask the other side, and that is what the split prevents.
+
+This observation is known as <Term id="cap">CAP</Term>, after three words. *Consistency* here means behaving like one copy (<LessonLink id="consistency" />). *Availability* means that every working machine answers. *Partition* is another word for a network split. It is often summed up as "pick two of three", as if a team could choose the first two and do without splits. Cables break whether or not anyone chose it. Eric Brewer, who proposed CAP, wrote twelve years later that the "2 of 3" formula [was always misleading](https://sites.cs.ucsb.edu/~rich/class/cs293b-cloud/papers/brewer-cap.pdf). What remains is narrower: *while* the network is split, an operation that reaches the smaller side either waits or may be wrong. When the network is whole, CAP asks for nothing.
+
+The choice can be made separately for each operation. In the figure, Ana's laptop reaches only the two machines on the smaller side.
+
+<SmallerSide />
+
+The event text and the seat map can be shown with a note about their age. "My tickets" is better refused than wrong, and "Buy" has to be refused.
+
+Refusing is not always right, even where money is involved. Brewer's own example is the cash machine. When it loses contact with the bank it could refuse to pay out. Instead it [pays up to a limit, say $200](https://sites.cs.ucsb.edu/~rich/class/cs293b-cloud/papers/brewer-cap.pdf). Some accounts will end up below zero, and the bank charges a fee and collects the money later. This works because the damage is bounded and can be repaired. Two people in one seat cannot be repaired so easily.
+
+How often does the choice arise? It varies widely between networks. In CENIC, an education network that spans California, researchers found a split [almost once every four days](https://usenix.org/system/files/osdi18-alquraan.pdf). At the other end is Google's Spanner, a worldwide database that refuses when it lacks a majority. In 2017 Google reported that it was available [more than 99.999% of the time](https://cloud.google.com/blog/products/databases/inside-cloud-spanner-and-the-cap-theorem) in internal use, and that the network caused less than 10% of its rare outages. That is one company's account of its own private network. It does show that a system can refuse on the smaller side and still almost never be down.
+
+## Every decision waits for the nearest majority
+
+A decision needs a message from the leader to the other members and an answer back. The leader counts itself, so with five members it waits for the two fastest replies. A slow or dead member is not noticed as long as enough others are quick.
+
+The leader's nearest majority may be in the next building or on another continent, and every decision waits for it.
+
+<NearestMajority />
+
+Placing members far apart protects against the loss of a whole area, but only if a majority remains outside it. And if a majority is outside, every decision has to travel there. In the figure, "Five, three nearby" has members on two continents, is as fast as Balcony's three, and is just as lost when the area goes. "Five, two nearby" survives that loss, because three members are elsewhere. Each decision then takes 50 ms instead of 1 ms, and longer still once the area is gone and all three survivors are needed. How much distance is worth paying for is a question for <LessonLink id="redundancy" />.
+
+More members do not make a group faster, and an even number is a poor choice:
+
+| Members | Majority | May be missing |
+|---|---|---|
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+| 6 | 4 | 2 |
+| 7 | 4 | 3 |
+
+<Check q="You go from three members to four. What have you gained?">
+
+One more copy of the data, and no extra protection against stopping. A majority of four is three, so the group still stops when two are missing. Now there are four machines that can fail, and each decision waits for one more reply.
+
+</Check>
+
+Three or five is usual. The manual of etcd advises [no more than seven](https://etcd.io/docs/v3.5/faq/).
+
+The round trip sets how long one decision takes. It does not set how many can be made in a second, because the leader can [send many entries in one message](https://etcd.io/docs/v3.5/op-guide/performance/), and they all share one round trip.
+
+### What deserves it
+
+Agreement is worth its price for facts that are small and vital: which machine leads, which settings are current, which machine is responsible for which part of the data. A large system can keep these facts in one small group and let everything else depend on it. Google's service of this kind, Chubby, [usually runs on five machines](https://research.google.com/archive/chubby-osdi06.pdf), and in 2006 several such groups each served tens of thousands of clients at once. A pair of database machines can then ask Chubby which of them leads. Two machines alone could not decide that safely.
+
+It is wasted on data that can lose an entry without harm, such as a record of page views. It is unnecessary when a single database can decide (<LessonLink id="concurrency" />) and you can accept waiting for its repair, or when a leader fails so rarely that a person can appoint the next.
+
+Do not write it yourself. The rules fit on a page, but the rare cases are hard to get right and hard to test. Use a service or a database that has them built in.
+
+## What agreement does not promise
+
+**It does not promise an answer.** All the rules above say what will never happen: two leaders in one term, a settled entry lost. None says that a leader will be found. In 1985 Fischer, Lynch and Paterson proved that this cannot be fixed. If messages may take any length of time and even one machine may stop, [every method that follows fixed rules, without chance, can in some unlucky case go on forever](https://groups.csail.mit.edu/tds/papers/Lynch/jacm85.pdf). The cause is familiar: a stopped machine cannot be told from a slow one. Chance is what helps. With random waiting times a long run of bad luck becomes very unlikely, and that is enough in practice.
+
+It is not always enough. In November 2020 a faulty switch at Cloudflare broke the link between two members of an etcd group, while both could still reach the third. One of the two was the leader. The other could not hear it, and [kept calling elections](https://blog.cloudflare.com/a-byzantine-failure-in-the-real-world/). Each call brings a higher term, and by the rules above a higher term stops even a leader that works well. So the group accepted no writes until the switch recovered, six minutes after it had failed.
+
+Nothing the group held became wrong. But the software that looks after Cloudflare's databases depended on it. While the group was stuck, two of the databases could not report that their leaders were healthy, and the software promoted new ones. Because of a defect in that software, each promotion forced all the copies to be rebuilt. One busy database was overloaded while it waited hours for its copies, and the incident lasted 6 hours and 33 minutes.
+
+So a group like this is worth watching on its own. Alarms should go off when leaders change often, and when a member is missing. A group of three with one member down still works perfectly, and one more loss stops it.
+
+**It does not promise a good decision.** GitHub's failover tool in 2018 (<LessonLink id="failover" />) used Raft. When the network broke, its members on the West Coast and in a public cloud on the East Coast [formed a proper majority](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/) and promoted databases in the West. There was one decision, reached by the rules, and GitHub's report says that the tool behaved as configured. But the applications in the East now had to cross the country for each write, and they could not work that way. GitHub changed the settings so that leaders are no longer promoted in another region.
+
+The rules guarantee *one* answer. Which answers are acceptable has to be settled by people beforehand.
+
+<Deeper title="The same overlap in databases without a leader">
+
+Some databases have no leader and use the overlap on each piece of data directly. Keep 3 copies, count a write as done when 2 have stored it, and ask 2 when reading. Since 2 + 2 is more than 3, every read reaches at least one copy with the latest finished write. Amazon's Dynamo, described in 2007, [commonly used these numbers](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf). (When machines failed it let others stand in for them, which keeps writes going and gives up the guaranteed overlap.)
+
+The overlap alone does not settle two writes made at the same moment. Both can reach two copies, and no leader has put them in order. Such systems need a further rule, such as last write wins.
+
+</Deeper>
+
+<Deeper title="Reading from a leader needs care too">
+
+The last lesson said that a replaced leader can still answer a *read* from its own copy. In the figure, N1 would still say that Ben has no ticket. The remedy has the same shape as for writes: before it answers, the leader hears from a majority that it still leads. A lease avoids this round trip, and it is safe only if the machines measure time at nearly the same speed.
+
+</Deeper>
+
+## What Balcony runs
+
+Balcony's orders sit on N1, N2 and N3, in three buildings of one area. The rule from <LessonLink id="replication" /> was that N1 confirms an order once either follower has stored it. With N1's own copy, that is two of three: a majority. The rule was chosen so that one slow follower would not hold up sales, and it is also exactly what safe elections need.
+
+Orders are more than the few small facts described above, and they still pass the test. There are only about 12 a second at peak, the three machines are close together, and losing a confirmed order can mean a seat sold twice. The uniqueness constraint still decides who gets a seat. The majority makes sure that the decision survives the machine that made it.
+
+Now two of the three also elect the leader, so no separate referee is needed. Any two that do so include one that has every confirmed order, and it will not vote for a candidate that lacks one. One machine or one building can be lost. If N1 is cut off, it can confirm nothing, and the other two carry on without it. If two are lost, sales stop until one of them returns. For seats, stopping is the right failure.
+
+<Note kind="key">
+
+Let every decision need a majority. Any two majorities share a member, so no two decisions can contradict each other, and nobody has to know who is alive. The price is a round trip for each decision, and a side without a majority has to stop.
+
+</Note>
+
+Balcony can now lose its leader at 03:12 without waking anyone and without selling a seat twice. Every write still goes through that one leader. For orders this is no strain: they make about 60 row writes a second at peak.
+
+Then the organizers ask for something new, a record of what every visitor looks at on every seat map. That is about 17,000 records a second on average (an illustrative number, like all of Balcony's), and none of the last four lessons helps with it. Followers add copies and readers. They add no room for writes. <LessonLink id="sharding">The next lesson</LessonLink> asks when data has to be divided.
+
+<Sources items={[
+  { title: 'In Search of an Understandable Consensus Algorithm (extended version)', by: 'Ongaro and Ousterhout', year: 2014, url: 'https://raft.github.io/raft.pdf', note: 'Raft. Section 5 has the rules used here, and section 9 the student study and the election times.' },
+  { title: 'The Part-Time Parliament', by: 'Leslie Lamport', year: 1998, url: 'https://lamport.azurewebsites.net/pubs/lamport-paxos.pdf', note: 'The original Paxos paper, archaeology included. Lamport tells its history on his list of publications.' },
+  { title: 'An Analysis of Network-Partitioning Failures in Cloud Systems', by: 'Alquraan et al.', year: 2018, url: 'https://usenix.org/system/files/osdi18-alquraan.pdf', note: 'What splits did to 25 widely used systems in 136 failures. It cites the California measurement from an earlier study.' },
+  { title: 'CAP Twelve Years Later: How the “Rules” Have Changed', by: 'Eric Brewer', year: 2012, url: 'https://sites.cs.ucsb.edu/~rich/class/cs293b-cloud/papers/brewer-cap.pdf', note: 'What CAP does and does not say, and the cash machine.' },
+  { title: 'Inside Cloud Spanner and the CAP Theorem', by: 'Eric Brewer, Google', year: 2017, url: 'https://cloud.google.com/blog/products/databases/inside-cloud-spanner-and-the-cap-theorem', note: 'How rarely the choice arises on one very good network.' },
+  { title: 'Impossibility of Distributed Consensus with One Faulty Process', by: 'Fischer, Lynch and Paterson', year: 1985, url: 'https://groups.csail.mit.edu/tds/papers/Lynch/jacm85.pdf', note: 'Why no method can promise to finish.' },
+  { title: 'A Byzantine failure in the real world', by: 'Cloudflare', year: 2020, url: 'https://blog.cloudflare.com/a-byzantine-failure-in-the-real-world/', note: 'A half-broken switch, an etcd group without a stable leader, and what depended on it.' },
+  { title: 'October 21 post-incident analysis', by: 'GitHub', year: 2018, url: 'https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/', note: 'A majority that made a valid and unsuitable decision.' },
+  { title: 'The Chubby lock service for loosely-coupled distributed systems', by: 'Mike Burrows, Google', year: 2006, url: 'https://research.google.com/archive/chubby-osdi06.pdf', note: 'Five machines on which many larger systems depend.' },
+  { title: 'Dynamo: Amazon’s Highly Available Key-value Store', by: 'DeCandia et al.', year: 2007, url: 'https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf', note: 'Overlapping reads and writes without a leader.' },
+  { title: 'Frequently asked questions', by: 'etcd 3.5 documentation', url: 'https://etcd.io/docs/v3.5/faq/', note: 'Group sizes, and members in several regions. The page on performance has the round trips, and the page on tuning the waiting times.' },
+]} />
