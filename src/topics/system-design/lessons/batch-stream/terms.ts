@@ -1,7 +1,7 @@
 export default {
   "batch-job": {
     "term": "Batch job",
-    "def": "A computation over an input that no longer changes, which ends with a complete result and can be run again."
+    "def": "A computation over a fixed input, which ends with a complete result and can be run again."
   },
   "stream-processing": {
     "term": "Stream processing",

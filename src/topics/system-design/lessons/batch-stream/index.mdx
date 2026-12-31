@@ -1,0 +1,182 @@
+import { WhatItReads } from './figures/WhatItReads'
+import { ReadAgain } from './figures/ReadAgain'
+import { TwoClocks } from './figures/TwoClocks'
+import { HowComplete } from './figures/HowComplete'
+import { RepairedWeek } from './figures/RepairedWeek'
+
+The manager of Varley Hall asks for a number at ten to eight on Friday evening. How many people came through the doors in the last ten minutes? The show starts at eight. Above 400 in ten minutes the open doors cannot cope, and a second entrance needs staff now.
+
+Balcony's accountant asks for a number too: last month's sales, show by show, correct to the penny. Tomorrow is early enough.
+
+Both numbers are sums over events that Balcony already keeps. Computed the accountant's way, the manager's answer arrives after the show has begun. Computed the manager's way, the accountant gets a total that may still change after the invoice has gone out. This lesson explains the two ways, and then the difficulty beneath them: an event happens at one time and is heard of at another. (All of Balcony's numbers are illustrative.)
+
+## Keep reports away from the database that sells tickets
+
+The simplest plan is to ask the orders database. Balcony takes 200,000 orders a day, so a month is 6 million. Everything stored about one order (its tickets, payment and buyer details) comes to about 5 KB, which makes the month 30 GB.
+
+The accountant's question needs two small facts from each order, the show and the price. But the orders database keeps the facts of an order together. To keep the arithmetic simple, picture each order as one wide row. The database then reads all 30 GB to use a fraction of a percent of it, and buyers' queries wait behind that reading. The old orders can also push out of memory the data that buyers' queries keep needing, which must then be read from disk again (<LessonLink id="storage-engines" />). Moving the report to a follower (<LessonLink id="replication" />) spares the buyers, and the follower still reads 30 GB.
+
+An <Term id="analytical-database">analytical database</Term>, from <LessonLink id="choosing-database" />, stores each column together. At 8 bytes each, the show and the price of 6 million orders come to 96 MB. That is some 300 times less to read, before any compression. In practice an order is split over several tables, and an index can hold just these two columns, so the saving is smaller. The direction is the same.
+
+<WhatItReads />
+
+So reports get a copy of their own, in a layout that suits them. It is filled like any other copy, by one more reader of the <Term id="event-log">event log</Term>. What remains is *when* that reader should do its adding up.
+
+## Recompute everything, and trust the result
+
+The first way is to wait until the day is over. At one in the morning a program reads yesterday's events, adds them up by show, and writes yesterday's totals. Then it stops. This is a <Term id="batch-job">batch job</Term>: it takes a fixed input, and it ends with a complete result.
+
+What makes it easy to trust is that it *replaces* yesterday's totals and never adds to them. Running it twice on the same events gives the same totals as running it once (<LessonLink id="idempotency" />). If it crashes halfway, start it again. If the code was wrong, correct it and run it again. Nobody has to work out how far the first attempt got.
+
+The same property makes very large jobs possible. In 2004 Google described MapReduce, a system that cuts a job into thousands of pieces and spreads them over many machines. For a selection of jobs run in August of that year it reported [157 machines per job on average, and 1.2 of them failing during the job](https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf). A lost machine was an ordinary event, and it could be, because a piece computed from fixed input can be computed again on another machine. In one case groups of 80 machines at a time became unreachable. The system redid their work and finished.
+
+The cost is that the result is old. At noon, the newest total still covers only the time up to midnight. The obvious remedy is to run the job more often, over the day so far. But each run starts from nothing. The run at 10:00 reads every order since midnight, and the run at 11:00 reads all of those once more.
+
+<ReadAgain />
+
+Once a day, recomputing reads each order once. No method can do better, and no program has to run in between. That is why so many reports are made at night. Every hour it reads each order 12.5 times on average, and every minute about 720 times: 144 million rows a day, to keep up with 200,000 new ones.
+
+## Add each event as it comes
+
+The second way keeps the total and changes it. A program reads the log without stopping. For each ticket scan at a door, it adds one to the count for the current ten minutes. This is <Term id="stream-processing">stream processing</Term>, a computation that never ends. Each event is handled once, and the count is seconds old.
+
+What it gives up is the fresh start. The running total is now something that must survive a crash, and it is only right together with the program's <Term id="log-position">position</Term> in the log.
+
+<Check q="A stream program saves its total every minute, and its position in the log every five minutes. It crashes and restarts from what it saved. What goes wrong?">
+
+The saved position is older than the saved total. The program reads some scans that the total already contains and counts them twice. Total and position have to be saved together, in one transaction.
+
+</Check>
+
+It also has to recognize a scan that is delivered twice. Both problems have known cures, which <LessonLink id="idempotency" /> and <LessonLink id="event-logs" /> described.
+
+A third problem has no cure. The manager wants the total for 19:40 to 19:50. Such a stretch of time, over which events are added up, is a <Term id="time-window">window</Term>. When is that total finished? The batch job was started after the day had ended and took what it found. The stream program sees one scan after another, and none of them says that it is the last.
+
+## Every event has two times
+
+On Friday 1,500 people enter Varley Hall between 19:00 and 20:00. Each door has a scanner that stamps every scan with the time and sends it to Balcony, where it normally arrives in under a minute.
+
+At 19:30 the scanner at door C loses its signal. It keeps working: it checks tickets against a stored list, lets people in, and saves the scans. At 20:12 the signal returns, and it sends all 216 of them at once.
+
+<Check q="At 20:12 Balcony receives 216 scans that were made between 19:30 and 20:00. What should the chart of arrivals show for the ten minutes from 20:10?">
+
+Nothing new. Nobody came in then. The earlier windows should grow, which means that totals already shown have to change.
+
+</Check>
+
+Each scan has an <Term id="event-time">event time</Term>, when the ticket was scanned, and an <Term id="arrival-time">arrival time</Term>, when Balcony heard of it. In the figure every scan is a dot, placed by both. If news were instant, all dots would lie on the diagonal. The bars below count the dots by when they happened, and the bars at the side count the same dots by when they arrived.
+
+<TwoClocks />
+
+From 20:12 the bars at the side show a rush of 216 people, after the show has begun. It never took place. They also leave 19:40 at 384 for ever, below the 400 that mattered. In truth 480 people came in during those ten minutes.
+
+The bars below are the right ones for the manager's question. They have one uncomfortable property: **a total by event time can change after it has been shown.** The 19:40 bar reads 384 until 20:12 and 480 from then on.
+
+(Arrival time is right for questions about Balcony itself, such as how many messages it must handle a minute. And a plain count of people inside would be the same by either clock in the end. It is the *rate* that needs to know when each person came.)
+
+This is not a peculiarity of doors. When Google described its own approach in 2015, its example was someone who watches videos on a phone and takes it into the wilderness. The system has ["no practical way of knowing"](https://www.vldb.org/pvldb/vol8/p1792-Akidau.pdf) when that person will reconnect and the records of those views will arrive. Public health statistics have the same two clocks. The worldwide counts of COVID-19 deaths that many people followed were [arranged by the day of reporting](https://ourworldindata.org/grapher/biweekly-covid-deaths?tab=chart), and Our World in Data warns that a country's later corrections can appear in them as sudden spikes. That is the false rush at 20:10 on a larger scale.
+
+One caution. The event time comes from the scanner's own clock, and clocks can be wrong (<LessonLink id="failover" />). Record both times. If a scan is stamped later than the moment it arrived, one of the clocks is wrong.
+
+## How long to wait for the rest
+
+Someone has to act on the 19:40 window, so at some moment it must be treated as finished. Say Balcony closes each window five minutes after it ends and ignores whatever comes later. To see this in the figure above, switch off “Late scans amend the total”. The black steps show when each window closes. Then try the longer waits, moving “now” late enough for the windows to close.
+
+- **Five minutes.** The 19:40 window closes at 19:55 with 384 of 480. It is a fifth short, and on the wrong side of 400.
+- **Twenty-five minutes.** It closes at 20:15 with all 480. The show began a quarter of an hour ago. And the 19:30 window has closed at 20:05, seven minutes before door C came back, with 336 of 420.
+- **An hour.** Every window is right except the last. One handheld scanner was switched off with 12 scans in it and sends them at nine the next morning.
+
+The first three windows were complete almost at once. Every extra minute of waiting delayed them too, and gained them nothing.
+
+So a longer wait gives a more complete total and a later one, and no length of wait guarantees that it is complete. A nightly job is not exempt. At one in the morning it finds a day that is over, and misses the same 12 scans. It has waited some hours longer, which is usually enough for the problem to go unnoticed.
+
+The nightly job does have a simple remedy. Run again on Saturday afternoon, it finds the 12 scans and replaces Friday's total. But somebody has to decide how many past days to compute again each night, and that is a cut-off too.
+
+American death statistics show what this looks like across a country. A death is counted under the day it happened, and the certificate may take weeks to arrive.
+
+<HowComplete />
+
+There is no point at which these curves announce that they are done. The agency calls recent counts provisional, keeps revising them, and [declares a year final](https://www.cdc.gov/nchs/nvss/vsrr/covid19/tech_notes.htm) in about December of the next one. Google Analytics makes the same kind of choice on a scale of days. Its reports [may change for 24 to 48 hours](https://support.google.com/analytics/answer/11198161), and an event that arrives more than two days after the day it happened is ignored.
+
+### Estimating how far you have heard
+
+A fixed wait treats every evening alike. A system can do better by keeping an estimate: "I have probably heard of everything up to 19:48." This moving estimate is a <Term id="watermark">watermark</Term>, and a window closes when the watermark passes its end.
+
+One way to make it is to note, for each scanner, the time up to which it has reported, and take the earliest. A scanner with nothing to send still reports the time every few seconds, so that a quiet door is not mistaken for a lost one. On a normal evening this watermark trails the clock by under a minute, and windows close almost at once. On Friday door C holds it at 19:30, so the 19:30 and 19:40 windows close only at 20:12. The 19:50 window waits for the handheld until nine the next morning. The totals are right, and too late.
+
+The other way is to stop waiting for a scanner that has been silent for five minutes. The windows close on time, and door C's scans arrive behind the watermark.
+
+The Google paper names both failures. Watermarks are sometimes too fast, so late data arrives behind them, and sometimes too slow, because one late item can hold back everything. The information needed to avoid both is inside a scanner that cannot be reached.
+
+A watermark that waits for every scanner is also a signal to watch. **When it falls further and further behind the clock, either a source has gone quiet or the program cannot keep up.** If silent scanners are left out, the watermark no longer shows them, so the system should list the ones it has left out.
+
+### Show early, correct later
+
+So far one moment has served two purposes, showing a total and closing it. They can be separated. Show a number at once and call it provisional. Correct it as scans come in. Then set a final cut-off, and decide what happens to an event that misses even that: ignore it, change the total anyway, or record it as a separate correction.
+
+This gives the manager an answer in time. At 19:50 the screen can say: *at least 384 in the last ten minutes, nothing from door C since 19:30.* In each window before that, door C took a fifth of the scans. If it still does, 384 is four fifths of the true number, which is about 480. The second entrance opens at ten to eight. **Knowing which source is silent helped more than any wait could have.**
+
+<Deeper title="When another total was built on the old one">
+
+Correcting a total is easy when a person reads it. It is harder when a program has already used it.
+
+Suppose a second program adds up arrivals by hour for all venues in Leeds. It has received "Varley Hall, 19:40, 384" and added 384. Now the corrected total arrives, "Varley Hall, 19:40, 480". If it adds that too, it has counted 864.
+
+There are two ways out. The second program can keep the last value for every venue and window, and replace it. Or the first one can send the correction in two parts: take away 384, then add 480. The second program can then stay a plain sum. The subtraction is called a retraction.
+
+</Deeper>
+
+## Repairing last week
+
+Mistakes also come from code. Suppose Balcony finds that all of last week's totals counted refunds as sales. The events themselves are correct, and as long as they are kept, both ways can repair the totals.
+
+A batch job is corrected and run again for each of the seven days, and each result replaces a wrong one. A stream program is corrected and reads the old events once more into a second table, and readers switch to that table when it is complete. That is the <Term id="event-replay">replay</Term> of <LessonLink id="event-logs" />.
+
+<RepairedWeek />
+
+What differs is what people see during the repair. Replaced day by day, the week's sum passes through values that were never true under any rule. With a second table it is wrong until the switch and right afterwards. A batch job can also write to a second table and switch, and for figures that people add up it should.
+
+Neither repair is possible once the events have been deleted. If the log keeps seven days, totals from eight days ago can be repaired only from a copy that is kept longer. This is a good reason to store raw events somewhere cheap for a long time.
+
+## Pay for freshness where somebody acts on it
+
+A stream program costs more than its reading. It runs day and night, holds state that must be kept safe, and has to be watched. Its numbers change after they are shown, and people have to be told so. That is worth paying when the freshness changes what somebody does. So ask: *what would you do differently with a number that is one minute old instead of one day old?*
+
+| Who asks | What they do with it | Compute it |
+|---|---|---|
+| A venue manager during arrivals | Opens a second entrance | As events arrive |
+| The accountant | Pays the venues once a month | At night, some days after the month ends, with later events booked as corrections |
+| An organizer who looks at a chart on Mondays | Plans the next season | At night |
+
+Between counting every event as it arrives and computing once a night lies a wide middle, where recomputing every hour is good enough. Hourly runs read each of the day's 200,000 orders 12.5 times on average, or 2.5 million rows a day. That is a small job for an analytical database, and running it again still puts everything right.
+
+Balcony makes its sales reports at night. Arrivals are counted as they happen, and that total has one definition from start to finish: it is provisional during the evening, late scans amend it, and it becomes final at noon the next day, after the handheld has been heard.
+
+There was another possibility. A fast program could count roughly during the evening, and a nightly job could overwrite its result with the correct one. This was a well-known design, called the lambda architecture. It means writing the same rule twice, in two programs that have to agree and that drift apart as each is changed. The Google paper tells of a team that ran a fast, approximate stream with a nightly batch job to produce the truth. Its customers [stopped trusting the fast numbers](https://www.vldb.org/pvldb/vol8/p1792-Akidau.pdf), and the team rebuilt the system so that the fast numbers were reliable.
+
+<Note kind="contested" title="does batch still need its own system?">
+
+The authors of that paper describe batch and stream as two ways to run one computation, and [Tyler Akidau has argued](https://www.oreilly.com/radar/the-world-beyond-batch-streaming-101/) that a well-designed stream system can do everything a batch system can. Many organizations still run both, because a nightly job is easier to understand, to check and to run again.
+
+</Note>
+
+<Note kind="key">
+
+Recompute on a schedule unless somebody acts on a fresher number, because a job that can be run again is easier to trust and to repair. Update as events arrive when the freshness changes what somebody does.
+
+Either way, group events by when they happened and expect some to arrive late. No total is certain to be complete, so decide when to show it, how to correct it and when to stop.
+
+</Note>
+
+## A total can find a problem and not solve it
+
+The nightly report has one more line. Of yesterday's 200,000 purchases, 100 have a charge and no ticket. The count is right, and it changes nothing for the 100 people who paid. A report reads what happened, and no part of the system so far is responsible for a purchase that stopped halfway. <LessonLink id="workflows">The next lesson</LessonLink> is about giving someone that responsibility.
+
+<Sources items={[
+  { title: 'The Dataflow Model', by: 'Akidau et al., Google', year: 2015, url: 'https://www.vldb.org/pvldb/vol8/p1792-Akidau.pdf', note: 'The two times, watermarks that are too fast and too slow, and correcting results already given.' },
+  { title: 'The world beyond batch: Streaming 101', by: 'Tyler Akidau', year: 2015, url: 'https://www.oreilly.com/radar/the-world-beyond-batch-streaming-101/', note: 'The readable introduction to the same ideas.' },
+  { title: 'MapReduce: Simplified Data Processing on Large Clusters', by: 'Dean and Ghemawat, Google', year: 2004, url: 'https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf', note: 'Batch on many machines, with statistics from real use.' },
+  { title: 'Technical notes: provisional death counts for COVID-19', by: 'National Center for Health Statistics, CDC', url: 'https://www.cdc.gov/nchs/nvss/vsrr/covid19/tech_notes.htm', note: 'How complete a count is after two, four and eight weeks, and why.' },
+  { title: 'Data freshness', by: 'Google Analytics help', year: 2026, url: 'https://support.google.com/analytics/answer/11198161', note: 'A cut-off in a product that many people use.' },
+  { title: 'COVID-19 deaths: about this data', by: 'Our World in Data', url: 'https://ourworldindata.org/grapher/biweekly-covid-deaths?tab=chart', note: 'Counts arranged by day of reporting, and what that does to the chart.' },
+]} />
