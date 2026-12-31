@@ -1,0 +1,194 @@
+import { TwelveScreens } from './figures/TwelveScreens'
+import { NineOclock } from './figures/NineOclock'
+import { SamePieces } from './figures/SamePieces'
+import { HundredSlots } from './figures/HundredSlots'
+import { PayPerRequest } from './figures/PayPerRequest'
+
+Since this morning Balcony keeps forgetting who people are. Ana logs in, opens Friday's show, and the page asks her to log in. She reloads it and is greeted by name. She opens the seat map and is a stranger again. An organizer reports that the poster he uploaded an hour ago is there on every second visit.
+
+One thing was changed this morning. A second machine was added, running an exact copy of the program, and the two now take turns at answering requests. Each copy works perfectly when tested alone. What was it about the first one that could not be copied? (Balcony and its numbers are illustrative.)
+
+## A bigger machine comes first
+
+Go back a few weeks. Balcony has grown to a million visits a day. At peak it receives 1,150 requests a second, which keep 57.5 processor cores busy, and with <LessonLink id="queueing">headroom</LessonLink> it wants about 90. Its first machine is far too small for that.
+
+The simplest answer is to replace that machine with a larger one. This is called <Term id="scale-up">scaling up</Term>. At the end of 2026 anyone can rent a machine with [192 cores and 768 GB of memory](https://aws.amazon.com/ec2/instance-types/m8a/), and Balcony would use less than half of it. No code has to change, provided that one running program can use all the cores, as Balcony's can. The cores take requests from one shared line, the arrangement that wastes the least. And a single running program never has to agree with another about anything. So Balcony did this first.
+
+Scaling up does have a limit, since there is a largest machine. Most sites never get near it. They meet a different limit first: one machine is one thing that can stop.
+
+It stops when a part fails, which is rare. It also stops for ordinary reasons. The operating system needs a security update, or a new version of the program has to be started in place of the old. During those minutes it does not matter that the machine has 192 cores, because the site has none.
+
+So a second machine is needed for the time when the first is away, and that need comes long before the need for more capacity. Adding machines that share the work is called <Term id="scale-out">scaling out</Term>. As a rough rule, stay on one machine while it is comfortably large enough and a few minutes of announced downtime are acceptable. For a small site both can be true for years.
+
+Balcony sells tickets at all hours and releases new versions every week. So this morning it started a second machine, and with it came the trouble.
+
+## The second copy does not know what the first one learned
+
+When Ana logs in, the server has to remember that it has seen her password. What a system remembers about a logged-in visitor from one request to the next is called a <Term id="session">session</Term>. Balcony's program kept its sessions in the simplest place, its own memory.
+
+With one server that works. With two, Ana's login is in the memory of the server that happened to handle it. Whenever her next request reaches that server, she is known. The other has never heard of her.
+
+<Check q="The two servers take turns, and a third is added to fix the problem. What does Ana see now?">
+
+She is greeted on one page in three. Only the server that handled her login knows her, and it now answers a smaller share of her requests. Every server added makes it worse.
+
+</Check>
+
+The figure shows twelve pages that Ana opens one after another, starting with her login on server 1. The colour of each says which server answered. She is known only where the colour is that of server 1.
+
+<TwelveScreens />
+
+Now set the figure to one server and replace it after page 6. The login is lost there too. **The fault was in Balcony from the start.** Each release restarted the program, which emptied its memory and logged everyone out. That looked like a small nuisance once a week. The second copy made it happen on every other click.
+
+The program made the same mistake in three other places. The figure can follow the first two.
+
+**Posters.** An uploaded poster was saved as a file on the disk of the server that received it. The other servers have no such file.
+
+**A limit on wrong passwords.** After five wrong passwords an account is locked, so that nobody can guess for long. Each server counts the wrong passwords that it has seen itself. With two servers an attacker gets ten guesses, and with six servers thirty. Unlike the other two, this fault shows nobody a broken page, so nobody reports it.
+
+**A daily job.** Every morning at nine the program sends a reminder to everyone with a ticket for that evening. Every copy of the program does so. This one needs a remedy of its own, which comes later.
+
+All four worked only because there was one copy. The program assumed that whatever it wrote down in its own memory or on its own disk would be there for the next request. Many tools make that assumption unless told otherwise. PHP, a language that many websites are written in, [keeps sessions in files](https://www.php.net/manual/en/session.configuration.php) on the server by default. The usual session component for Express, a popular way to build web servers in JavaScript, keeps them in memory by default. Its manual warns that this ["does not scale past a single process"](https://expressjs.com/en/resources/middleware/session.html) and is meant for use during development, not on a live site.
+
+The warning says process and not machine. A process is one running copy of a program, with a memory of its own. Balcony's program uses all the cores of a machine from one process. Programs in many other languages use a large machine by running one process per core. The documentation of Node.js, which runs JavaScript on servers, warns such programs [not to rely too heavily on memory "for things like sessions and login"](https://nodejs.org/api/cluster.html). For them the second copy arrives with the second core, and Ana can be forgotten on a single machine.
+
+## Give each fact one home that every copy can reach
+
+The repair is to go through everything the program remembers and ask of each item: will a later request need this? If so, it must live in a place that all copies share.
+
+**Sessions become rows in the database.** At login, the server makes up a long random identifier, stores a row that says "this identifier is Ana, until tomorrow", and gives the identifier to her browser. The browser sends it along with every request. Whichever server receives the request looks up the row.
+
+**The count of wrong passwords becomes a column in Ana's row.** The server adds one to it in a single statement. If it read the number, added one and wrote it back, two guesses arriving together could be counted as one (<LessonLink id="concurrency" />).
+
+**Posters go to <Term id="object-storage">object storage</Term>**, a separate store for whole files, each saved and fetched by name. It is the usual home for files that are large and always read whole, and it keeps them out of the database, whose strength is finding and changing small facts. Amazon's version, S3, holds [more than 500 trillion](https://aws.amazon.com/blogs/aws/twenty-years-of-amazon-s3-and-building-whats-next/) files.
+
+The database row for an event keeps only the poster's name. No transaction covers both stores, so the order matters: save the file first, then the row that names it. A crash in between leaves a file that nobody uses, which is better than a page that points to nothing.
+
+A server that keeps nothing a later request needs is called <Term id="stateless">stateless</Term>. The word describes the server and not the system. Balcony remembers as much as it did yesterday, but it remembers it elsewhere. A widely read guide to building web programs, The Twelve-Factor App, puts the rule in one sentence: ["Any data that needs to persist must be stored in a stateful backing service, typically a database."](https://12factor.net/processes)
+
+A server may still keep things in memory for speed, as long as it can lose them and fetch them again. The test is whether anything goes wrong, apart from a short delay, if that memory is wiped between two requests.
+
+### What the move costs
+
+Every page now begins with the question "who is this?", and the database answers it. At peak that is 1,150 extra reads a second. Each is a lookup of one row by its identifier, about the cheapest question there is. But all of them go to the one part of Balcony that has no second copy. <LessonLink id="caching" /> takes most of them away again.
+
+There are two ways to avoid the lookup.
+
+The first is to leave sessions in memory and send each visitor back to the same server every time. These are <Term id="sticky-sessions">sticky sessions</Term>. No code changes, but the servers are no longer interchangeable. When one stops, its visitors are logged out. When one is added to relieve the others, it receives only new visitors. The Twelve-Factor guide says that sticky sessions "should never be used or relied upon". That is stricter than common practice, in which they serve as a stopgap for programs that are hard to change.
+
+The second is to let the browser carry the session itself. The server writes "this is Ana, until 18:00" and adds a signature, a code calculated from that text and a secret key that all of Balcony's servers hold. Without the key nobody can produce the code, and if a single letter of the text is changed, the code no longer fits. So any server can check such a <Term id="signed-token">signed token</Term> without asking anyone. That is also its weakness. If Ana's laptop is stolen at noon, there is no row to delete, and the token stays good until 18:00.
+
+| | Any server can answer | Database reads per page | Ending a login early |
+|---|---|---|---|
+| In memory, sticky | No | 0 | Easy, on that one server |
+| Row in the database | Yes | 1 | Delete the row |
+| Signed token | Yes | 0 | Hard before it expires |
+
+Balcony takes the row. One cheap read per page is a price it can pay, and deleting the row ends a stolen login at once. <LessonLink id="login-permissions" /> returns to the choice.
+
+## At nine o'clock every copy wakes up
+
+The reminder job cannot be repaired by moving data. What has to be shared is a decision: which server sends the emails today.
+
+The failure is common enough that Laravel, a widely used toolkit for PHP sites, has a setting for it. [Its manual describes](https://laravel.com/docs/12.x/scheduling) a weekly report scheduled on three servers, which is therefore generated three times, and adds: "Not good!"
+
+A first attempt is to look before sending. Each server asks the database whether today's reminders have gone out, and if not, sends them. Say there are six servers by now. All six ask at nine o'clock. All six hear "not yet", because none has started. This is the race of the two buyers and seat 14C again, a check followed by an action with a gap between.
+
+The same remedy works. Balcony adds a small table with one row for each job and day, and a uniqueness rule on the pair. At nine every server tries to insert the row for (reminders, today). The database accepts one insert and turns the other five away. The server whose insert was accepted sends the emails. The others stop.
+
+<NineOclock />
+
+In the figure, choose "inserts a row" and then let server 4 stop after 400 of the 1,000 emails. The row turns out to promise less than it seemed. It records that somebody started. It does not record that the work was finished. The other servers saw the row and left, so 600 people hear nothing, and no error appears anywhere. Making sure that started work is also finished takes more than one row, and <LessonLink id="queues" /> and <LessonLink id="idempotency" /> build it up.
+
+It is also possible to run the job on one chosen server and nowhere else. That is easy, and it brings back a server that Balcony cannot do without.
+
+## Now any server can be taken away
+
+With the state moved out, no server holds anything that a later request would miss. An update stops one server, installs the new version, starts it again and goes on to the next, while the others answer. A machine that behaves oddly is thrown away and replaced by a fresh one. More capacity means more copies.
+
+What a server can still take with it is the handful of requests it is working on at that moment. A planned stop lets these finish first, as <LessonLink id="load-balancing" /> shows. After a sudden one, those few visitors have to try again.
+
+In 2007 James Hamilton, then at Microsoft, published a list of lessons from running very large services. [One of them is a test](https://www.usenix.org/legacy/event/lisa07/tech/full_papers/hamilton/hamilton_html/): is the operations team "willing and able to bring down any server in the service at any time without draining the work load first"? In other words, would they pull the plug on a server that is busy?
+
+Netflix made such a test routine. Its program Chaos Monkey is responsible for ["randomly terminating instances in production"](https://netflix.github.io/chaosmonkey/), instances being rented servers. By default it [picks one from each group of servers every two working days on average](https://netflix.github.io/chaosmonkey/Configuring-behavior-via-Spinnaker/), so an engineer who leaves state on a server finds out within days and not in the middle of a crisis.
+
+Every copy has to start in the same way, so programs are usually packed together with the files and tools they need. Such a package is called a container. And while the servers are updated one by one, the old and the new version run side by side on the same data. If the new version writes Ana's session in a new format and an old server handles her next page, she is logged out again. Each version must be able to read what the other writes, which <LessonLink id="safe-releases" /> comes back to.
+
+### How many pieces?
+
+Balcony no longer needs one very large machine. It wants about 90 cores and rents 96. They could come as one machine or as twelve, and the total would be the same. The difference shows when one is missing.
+
+<SamePieces />
+
+Two servers are enough to survive a restart only if either one can carry the peak alone. Each would then need at least 58 cores, so Balcony would pay for 116 or more to keep 57.5 busy. With three servers of 32, losing one leaves the rest 90% busy, with little margin. With six of 16, the loss of one leaves them 72% busy, and even two can be missing. So cutting the same capacity into more pieces makes the reserve cheaper.
+
+By that argument twelve would be better still. But each server also keeps its own connections to the database open, and twelve servers would keep twice as many as six. The next section shows why that matters. Balcony settles on six servers of 16 cores.
+
+## Every copy holds connections to the one database
+
+A server talks to the database over a <Term id="connection">connection</Term>. Opening one takes several messages back and forth. The database must also do some work for each: PostgreSQL [starts a separate process](https://www.postgresql.org/docs/current/tutorial-arch.html) for every connection. So a server opens a number of them when it starts, keeps them open and lends one to each request that needs the database. A set of connections used in this way is a <Term id="connection-pool">connection pool</Term>.
+
+The supply is limited. PostgreSQL accepts [typically 100 connections](https://www.postgresql.org/docs/current/runtime-config-connection.html) unless it is set up differently. (Three of them are reserved for administrators, which the figure leaves out.) If each of Balcony's servers keeps 20 open, five servers use up all 100. The sixth starts, asks for its 20 and gets none. It can answer no request that needs data.
+
+<Check q="All 100 connections are open and the sixth server is refused. Is the database working hard?">
+
+The number does not say. An open connection may be doing nothing. The database can be nearly idle and still refuse a server.
+
+</Check>
+
+How many are doing something? <Term id="requests-in-progress">Requests in progress</Term> are the rate times the time each takes. Suppose every request uses the database for 10 ms. Then 1,150 a second × 0.01 seconds is 11.5, so about 12 connections are in use at a typical moment of the peak. The other 88 are open and waiting.
+
+<HundredSlots />
+
+The number of open connections grows with every server, although the visitors are the same. With six servers there are simple ways out. Each could keep 12 connections and not 20. The limit could be raised, at the price of memory on the database machine, because PostgreSQL sets some aside for every connection it might have to accept. Both only move the point at which the next few servers bring the problem back.
+
+The lasting answer is one more pool, shared by all servers and placed in front of the database. The servers connect to the pool, which is a small program built to hold thousands of cheap connections. The pool keeps a few real ones to the database. It lends one out for the length of a transaction and then takes it back. At peak Balcony uses 11.5 connections at once, so 25 real ones would be 46% busy. Switch on the shared pool in the figure and add servers: the database still sees 25. The pool is then one more part that must not stop, so it too is run in more than one copy.
+
+OpenAI described in January 2026 [how it does this for ChatGPT](https://openai.com/index/scaling-postgresql/). Each of its databases accepts at most 5,000 connections, and sudden floods of new ones had used them all up and caused incidents. So it placed a shared pool in front, which brought a second benefit. In OpenAI's tests, connecting took 5 ms on average where it had taken 50.
+
+A pool works only if connections come back quickly. Suppose a purchase opens a transaction and then waits two seconds for the card company. Its connection is lent out for those two seconds and does nothing. At 25 connections, 13 such purchases a second would take them all. This is one more reason to keep slow calls outside a transaction (<LessonLink id="transactions" />).
+
+The two numbers to watch are how many connections are in use, compared with the limit, and how long a request waits to get one.
+
+<Deeper title="What a shared pool takes away">
+
+PostgreSQL lets a program change settings, or take certain locks, for as long as its connection lasts. With a pool that lends connections for one transaction at a time, the next transaction may run on a different connection, where none of this applies. The settings may meanwhile affect a stranger's transaction. PgBouncer, a common pool for PostgreSQL, [lists what stops working](https://www.pgbouncer.org/features.html). It can also lend a connection for as long as the program stays connected. That breaks nothing and saves much less, because idle programs then hold on to their connections again.
+
+</Deeper>
+
+## Taken to the end: a copy for each request
+
+If a server holds nothing between requests, it need not exist between requests. A cloud provider can keep the program in storage, start a copy when a request arrives, and charge for the time it runs. This is usually called <Term id="serverless">serverless</Term>. There are servers, but looking after them is the provider's work. Nothing is paid while nobody calls, and a sudden crowd gets as many copies as it needs, up to a limit.
+
+This has two costs. The first is new, and the second is the connection problem again.
+
+**Starting.** When no idle copy is available, the request waits while one is started. Amazon, whose service is called Lambda, [reported in 2021](https://aws.amazon.com/blogs/compute/operating-lambda-performance-optimization-part-1/) that this typically happens to fewer than 1% of requests and takes from under 100 ms to more than a second.
+
+**Connections.** In the basic form, [each copy handles one request at a time](https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html) and opens its own connection to the database. Suppose a Balcony request takes 100 ms in all: 50 ms of processor time and 50 ms of waiting, 10 of them for the database and the rest for other services. The peak then needs 1,150 × 0.1 = 115 copies. Each holds a connection for the whole request and uses it for a tenth of the time. That puts Balcony over the limit of 100 again, so a shared pool is no longer optional.
+
+The price also works differently. A rented server costs the same whether it is busy or not. Lambda charges for each request and for every millisecond it runs, including the time spent waiting. A second of work costs more this way, but idle time is free. So the question is how much of the time a rented server would be idle. The figure compares Lambda with six servers of 16 cores, each listed at [97 cents an hour](https://instances.vantage.sh/aws/ec2/m8a.4xlarge).
+
+<PayPerRequest />
+
+Balcony's peak lasts a small part of the day. Averaged over 24 hours it gets 230 requests a second, and six servers left on all the time would be about 12% busy. By this rough calculation the per-request form would cost less than half as much. The two cost the same when the servers are about 27% busy, and above that the servers are cheaper. The gap also shrinks if some of the servers are switched off at night.
+
+This way of running code fits best where work is rare or comes in bursts, such as making small versions of a poster after it is uploaded. Balcony uses it for that. It keeps servers for its pages and pays more for the quiet hours. In return it gets database connections that stay open, no slow starts, and a program that could move to another provider. Another team could weigh these the other way and be right.
+
+<Note kind="key">
+
+A second copy is safe when no server holds anything that a later request needs. Then any server can answer, and any can be lost. What was moved out now meets in one place, the database. It gets one more read for every request, and more open connections for every copy.
+
+</Note>
+
+Balcony now has six identical servers of 16 cores each. They can carry the peak with one of them missing, and they can be updated one at a time in the middle of the day. So far we have assumed that they take turns. <LessonLink id="load-balancing">The next lesson</LessonLink> asks who picks a server for each request, and what happens when one of the six is slower than the rest.
+
+<Sources items={[
+  { title: 'The Twelve-Factor App, VI. Processes', by: 'Adam Wiggins', url: 'https://12factor.net/processes', note: 'One page: the rule about state, what a restart wipes, and the case against sticky sessions.' },
+  { title: 'On Designing and Deploying Internet-Scale Services', by: 'James Hamilton', year: 2007, url: 'https://www.usenix.org/legacy/event/lisa07/tech/full_papers/hamilton/hamilton_html/', note: 'A long checklist from experience. The test about stopping any server is in the section on overall design.' },
+  { title: 'Scaling PostgreSQL to power 800 million ChatGPT users', by: 'Bohan Zhang, OpenAI', year: 2026, url: 'https://openai.com/index/scaling-postgresql/', note: 'Connection limits, the shared pool, and much else about one very busy database.' },
+  { title: 'Connections and Authentication', by: 'PostgreSQL documentation', url: 'https://www.postgresql.org/docs/current/runtime-config-connection.html', note: 'The limit of 100, the three reserved connections, and what raising the limit costs.' },
+  { title: 'Chaos Monkey', by: 'Netflix', url: 'https://netflix.github.io/chaosmonkey/', note: 'The program that stops servers on purpose, with its default schedule.' },
+  { title: 'Task Scheduling: Running Tasks on One Server', by: 'Laravel documentation', url: 'https://laravel.com/docs/12.x/scheduling', note: 'The duplicated job as an everyday problem, solved with a lock in a shared store.' },
+  { title: 'Operating Lambda: Performance optimization, part 1', by: 'James Beswick, Amazon Web Services', year: 2021, url: 'https://aws.amazon.com/blogs/compute/operating-lambda-performance-optimization-part-1/', note: 'What happens during a slow start, and how often. The provider’s own figures.' },
+  { title: 'AWS Lambda pricing', by: 'Amazon Web Services', url: 'https://aws.amazon.com/lambda/pricing/', note: 'Checked on 31 December 2026. A newer form serves several requests with one copy and is priced differently.' },
+]} />
