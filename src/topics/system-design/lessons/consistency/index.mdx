@@ -1,0 +1,184 @@
+import { FourAnswers } from './figures/FourAnswers'
+import { CarriedPosition } from './figures/CarriedPosition'
+import { WhatPromisesCost } from './figures/WhatPromisesCost'
+import { WhoTravels } from './figures/WhoTravels'
+import { ShowAndDecide } from './figures/ShowAndDecide'
+
+Ana buys seat 14C, sees "bought", and opens "My tickets".
+
+- After 300 ms the page says she has no tickets.
+- She reloads at 400 ms, and there is 14C.
+- She reloads at 600 ms, and it is gone again.
+- She phones Ben, who opens the seat map at 700 ms and sees 14C for sale.
+
+The sale itself went through, and every machine is healthy. <LessonLink id="replication" /> explained the mechanism: the pages were read from followers, which replay the leader's log a little late. That tells us why the answers differ. It does not say which of the four are acceptable. This lesson explains how to decide that, what a system has to do to rule the others out, and how much waiting that costs.
+
+## Every answer was true once
+
+The leader N1 recorded the sale as log entry 512. Follower N2 had replayed it 80 ms later, and follower N3, the slow one, after 900 ms. (The example differs from Balcony's real setup in two ways. N1 confirms without waiting for a copy, which keeps the timeline short. Waiting until one follower has *stored* the entry would not help Ana, since N3 would still show the old state. And both followers answer readers here, although Balcony normally keeps N2 free to take over.)
+
+<FourAnswers />
+
+Each answer matches what its copy held at that moment. N3 at 600 ms described the hall correctly as it had been before the sale. A stranger opening the site for the first time at 600 ms would have noticed nothing odd.
+
+Ana noticed because she already knew something. At 300 ms she knew that she had bought the seat. At 600 ms she also knew that the site had shown it to her. So an answer cannot be judged by its age alone. It has to be compared with what the person asking has already done or seen.
+
+That is why a rule about copies has to speak of whole histories: who wrote what, who was told what, and in which order. "Ana bought 14C, and was then told that she has no tickets" is a short history of this kind. Such a rule is called a <Term id="consistency">consistency</Term> promise. It says which histories may happen and which may not.
+
+The word has other uses. The C in ACID means that the data obeys its own rules. Isolation, from <LessonLink id="concurrency" />, is about transactions that overlap, and matters even on one machine. Consistency in this lesson is about copies that disagree, and matters even when only one person is using the site.
+
+## Two promises to one person
+
+**You see your own changes.** After Ana has changed something, everything she reads later includes that change. This is called <Term id="read-your-writes">reading your own writes</Term>. It forbids the answer at 300 ms, and the one at 600 ms too, since both leave out a purchase that she made. It says nothing about what anyone else sees.
+
+**You never go backwards.** Once a person has been shown a state, they are never shown an earlier one. This is called <Term id="monotonic-reads">monotonic reads</Term>. It forbids the answer at 600 ms, because Ana had seen the ticket at 400. It allows the one at 300 ms, because until then the site had shown her nothing newer.
+
+For these reads the first promise alone would have been enough for Ana, because the only change involved was her own. The second matters when the change was somebody else's. Suppose Ben watches the seat map as it refreshes, and 14C turns from free to sold and back to free. He has changed nothing, so the first promise does not apply, yet the map looks broken. A site can keep either promise without the other.
+
+### How a slow copy can keep them
+
+A copy cannot know what Ana has seen, so she has to bring that knowledge with her. The reply to her purchase includes a <Term id="log-position">log position</Term>, 512. Her browser sends the number along with every read. A follower that has replayed at least that far may answer. One that has not must wait until it has, or pass the read to another copy or to the leader.
+
+For the second promise the number is the highest position she has been *shown*. Each answer states the position of the copy that gave it, and the browser keeps the larger number. One number can serve both promises.
+
+In the figure other sales have followed Ana's, and the leader has reached entry 515. The number she brings with a question is compared with the position of the copy she asks.
+
+<CarriedPosition />
+
+MediaWiki, the software behind Wikipedia, [works this way](https://www.mediawiki.org/wiki/Manual:Database_access). It saves the leader's log position in the visitor's session, and at the start of the next request waits for the follower to catch up to it. The wait has a limit, after which the page is served from old data and says so. PostgreSQL gained a command for the same purpose in version 19, in November 2026: [`WAIT FOR`](https://www.postgresql.org/docs/19/sql-wait.html) holds a connection until a follower has replayed a given position.
+
+There are cruder ways that need no position. One is to send a person's reads to the leader for a while after they change something. Facebook did this when it opened its second site, in Virginia, while all writes still went to California. Copying usually took under a second, but up to 20 seconds under heavy load. So each write set a cookie with the time, and [for 20 seconds that person's pages were served from California](https://engineering.fb.com/2008/08/20/core-infra/scaling-out/). The number is a guess about lag. If a copy falls further behind than that, the promise breaks.
+
+Another way is to keep each person on one follower. A single copy only moves forward, so its readers never go backwards. This lasts until that follower is replaced and they land on one that is further behind.
+
+A number or a cookie has a further weakness: it belongs to one browser. If Ana buys on her laptop and looks on her phone, the phone brings nothing. (Choose her phone in the figure above.) To keep the promise to a *person*, the position has to be stored with her account, somewhere both devices can read it without lag. In the same way, the follower assigned to her has to be chosen from her account.
+
+## A promise to everyone
+
+<Check q="Ben has bought nothing and never opened the page before. Which of the two promises, made to him, would have shown him 14C as sold at 700 ms?">
+
+Neither. He has changed nothing and seen nothing, so any answer fits what he did and saw. What he knows came from a phone call, which the system cannot see.
+
+</Check>
+
+To rule out Ben's answer, the promise has to cover everybody. The strongest common one is this: all operations behave as if they were done one at a time, on a single copy, in an order that respects real time. If one operation ends before another begins, it comes first in that order. A system that keeps this promise is called <Term id="linearizability">linearizable</Term>.
+
+Ana's purchase was confirmed before Ben opened his map. The purchase therefore comes first, and Ben must see 14C as sold. Nobody had to tell the system about the phone call. A call made after the confirmation is followed by a read that comes later still, so a promise that respects real time covers whatever Ana says in that call.
+
+Two consequences follow.
+
+1. Once a write is finished, every later read by anyone includes it.
+2. While a write is still in progress, a read may return the old value or the new one. But once anyone has been given the new value, no later read by anyone may return the old. This is "never backwards" again, for everybody together.
+
+The promise is made [about one object at a time](https://jepsen.io/consistency/models/linearizable), such as one seat. It does not turn several writes into one transaction.
+
+### Who has to wait
+
+The easiest way to behave like one copy is to use one copy. **Send the read to the leader**, which applies operations in a single order.
+
+**A follower can also answer**, if it first asks the leader for its latest position and then waits until it has replayed that far. The answer comes from the follower, but the question still has to make the trip. Ben carries no number that would tell N3 it is behind, so N3 has to ask. N2 has to ask as well, although it is up to date, because it has no way to know that it is.
+
+**The writer can wait instead.** Suppose N1 confirms a sale only once every copy has it, which here is at about 900 ms. The first consequence is then safe: by the time the write is finished, no copy is behind. The second is not. If each copy shows the sale as soon as it arrives, Ana can see it on N2 at 80 ms and tell Ben, and at 700 ms Ben can still read "free" from N3. The write is still in progress, but one reader has been given the new value and a later one the old.
+
+To prevent this, a copy that has received the sale must not answer questions about that seat yet. It makes those readers wait until N1 reports that every copy has the entry.
+
+The next figure puts the same four reads on one time axis. The shading in each row is what the copy being asked holds.
+
+<WhatPromisesCost />
+
+Under "one copy", even the read at 400 ms pays, although its answer was right all along. The personal promises charge only the reads that would have gone wrong. The strongest one charges every reader, because no copy can tell by itself which reads those are.
+
+### Cause before effect
+
+Between the personal promises and the strongest one lies a promise about cause and effect. An organizer posts "Doors now open at 19:00", then answers a question with "see the update above". A visitor whose page takes the answer from N2 and the post from N3 sees the reply without the update. <Term id="causal-consistency">Causal consistency</Term> rules this out: nobody sees something without the earlier things it depends on. Unrelated posts may still appear in any order, so copies need not consult the leader about everything.
+
+<Deeper title="How many promises are there?">
+
+Many more than a designer needs by name. [Jepsen's map](https://jepsen.io/consistency/models) describes 16 models, half of them for whole transactions (the isolation levels) and half for single objects. An arrow from one to another means that whatever satisfies the first also satisfies the second. Linearizable stands at the top of the single-object half, causal lies below it, and the two personal promises sit near the bottom.
+
+</Deeper>
+
+## "Eventually" leaves out the interesting part
+
+Many systems are described as <Term id="eventual-consistency">eventually consistent</Term>: if writes stop, all copies will in the end agree. Balcony's followers keep this promise perfectly, and kept it during all four reads.
+
+The sentence gives no time limit. It says nothing about going backwards on the way. And it speaks of a moment when writes have stopped, which on a busy item may never come. Whatever a user complains about, the promise has not been broken, so it cannot be used to decide whether the system is good enough.
+
+In practice, copies usually agree quickly. In 2015 Facebook recorded every request to one in a million of its objects for 12 days, 2.7 billion requests in all, and [checked the answers](https://www.cs.princeton.edu/~wlloyd/papers/existential-sosp15.pdf) against stronger promises. For objects such as posts and people, about 0.0004% of reads, one in 250,000, returned something that a linearizable system would not have. (This is a lower bound. Where the clocks of two machines left doubt about the order, the authors counted the answer as correct.)
+
+Facebook stores connections separately, such as "this person likes this post". Among those, about 60% of the bad answers concerned a single kind, the like, which is changed and read all the time.
+
+So the rate is low on average and concentrated on whatever is busiest. It is also no comfort to Ana, who looks at her ticket within a second of buying it, when a late copy is most likely to be wrong.
+
+A useful requirement has a number and a promise: *the seat map is at most 5 seconds old, and for one viewer it never goes backwards*. This can be measured, and it can fail. The 5 seconds must cover every copy on the way: 2 seconds in the CDN's edge copy, 2 in the shared cache, and 1 for the follower. (These settings are Balcony's own, well inside the minute that <LessonLink id="requirements" /> allowed.)
+
+A limit also needs something that enforces it, since lag has no natural ceiling. A follower more than a second behind has to stop serving the map. MediaWiki does the same with a looser limit, and sends no reads to a follower that is [more than 5 seconds behind](https://www.mediawiki.org/wiki/Manual:Database_access).
+
+## The price is paid every day
+
+Weak promises are often explained as a precaution for bad days, when machines or cables fail. The database researcher Daniel Abadi [argued in 2012](https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf) that the usual reason is delay. To behave like one copy, somebody must hear from another machine before answering. That takes time on every ordinary day, with every machine healthy.
+
+How much it costs depends on how far away that machine is. A round trip takes well under a millisecond inside a data centre, [about 50 ms within the United States and up to 400 ms between continents](https://etcd.io/docs/v3.5/op-guide/performance/).
+
+In the figure, a customer has a copy of the database nearby, and the leader is somewhere else. Each line follows a message out and back, with time running to the right. The bars then add up all the waiting. They count 1,000 views for one purchase, because Balcony gets about 200 million requests and 200,000 orders a day.
+
+<WhoTravels />
+
+With the leader 50 ms away, making the readers wait costs about 50 seconds in all, and making the writer wait about 1. Reads are so much more common that the second seems the obvious choice. It is still the rarer one. Views of a seat that is being sold have to wait too, and on a busy show many seats are being sold at any moment. The larger problem is that a write that needs *every* copy stops as soon as one copy stops. Reading from the leader survives the loss of a follower, but it returns to the leader all the work the followers were bought to take away.
+
+Prices show the difference too. With Amazon's DynamoDB, the program chooses for each read. An eventually consistent read [costs half as much](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html) as a strongly consistent one, and is the default.
+
+When the machine to ask is close, the price can become too small to notice. Amazon's file store S3 used to return an old version of a file in rare cases, because it looks up each file in an index, and the caches in front of that index could disagree. Customers built extra systems to detect it. S3 now [checks every read](https://www.allthingsdistributed.com/2021/04/s3-strong-consistency.html) with a small component that remembers only how recent each file's entry is. If the cached entry is current, it is used. Somebody is still asked every time, but the question is tiny and the answer is in memory nearby. Amazon says users pay nothing for it, in money or in speed.
+
+## Choose for each operation
+
+A database does not have one level of consistency that suits a whole site. Each operation can get the weakest promise it can live with.
+
+<Check q="A follower is 5 seconds behind. May it answer a request for “My tickets”?">
+
+For a ticket bought last week, yes. For one bought 2 seconds ago, no. The age of the copy does not settle it. What matters is whether this person has done something that the copy has not yet heard of.
+
+</Check>
+
+| Operation | Promise | Why |
+|---|---|---|
+| Deciding who gets 14C | One copy, with check and sale in one step | A seat may be sold only once |
+| "My tickets" | Your own writes | A missing ticket leads to a second purchase or a worried call |
+| An organizer edits an event page | Your own writes | Otherwise the edit seems lost, and is made again |
+| The seat map | Never backwards, at most 5 seconds old | A flickering map looks broken, but a late one is harmless |
+| "214 people are looking at this show" | Eventual | Nobody can tell |
+
+The first row asks for more than a fresh answer. Ana and Ben could both read "free" from the leader before either of them writes, so the check and the sale have to be a single operation, as in <LessonLink id="concurrency" />.
+
+Each promise can then be kept in the cheapest way that works. "My tickets" is opened rarely, so Balcony reads it from the leader. No position has to be carried, and it works from Ana's phone as well. The seat map is read constantly, so it comes from copies. Every map states its log position. The browser stores the highest position it has shown, so that a reload does not forget it. If a map arrives that is older, the browser discards it and asks the leader.
+
+The claim that a late seat map is harmless needs a closer look. A map that is 5 seconds old can show 14C as free after Ana has bought it. Ben clicks on it. His purchase runs on the leader, where the conditional update finds the seat sold and refuses. The old map has cost him a moment's disappointment.
+
+It would be another matter if the purchase trusted the map. That is the check-then-act fault again, with a gap of seconds between check and act where it used to be milliseconds. In the figure, 20 people a second try to buy from a hall of 200 seats. The sale is decided either on the leader or from the map.
+
+<ShowAndDecide />
+
+The age of the map decides how many people choose a seat that has already gone. Eight seconds in, the leader has refused 47 buyers if the map is 5 seconds old, and 30 if it is 2 seconds old. In neither case has it sold a seat twice. Let the 5-second map decide, and nobody is refused, but 37 seats have been sold more than once. An old map wastes a click. A decision made from it puts two people in one seat.
+
+<Note kind="key">
+
+An old answer is wrong when it contradicts what the person already knows, or when something is decided from it. So decide on the leader. What is only shown may come from a copy, with the weakest promise that rules out such a contradiction.
+
+</Note>
+
+A site that reads everything from its leader, with no cache in between, already behaves like one copy and needs none of this. Every cache and every follower that answers readers brings these questions with it. So it is worth keeping followers for survival alone until the reads outgrow one machine.
+
+Whenever an answer had to be right, this lesson sent the question to the leader. That assumes everybody knows which machine leads, the leader included. At 03:12 one night, N1 stops answering. It may be dead, or slow, or healthy at the far end of a cut cable. <LessonLink id="failover">The next lesson</LessonLink> begins with that silence.
+
+<Sources items={[
+  { title: 'Consistency Models', by: 'Jepsen', url: 'https://jepsen.io/consistency/models', note: 'The map of promises, with a short page on each, including linearizable, read your writes and monotonic reads.' },
+  { title: 'Eventually Consistent, Revisited', by: 'Werner Vogels', year: 2008, url: 'https://www.allthingsdistributed.com/2008/12/eventually_consistent.html', note: 'Eventual consistency and the promises to one person, by Amazon’s chief technology officer.' },
+  { title: 'Existential Consistency: Measuring and Understanding Consistency at Facebook', by: 'Lu et al.', year: 2015, url: 'https://www.cs.princeton.edu/~wlloyd/papers/existential-sosp15.pdf', note: 'How often real users received answers that a stronger promise would forbid.' },
+  { title: 'Consistency Tradeoffs in Modern Distributed Database System Design', by: 'Daniel Abadi', year: 2012, url: 'https://www.cs.umd.edu/~abadi/papers/abadi-pacelc.pdf', note: 'The argument that delay, more than failure, explains weak promises. Introduces the name PACELC.' },
+  { title: 'Scaling Out', by: 'Jason Sobel, Facebook', year: 2008, url: 'https://engineering.fb.com/2008/08/20/core-infra/scaling-out/', note: 'The second site, the lag, and the 20-second cookie.' },
+  { title: 'Manual: Database access', by: 'MediaWiki', url: 'https://www.mediawiki.org/wiki/Manual:Database_access', note: 'Positions kept in the session, and followers taken out of use when they lag.' },
+  { title: 'WAIT FOR', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/19/sql-wait.html', note: 'Waiting on a follower for a log position.' },
+  { title: 'Diving Deep on S3 Consistency', by: 'Werner Vogels', year: 2021, url: 'https://www.allthingsdistributed.com/2021/04/s3-strong-consistency.html', note: 'How S3 stopped returning old versions while keeping its cache.' },
+  { title: 'DynamoDB read consistency', by: 'AWS documentation', url: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html', note: 'Two kinds of read, chosen per request.' },
+  { title: 'Performance', by: 'etcd 3.5 documentation', url: 'https://etcd.io/docs/v3.5/op-guide/performance/', note: 'Typical round trips by distance.' },
+]} />
