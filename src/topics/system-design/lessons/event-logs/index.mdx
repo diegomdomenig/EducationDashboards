@@ -1,0 +1,207 @@
+import { TwoWrites } from './figures/TwoWrites'
+import { OneLogThreeReaders } from './figures/OneLogThreeReaders'
+import { WhatStaysInOrder } from './figures/WhatStaysInOrder'
+import { HowFarBack } from './figures/HowFarBack'
+
+Balcony's search page says "1 place left" for show S-58, a gig in a small room with 300 places. It has said so since Tuesday, and today is Friday. Anyone who clicks is told that the gig is sold out, because order 9004 took the last place on Tuesday evening.
+
+The search page is not slow to catch up. It received every message that was sent to it, no program reported an error, and no further sale will come to correct the number. It will say "1 place left" until somebody notices.
+
+A sale at Balcony no longer concerns one database. Search, the program that emails the venues, and accounting each keep records of their own, and each must hear of the same sales. This lesson explains how such systems drift apart without any visible fault, how to prevent it, and how to rebuild one of them when it is lost.
+
+## Two healthy servers can leave it wrong
+
+Search at Balcony is now a separate <Term id="search-engine">search engine</Term>, because buyers misspell artists' names and the database's own word search does not cope with that. For every show it keeps a copy of the number of places left. In <LessonLink id="queues" /> that copy was updated by a job, a few seconds after the sale. An agent asked to make it fresher proposes this (a constructed example):
+
+> When an order is placed or refunded, save the change in the orders database, then send the new number of places directly to the search engine. Results are then always up to date.
+
+It works in every test. It also has two weaknesses, and the first is familiar. If the server crashes after saving and before telling search, search never hears of the sale. Nothing anywhere records that a message is still owed.
+
+The second needs no crash. On Tuesday evening S-58 is full. Then two things happen within a second of each other:
+
+1. Server 1 refunds order 9001. The database now says 1 left, and server 1 sends "1 left" to search.
+2. Server 2 sells that place to order 9004. The database says 0 left, and server 2 sends "0 left" to search.
+
+Server 1's message meets a moment of slow network and arrives second. Search writes down 0, then 1, and keeps the 1. The database applied the refund and then the sale. Search applied them the other way round.
+
+<Check q="Would it help to tell search first and save in the database second?">
+
+No. Two servers can still cross, now on their way to the database. And a crash between the steps leaves search saying "sold out" about a place that was never sold.
+
+</Check>
+
+The figure replays the refund and the sale step by step.
+
+<TwoWrites />
+
+This is the <Term id="dual-write">two-writes problem</Term>, usually called the dual-write problem. Every write succeeded, so no error is raised. Martin Kleppmann, who described it in 2015, points out that the difference also [does not resolve itself](https://martin.kleppmann.com/2015/05/27/logs-for-data-infrastructure.html). A copy that is merely late, such as a follower in <LessonLink id="replication" />, catches up if you wait. Here there is nothing left to wait for.
+
+The two weaknesses have separate causes. The crossing is possible because **nobody decides the sequence of changes for both systems**. The crash does harm because **nobody remembers what is still owed**. Numbering the changes, so that search can refuse an older one, would cure the first and do nothing for the second. A good remedy has to supply both.
+
+## Write it once, then forward it
+
+Balcony has met half of this before. The jobs table worked because the job was saved in the same transaction as the order, so either both existed or neither did. The same can be done with a plain statement of what happened:
+
+```sql
+begin;
+update shows set places_left = 0 ...;      -- S-58
+insert into orders ...;                    -- 9004
+insert into outbox ...;                    -- "9004 sold, S-58, 0 left"
+commit;
+```
+
+The last row is an <Term id="event-record">event</Term>. (In this lesson an event is always such a record. A concert is a show.) The table that holds it is an <Term id="outbox">outbox</Term>. A separate program, the relay, reads new rows from the outbox and sends them on, one after another, until each has been accepted.
+
+This supplies both missing pieces. The database decides the sequence: the refund and the sale both change the row of S-58, so one has to wait for the other (<LessonLink id="concurrency" />), and their events are numbered accordingly. The outbox remembers what is owed. If a server crashes after the commit, the event is there and the relay sends it. If the server crashes before the commit, there is no sale and no event.
+
+Go back to the figure and choose the outbox. Then let the relay crash after it has sent an event and before it has marked the row as sent. When it returns it sees an unsent row and sends it again. So delivery is at least once, as with any queue, and [the reader has to recognize repeats](https://microservices.io/patterns/data/transactional-outbox.html). Each event has an id, and the reader saves that id together with the change it makes, in the way <LessonLink id="idempotency" /> described.
+
+What is gained is agreement *in the end*. Search is still a moment behind the database, by the time the relay takes. A page that must be exact, such as the one that takes the money, still asks the orders database.
+
+<Deeper title="How a relay can miss a row">
+
+A relay could remember only the highest number it has sent and ask for everything above it. That loses events.
+
+The database [hands out numbers when a row is inserted](https://event-driven.io/en/ordering_in_postgres_outbox/), before the transaction commits. Suppose a sale for S-58 is given number 1000 and a sale for S-61 is given 1001, and the second commits first. The relay sees 1001, sends it, and remembers 1001. A moment later 1000 commits and becomes visible. The relay never looks below 1001 again.
+
+So the relay must track which rows it has sent, or wait until no transaction with a lower number is still open, or read the database's log, where changes appear in the order in which they committed.
+
+</Deeper>
+
+### The database already keeps a list of changes
+
+The outbox asks every program that changes an order to write an event as well, and [a developer can forget](https://microservices.io/patterns/data/transactional-outbox.html). But a database records every change in its write-ahead log (<LessonLink id="storage-engines" />), and a program can read the changes from there. This is <Term id="change-data-capture">change data capture</Term>.
+
+It has two costs. The reader sees changed rows, "column 7 went from 1 to 0", so other systems come to depend on how the tables happen to be laid out. And the database has to keep its log until the reader has read it. PostgreSQL holds on to old log for such a reader [even when nothing is connected](https://www.postgresql.org/docs/current/logicaldecoding-explanation.html), by default without limit, so one forgotten reader can fill the disk of the database that sells the tickets. [A limit can be set](https://www.postgresql.org/docs/current/runtime-config-replication.html). Then the disk is safe, and a reader that falls too far behind has to start again from a new copy.
+
+The two methods [combine well](https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/): programs write events to an outbox, whose form is chosen for others to read, and the relay learns of new rows from the database's log.
+
+## A queue forgets, a log keeps
+
+So far the relay has one reader. Balcony has three. How should the event about order 9004 reach all of them?
+
+The purchase could save three jobs, one for each system. Then the code that sells tickets has to know every system that cares about a sale, and has to change whenever one is added. An event avoids this. A job says what to do: "send this email". An event says what happened: "9004 sold". It does not name who should react.
+
+But a queue cannot serve several readers of the same item. The first to finish removes it. Each reader could have a queue of its own, filled with copies, and that works until a fourth reader joins next year. It finds an empty queue and nothing of what came before.
+
+The way out is to separate reading from removing. An <Term id="event-log">event log</Term> keeps its entries in order, and an entry stays after it has been read. The relay adds each event at the end. A reader works along the log at its own pace and remembers one thing, its <Term id="log-position">position</Term>. Kafka, the best-known system of this kind, calls it the offset, and its documentation notes that a reader's whole state in the log [is a single integer](https://kafka.apache.org/42/design/design/). Entries disappear when they reach a certain age, whether or not anyone has read them.
+
+In the figure, each thin line in the strip is one event. A full-height line puts a show on sale, sales stand upright and refunds hang down. The longer a sale or refund, the more places it concerns. Three readers work through the log, and a bar shows how far each has come. Search was stopped when S-58 had one place left, so it shows the same wrong number as in the opening. This time the missing entry is waiting in the log, and search will read it when it resumes.
+
+<OneLogThreeReaders />
+
+Each reader's result depends on the entries up to its position and on nothing else. So stopping search does not disturb email, and a new reader can start from the oldest entry without anyone changing the code that sells tickets.
+
+It is called a log because it is the same object that a database keeps for its own recovery and that a follower replays: a list of changes that only grows at the end. Here it is shared between systems of different kinds.
+
+Kafka came out of the work of connecting such systems. LinkedIn had [dozens of them](https://www.linkedin.com/blog/engineering/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying), and joining each to each needs a number of connections that grows with the square of the number of systems. With a log in the middle, each system needs one. By 2019 LinkedIn's Kafka handled [7 trillion](https://www.linkedin.com/blog/engineering/open-source/apache-kafka-trillion-messages) messages a day.
+
+**The number to watch is how far each reader is behind, in time (its lag).** When one reader stops, sales go on, the log grows as usual and the other readers are up to date. Only its own distance from the end shows that something is wrong. That distance also has a limit. If the log keeps seven days and a reader is stopped for eight, the entries of the first day are deleted before it has read them, and it can no longer catch up by reading.
+
+## Order holds inside one partition
+
+A log on one machine has the limits of one machine. A large log is therefore divided into <Term id="partition">partitions</Term>, like any other large collection of data. Each partition is a log of its own, with its own positions, and several copies of a reader can share the work by taking different partitions.
+
+The price is order. [Each partition is strictly ordered](https://www.linkedin.com/blog/engineering/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying), and between partitions there is no order at all. A reader may see an entry from one partition before an older entry from another. If the refund and the sale of S-58 land in different partitions, search can again receive them the wrong way round. The crossing from the start of this lesson is back.
+
+What decides the partition is the event's key (<LessonLink id="sharding" />). Events with the same key go to the same partition, so choosing a key means choosing what stays in order. An event without a key can go to any partition, and that is where the figure starts.
+
+<WhatStaysInOrder />
+
+With the order id as key, one order's events are always read in sequence, so "refunded" never comes before "sold". But S-58 has many orders, and the number of places left is a fact about all of them together. With the show id as key, everything about S-58 stays in sequence, and that includes every event of each of its orders. The coarser key keeps more in order. In exchange, all the work for one popular show falls on one partition, which makes the show a <Term id="hot-key">hot key</Term>.
+
+A key stays in its partition only while the number of partitions stays the same. Adding some [can send a key elsewhere](https://kafka.apache.org/42/operations/basic-kafka-operations/), while its older events remain where they were. So the number is chosen with room to grow, as in <LessonLink id="hot-spots" />.
+
+Not every reader needs its entries in sequence. Accounting adds and subtracts amounts, and a sum is the same in any order. Search replaces one number by another, so for search the last one read wins.
+
+Balcony takes the show id. Even the famous on-sale sells only 50 orders a second. At three events each (placed, paid, ticket issued) that is 150 events a second in one partition, a small load. The seat-map activity stream, with up to 250,000 records a second, would need a different choice.
+
+The New York Times chose to keep everything in one order. In 2017 it described a log that holds everything it has published since 1851, [in a single partition](https://www.confluent.io/blog/publishing-apache-kafka-new-york-times/). An article refers to its images, which have entries of their own, and no reader may meet an article before the images in it. So one sequence has to cover them all. A single partition also has to fit on one disk. That was no obstacle, since 166 years of publishing came to less than 100 GB.
+
+An ordered partition has one awkward property. If a reader cannot process an entry, for instance because of a bug, it can stop there, and everything behind it waits. Or it can set the entry aside and go on, and the order it was promised is gone. Which is better depends on the reader. If search skips one entry for S-58, the next one brings a complete new number and repairs it. If accounting skips one, its total stays wrong until somebody deals with that entry.
+
+## A lost copy can be read back
+
+Someone deletes the search index by mistake. With a queue, the messages that built it are long gone. With a log, the reader sets its position back to the oldest entry and starts reading. When it reaches the end, the index is there again, with the same numbers in it. The names come back as well, because putting a show on sale is also an event, with the artist's name in it. Reading old entries again is called <Term id="event-replay">replay</Term>. In the figure above, press "Delete the index" and watch it return.
+
+This works because the index is a function of the log. Give the same entries in the same order to the same program and you get the same result. Kleppmann calls such a copy ["just a cached subset of the log"](https://www.confluent.io/blog/turning-the-database-inside-out-with-apache-samza/).
+
+The copy and the position belong together. To rebuild accounting's total, set it to zero, or to a total saved at an earlier position, and then move the position to match. If only the position moved, accounting would add the same sales twice, or skip them all as already handled.
+
+An accidental deletion is the rarer reason to replay. More often, a program that builds a copy had a bug, or the copy needs a new form. Then you correct the program, let it build a second index beside the first from the beginning of the log, and switch over when it has caught up. The old index goes on answering until then. The New York Times began to do this whenever it changed how its search index is built. Changing the live index in place had proved [error-prone](https://www.confluent.io/blog/publishing-apache-kafka-new-york-times/).
+
+**How long does it take?** Balcony's 200,000 orders a day make 600,000 events a day, or 219 million a year (illustrative, like the rates that follow). A reader that manages 10,000 a second needs about six hours for the year. 600,000 a day is about 7 a second, so a reader that was down for two hours has 50,000 events to catch up on, which takes five seconds.
+
+<Check q="The search index is lost. The log keeps seven days. Can the index be rebuilt?">
+
+Not from the log alone. A show that has sold nothing for a week has no entry left in it. First note where the log ends now. Then copy the current numbers from the orders database. Then read the log from the noted position. Some changes will be read although the copy already contains them. That is harmless here, since each entry carries the complete new number and the newest comes last. In the opposite order, a change made between the copy and the note could be missed. Debezium, which feeds logs from PostgreSQL, [notes the position first](https://debezium.io/documentation/reference/stable/connectors/postgresql.html) for this reason.
+
+</Check>
+
+**How far back does the log go?** That is a setting. Kafka deletes entries after [168 hours](https://kafka.apache.org/42/configuration/broker-configs/), seven days, unless told otherwise. Keeping them longer costs storage. To rebuild search, the old entries themselves are not needed, only what they add up to: for each show, its name and its number of places left. A copy of that is tiny, and reading the last few days of the log brings it up to date. A new follower starts in the same way in <LessonLink id="replication" />. The figure compares the three choices on three things Balcony might want to do.
+
+<HowFarBack />
+
+Such a copy says how things stand and not how they came to. The orders database can tell you that order 9001 is refunded. How many refunds there were on each day last spring can be counted only from the entries.
+
+<Deeper title="Keeping only the newest entry for each key">
+
+Between seven days and everything there is a third setting. Kafka can go through old parts of a log and [keep at least the latest entry for each key](https://kafka.apache.org/42/design/design/), dropping the ones it replaces. A log of "places left" with the show as key then shrinks to roughly one entry per show, plus whatever is recent.
+
+A reader that starts at the beginning of such a log ends with the correct present state and learns nothing of the history. It suits entries that carry a complete new value, such as "S-58 has 0 left". It does not suit entries that describe a step, such as "9004 sold for £15", because accounting needs all of them.
+
+To remove a key altogether, a special entry says that it is deleted. That marker is itself cleared away later, after a day by default, so a reader that takes longer than that to get through the log can miss the deletion.
+
+Kafka calls this log compaction. The compaction in <LessonLink id="storage-engines" /> also drops old values, but it merges the files of one database.
+
+</Deeper>
+
+### Some readers must never start again
+
+Send the email reader back to the start in the figure, and it does what it is told. It sends every venue a notice about every order for a second time. At 200,000 orders a day, replaying a year would send 73 million old notices.
+
+There are two kinds of reader. Search and accounting build a copy, and a copy can be thrown away and made again. Email acts on the world, and that cannot be taken back. So before anybody replays a log, someone has to know which of its readers do more than keep a record. Those either stay where they are or skip every event whose id they have already handled.
+
+### Which copy is the truth?
+
+If the log holds everything that ever happened, any other store can be rebuilt from it, the orders database included. Then the log can be the <Term id="system-of-record">system of record</Term> and the database one more copy. This is what the New York Times chose. Its log was the source of truth and kept all entries for ever, because without them no store could be recreated from scratch.
+
+Balcony chose differently. Its orders database refuses to sell a place twice, which it does by checking the current state at the moment of writing. A log accepts whatever is added. So the database decides, and the log carries its decisions outward. Using a log does not force either choice, but a design should say which one it has made, so that everyone knows which copy to believe when two differ.
+
+## What a permanent record costs
+
+A record that cannot be changed is useful until something in it has to go. A buyer asks Balcony to delete everything it holds about her. If Balcony keeps its log for years, her name is in events from all of them, and in every copy made from them. Entries are not meant to be changed: a reader that has already passed one would never see the correction.
+
+The simplest answer is given on the day the event is designed. Put a customer number in the event, and keep the name and address in one table that can be changed. When that row is deleted, the number in the log leads nowhere. What must be erased in a given case is a legal question, but it is much easier to meet when personal details are in one place.
+
+An event is also read by programs that its author does not know. Once other teams depend on its fields, changing them is a matter of keeping a promise, which is the subject of <LessonLink id="api-design" />.
+
+And a log is one more system to run. **A jobs table is enough** when there are one or two readers, the same team owns them, and nobody needs to read old entries again. That was Balcony in its earlier stages. Size alone would not have changed this: 600,000 events a day are 7 a second on average, about 35 at an ordinary evening's peak and 150 during the famous on-sale. Balcony takes the log now because several systems need the same events, because it wants to be able to rebuild them, and because it already needs somewhere to buffer the activity stream.
+
+There is a larger step that this lesson does not recommend by default. In <Term id="event-sourcing">event sourcing</Term>, an application stores *only* events and derives all its current state from them. It gains a complete history and can say how things stood at any past moment. A bank account is a familiar case: the balance is the sum of the entries. The costs are lasting ones. Every question about the present needs a derived copy to answer it. Events written years ago must stay readable to the code of today. And a replay must not repeat calls to outside systems, which, as Martin Fowler wrote in 2005, ["don't know the difference between real processing and replays"](https://martinfowler.com/eaaDev/EventSourcing.html). It fits where people regularly ask for the history itself, as in accounting. Balcony mostly needs to know whether a seat is free.
+
+<Note kind="key">
+
+Record each change once, in the place that decides, and forward it from there. If the forwarded entries are kept in order, every other system is a copy that can fall behind, catch up, or be built again.
+
+</Note>
+
+## Everybody can read what happened
+
+Order 9004 is now written once. Search, email and accounting each hear of it, in its proper place among the other changes to S-58, and if one of them is lost it can be read back.
+
+Then the organizers discover the log. One wants to know how fast the crowd is arriving at the doors tonight. Another wants last month's sales, correct to the penny. Both are sums over the same kind of events, and it turns out that they should not be computed in the same way. <LessonLink id="batch-stream">The next lesson</LessonLink> explains why.
+
+<Sources items={[
+  { title: 'Using logs to build a solid data infrastructure (or: why dual writes are a bad idea)', by: 'Martin Kleppmann', year: 2015, url: 'https://martin.kleppmann.com/2015/05/27/logs-for-data-infrastructure.html', note: 'The crossing writes, step by step, and the case for one ordered list.' },
+  { title: 'The Log: What every software engineer should know about real-time data’s unifying abstraction', by: 'Jay Kreps, LinkedIn', year: 2013, url: 'https://www.linkedin.com/blog/engineering/distributed-systems/log-what-every-software-engineer-should-know-about-real-time-datas-unifying', note: 'Long and readable. The same object in databases, replication and the connection of systems.' },
+  { title: 'Turning the database inside-out', by: 'Martin Kleppmann', year: 2015, url: 'https://www.confluent.io/blog/turning-the-database-inside-out-with-apache-samza/', note: 'Indexes, caches and views as copies derived from a log.' },
+  { title: 'Publishing with Apache Kafka at The New York Times', by: 'Boerge Svingen', year: 2017, url: 'https://www.confluent.io/blog/publishing-apache-kafka-new-york-times/', note: 'A log as the source of truth, with everything since 1851 in it.' },
+  { title: 'Pattern: Transactional outbox', by: 'Chris Richardson', url: 'https://microservices.io/patterns/data/transactional-outbox.html', note: 'The outbox and its relay, with benefits and drawbacks on one page.' },
+  { title: 'Reliable Microservices Data Exchange With the Outbox Pattern', by: 'Gunnar Morling, Debezium', year: 2019, url: 'https://debezium.io/blog/2019/02/19/reliable-microservices-data-exchange-with-the-outbox-pattern/', note: 'An outbox forwarded by reading the database’s log.' },
+  { title: 'How Postgres sequences issues can impact your messaging guarantees', by: 'Oskar Dudycz', url: 'https://event-driven.io/en/ordering_in_postgres_outbox/', note: 'Why a relay can miss a row, and a remedy.' },
+  { title: 'Logical Decoding Concepts', by: 'PostgreSQL documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/logicaldecoding-explanation.html', note: 'What a stopped reader makes the database keep.' },
+  { title: 'Kafka 4.2: Design', by: 'Apache Kafka documentation', year: 2026, url: 'https://kafka.apache.org/42/design/design/', note: 'Positions, reading again, and keeping only the newest entry for each key.' },
+  { title: 'How LinkedIn customizes Apache Kafka for 7 trillion messages per day', by: 'Jon Lee and Wesley Wu, LinkedIn', year: 2019, url: 'https://www.linkedin.com/blog/engineering/open-source/apache-kafka-trillion-messages', note: 'The scale such a log can reach.' },
+  { title: 'Event Sourcing', by: 'Martin Fowler', year: 2005, url: 'https://martinfowler.com/eaaDev/EventSourcing.html', note: 'An early description, including the trouble with outside systems.' },
+]} />
