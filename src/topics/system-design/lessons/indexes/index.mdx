@@ -1,0 +1,183 @@
+import { FivePages } from './figures/FivePages'
+import { TwoOrders } from './figures/TwoOrders'
+import { PaidPerTicket } from './figures/PaidPerTicket'
+import { EveryLineFast } from './figures/EveryLineFast'
+import { WordList } from './figures/WordList'
+
+Ana opens the page for her order. It shows two tickets, 14C and 14D. To find them, the database has read every ticket Balcony sold in the past year, all 730,000, and thrown away all but two. It will do the same when she reloads the page, and for every other buyer who looks at an order.
+
+Reading them takes about 75 ms, so nobody has complained yet. Next year the table will be twice as long and so will the wait. With a hundred million tickets, one look at one order would take about ten seconds. The answer would be correct each time. How can a database find two rows without reading the rest? (Balcony's numbers are illustrative.)
+
+## A table is kept in no useful order
+
+This lesson describes tables as PostgreSQL, a widely used database, stores them. A new ticket goes wherever the table has room. Nothing about its position says which order it belongs to, so a question about one order can be settled only by looking at every ticket. This is a <Term id="full-scan">full scan</Term>.
+
+A database does not fetch rows one at a time. It reads and writes storage in blocks of a fixed size, called <Term id="page">pages</Term> (no relation to web pages). PostgreSQL uses pages of [8,192 bytes](https://www.postgresql.org/docs/current/wal-reliability.html). If a ticket takes 200 bytes, 40 of them fit on one page, and 730,000 tickets fill 18,250 pages. That is 150 MB, and at an assumed 2 GB a second it takes the 75 ms above.
+
+Much of a table this size may already be in memory, which spares the disk. The processor still has to look at every row, so the work grows with the table either way. From here on, the lesson counts pages, since the number of pages touched decides most of the cost.
+
+## A sorted copy turns reading into searching
+
+Suppose the database also keeps a list of all the order ids, sorted, and beside each id the place where that ticket's row is stored. In a sorted list, one comparison rules out half of what is left. A hundred million entries need 27 comparisons.
+
+That is few comparisons, but if each one meant fetching a different page from disk, it would still be 27 fetches. So the list is arranged as a search tree in which every node fills a whole page. A page has room for hundreds of entries (this lesson assumes 300), and reading one narrows the search by a factor of hundreds instead of two. Three levels of such pages can cover 27 million rows, and four can cover 8 billion. This wide, shallow tree is a <Term id="b-tree">B-tree</Term>.
+
+Follow one search down the figure. Each strip is one page of the tree, opened out to show its entries. The entry that is chosen decides which page to open next, and the last one points at a row in the table.
+
+<FivePages />
+
+In a table of a hundred million rows, the lookup costs five pages: four in the tree and one in the table. The scan costs two and a half million. Fetching one page from an arbitrary place on a solid-state disk takes about [16 microseconds](https://colin-scott.github.io/personal_website/research/interactive_latency.html), so the lookup ends after about 0.08 ms. By then the scan has read around 20 pages. The upper levels of the tree take up few pages and normally stay in memory, so a real lookup often waits for the disk once or twice.
+
+The design is older than most of the software that uses it. Rudolf Bayer and Edward McCreight published it [in 1972](https://link.springer.com/article/10.1007/BF00288683), for indexes too large for memory that had to stay on "a disc or a drum". Their largest test held 100,000 keys and handled at least 4 changes a second. The same tree is still what [MySQL, PostgreSQL and many others](https://planetscale.com/blog/btrees-and-database-indexes) use to find rows.
+
+A sorted copy of chosen columns, with each entry pointing to its row, is called an <Term id="index">index</Term>. It contains nothing that the table does not. In <LessonLink id="data-models" />, copies of a fact were dangerous because one could be changed and another forgotten. This copy is safe from that: the database itself changes the index as part of every write to the table, so the two always agree.
+
+Some databases go one step further for the primary key. MySQL normally [keeps the rows themselves inside the primary-key index](https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html), so the table is sorted by that key. Its other indexes work as described here, except that each entry gives the row's primary key instead of its place, and the database then searches for that key.
+
+### Why nobody had indexed the tickets
+
+Some indexes appear without being asked for. The database must refuse a second ticket with the same id, and looking for a duplicate is itself a search. So every primary key gets an index, and so does every rule that values must be unique.
+
+`tickets.order_id` is a foreign key. The database checks that the order it names exists, and it does that by searching `orders`, where the id is indexed. Finding the tickets of a given order is the opposite direction. PostgreSQL [does not create an index for it](https://www.postgresql.org/docs/current/ddl-constraints.html), and leaves the choice to the person designing the table. (MySQL [does create one](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html).) It is an easy choice to miss, because the page works without it, and with a hundred test tickets it is fast.
+
+With an index on `order_id`, showing Ana's order takes about four pages of reading instead of 18,250: three levels of the index, and the table page where her two tickets were stored together.
+
+## The order of the columns decides which questions are cheap
+
+An index is sorted, and it can be sorted in only one way. The questions it makes cheap are those whose answers lie next to each other in that order.
+
+This matters most when an index covers two columns. A <Term id="composite-index">combined index</Term> is sorted by the first column, and by the second only among entries where the first is equal. Take Balcony's 365,000 orders of one year, placed by 100,000 buyers. They could be indexed by (buyer, time) or by (time, buyer).
+
+<Check q="An index on orders is sorted by buyer, then by time. Which question does it answer quickly: “Ana’s orders in June” or “all orders in the last hour”?">
+
+Ana's orders in June. All her entries lie together, oldest first, so June is one short stretch. The orders of the last hour are scattered through the entries of 100,000 buyers.
+
+</Check>
+
+The figure shows the bottom level of that index, the pages that hold the entries themselves. Its 1,217 pages are laid out in reading order, like lines of text.
+
+<TwoOrders />
+
+With (buyer, time), the last hour's 41 orders are spread over the whole index. Finding them with this index would mean reading all 1,217 pages. Swap the columns and they sit together on the last page. Ana's June orders pay for the swap. They were on one page, and now the database reads everything sold in June, 101 pages, to find her two. (These are index pages only. Fetching the matching rows from the table comes on top, in either order.)
+
+So the rule is: first the columns the question fixes to one value, then the column it asks a range of. "This buyer, these dates" wants (buyer, time). The entries then also come out in order of time, so a page that shows a buyer's orders by date needs no sorting.
+
+The question from the end of the last lesson, events in Leeds on Friday, fits the same rule. The city is stored in `venues`, so the database first finds the venues in Leeds there. There are four. With an index on events by (venue, date), it then makes four short searches, one for each venue, each landing exactly on Friday. The city never has to be copied onto the events.
+
+**The seat map had this for free.** Opening it reads the 500 seats of one show out of 2.5 million seat rows a year, and it was fast from the first day. The reason is the primary key of `event_seats`: event, then seat. The index that came with it keeps each show's seats side by side. Declared the other way round, as seat and then event, the key would forbid exactly the same duplicates. But one show's seats would be in 500 separate places, each beside the same seat at every other show.
+
+**What if the first column is missing from the question?** "Everything on Friday 12 June" names no venue. The trick used for Leeds still works: search once for each venue. With 20 venues that is 20 short searches. PostgreSQL has been able to do this by itself [since version 18](https://www.postgresql.org/docs/18/release-18.html), and calls it a skip scan. With 100,000 buyers in the first column it would take 100,000 searches. What remains is to read everything: the whole index, as in the figure, or the whole table, which is what PostgreSQL [normally chooses](https://www.postgresql.org/docs/current/indexes-multicolumn.html). An index can serve a question that leaves out its first column only if that column has few different values.
+
+## Every write pays for every index
+
+If sorted copies are this useful, why not keep one of every column?
+
+A new ticket's row can go into the table wherever there is room. In an index it has exactly one correct place. The database has to search for that place, bring the page into memory if it is not there, insert the entry, and write the page back to disk later. If the page is full, it must first be split in two. All of this is repeated for each index, because each one is sorted differently.
+
+<Check q="A table has five indexes. Roughly how many pages does one new row change?">
+
+About six: one in the table and one in each index.
+
+</Check>
+
+In the figure you choose the indexes on `tickets`. Each one adds a page to every new ticket. Look for what it gives back. (A show has 146 tickets here, Balcony's average, and about 280 tickets are refunded in a week. Each lies on a different page of the table.)
+
+<PaidPerTicket />
+
+An index on `price_paid` costs as much as the others and helps with none of these questions. The other three each rescue one. The number of indexes on a table is therefore a decision about its questions. Someone has to be asking for each of them.
+
+How large is the cost? Markus Winand, who writes about database performance, measured inserts into a table with zero to five indexes. The first index made an insert [about a hundred times slower](https://use-the-index-luke.com/sql/dml/insert), and each further one slowed it again. The exact factor belongs to his machine and his table. The first step is so large because a table without any index takes a new row wherever there is room, with nothing to search. Nearly every real table has a primary key and has already paid for that step. What you decide on is each further index, at about one more page for each new row.
+
+Changing a row can cost more than expected too. When PostgreSQL updates a row, it writes a new copy of it, often in a new place, and each index then needs an entry for that place. In 2016 Uber gave this as one reason for moving away from PostgreSQL. In a table with a dozen indexes, changing a field that appeared in only one of them [meant a write to all twelve](https://www.uber.com/en-GB/blog/postgres-to-mysql-migration/). PostgreSQL has a shortcut for updates that change [no indexed column at all](https://www.postgresql.org/docs/current/storage-hot.html), provided the new copy fits on the same page. Marking a seat as sold is such an update, as long as nobody adds an index on `status`.
+
+For Balcony the bill is small. It takes 1,000 orders a day and each writes five rows (the order, two tickets and two seats), so any index that helps a real page is worth having. A system that records thousands of small events every second is in another position. There, each index adds thousands of page changes a second.
+
+Indexes can be added and removed later, with some care on a busy table. PostgreSQL's ordinary way of building one [stops all writes to the table](https://www.postgresql.org/docs/current/sql-createindex.html) until it is done. A slower method allows them to continue. The database also counts [how often each index has been used](https://www.postgresql.org/docs/current/monitoring-stats.html). One that has not been used for months is a candidate for removal, unless it is there to enforce a rule.
+
+## When reading everything is the better plan
+
+An index entry gives the place of a row, and rows that are neighbours in the index can be anywhere in the table. If a question matches a thousand tickets, following the index may mean fetching a thousand different pages from a thousand different places. A scan reads pages in one long run, which is much faster for each page.
+
+In our example the scan takes 75 ms. A single page fetched from an arbitrary place takes about 16 microseconds, as before, so in 75 ms there is time for about 4,700 such fetches. If each match lies on a different page, then once a question matches more than about 4,700 of the 730,000 tickets, reading the whole table is faster. That is less than 1% of the rows. Real databases soften this by fetching the pages in the order they are stored, and by finding many of them already in memory, so the turning point is usually higher. It is still a small share of the table.
+
+It moves much further when the table happens to be stored in nearly the same order as the index. New tickets mostly go in at the end, so tickets sold in the same month lie together. June's 60,000 tickets are 8% of the table, but they fill only about 1,500 pages in a row, and an index on the time of sale is still well worth using. PostgreSQL [measures how closely the two orders agree](https://www.postgresql.org/docs/current/view-pg-stats.html) and takes it into account.
+
+So there are three cases in which an index does not help:
+
+- **The question matches a large share of the rows, scattered over the table.** Balcony sells 730,000 of its 2.5 million seats a year, so about 71% of the seat rows are marked free. An index on `status` would find them and then send the database to nearly every page of the table.
+- **The question does not follow the sort order.** Titles sorted alphabetically help with "starts with Jazz". They do not help with "contains Jazz", because the matches can begin with any letter.
+- **The table is small.** Balcony's 5,000 events fill 125 pages, which can be read in about half a millisecond. The index for Leeds would be correct, and at this size nobody would notice it.
+
+### The database guesses which case it is in
+
+Nobody tells the database whether to use an index. A part of it called the <Term id="query-planner">query planner</Term> decides for every query. It estimates how many rows will match, works out the cost of each way of running the query, and takes the cheapest. The estimates come from statistics about the table that are refreshed from time to time. PostgreSQL's manual says they are ["always approximate even when freshly updated"](https://www.postgresql.org/docs/current/planner-stats.html).
+
+A query can therefore become slow without anyone touching it. Suppose the planner expects 4,000 matching tickets one week and 5,000 the next. That passes the turning point worked out above, and it switches from the index to a scan. If the estimate was wrong, the new plan is the slower one.
+
+A change of plan caused an outage in May 2025 at Neon, a company that runs PostgreSQL databases for others and suspends the idle ones to save resources. A scheduled job looked for idle databases in a table of tens of millions of rows. One day the planner [chose a worse index for its query](https://neon.com/blog/delayed-start-compute-operations-triggering-event). The wide scan that followed kept the database's processors fully busy, and queries that had taken a few hundred milliseconds took more than 100 seconds. The job could no longer suspend anything, idle databases piled up, and the machines that host them ran out of network addresses for new ones. Refreshing the table's statistics brought the old plan back, and Neon rewrote the query so that the planner would keep to the right index. When it published its account, it was still working out what had tipped the planner.
+
+Such a change is hard to see afterwards. A database can list its slowest queries, but the plan each one used is usually not kept. PostgreSQL can [log the plan of every query slower than a chosen limit](https://www.postgresql.org/docs/current/auto-explain.html), and this is off until someone turns it on. With an earlier plan to compare, a switch from an index to a scan is plain. Without one, it has to be guessed.
+
+## Fifty fast queries make one slow page
+
+An index makes one query fast. It cannot help with asking too many.
+
+Balcony's listing page shows 50 events with the name of each one's venue. The code fetches the list of events, then goes through it and fetches the venue of each. That is 51 queries. Each finds its row by primary key in a few pages. But each is also a separate message to the database, and the next is not sent until the answer is back. Within one building such a round trip takes about [half a millisecond](https://colin-scott.github.io/personal_website/research/interactive_latency.html), so the page spends 25 ms waiting where one trip would cost half a millisecond.
+
+A visitor would not notice 25 ms. But the wait grows with the length of the list and with the distance to the database. At 5 ms a trip, the same page waits a quarter of a second. The figure shows the log of these queries, and below it the trips laid end to end.
+
+<EveryLineFast />
+
+One query that joins events to venues brings back the same data in one trip. Fetching the events and then all their venues with a single second query takes two. Both are fine, because the number of trips no longer depends on the length of the list. Winand's advice is that the number of round trips [matters more to response time than the amount of data](https://use-the-index-luke.com/sql/join/nested-loops-join-n1-problem).
+
+This pattern, <Term id="n-plus-one">one query per item</Term>, is usually called N+1. It is common because it is hard to see. In the code it looks like an ordinary loop. Many programs use a library that fetches related rows the first time they are touched, so the line that sends a query may read only `event.venue.name`. A test with three events makes four trips. And the list of slowest queries, which would expose a missing index, shows nothing, because no single query is slow. What gives it away is the number of queries made for one page.
+
+## Some questions need a different kind of index
+
+A visitor types "jazz" into Balcony's search box. The word can be anywhere in an event's description, so no sorted list of descriptions helps. The way out is to turn the text around. For each word, keep the list of events that contain it:
+
+<WordList />
+
+(Invented events. Small words such as "by" are left out.) The words are sorted, so finding "jazz" is an ordinary search, and its entry holds the answer. This is an <Term id="inverted-index">inverted index</Term>, and it is far older than computers. In the 1230s Dominican friars in Paris [compiled one for the Bible](https://historyofinformation.com/detail.php?entryid=2310), listing for each word the passages where it occurs. PostgreSQL [can build one too](https://www.postgresql.org/docs/current/textsearch-indexes.html), and search engines are built around it (<LessonLink id="choosing-database" />). It is one more copy for each write to maintain, and an expensive one, since a new description needs an entry for every word in it.
+
+"Venues near me" is another such question. It asks about two directions at once, and places that are close from north to south may be far apart from east to west, so no single sorted order keeps neighbours together. Databases have [a separate kind of index](https://www.postgresql.org/docs/current/indexes-types.html) for places.
+
+<Deeper title="Why random ids make inserts slower">
+
+Ticket ids that count upwards always go at the end of their index. The last page is in memory because it was used a moment ago, and one page takes hundreds of new entries before the next is needed.
+
+Many systems use long random ids instead, so that different machines can create them without asking each other. Each new id then belongs somewhere unpredictable. The pages being changed are spread over the entire index, and once the index is larger than memory, most inserts have to read a page from disk first. [Ben Dicken's article](https://planetscale.com/blog/btrees-and-database-indexes) shows this with animated trees. Newer id formats, such as version 7 of the UUID standard, begin with the time, so new ids again fall near the end.
+
+</Deeper>
+
+<Deeper title="An index that holds the whole answer">
+
+If every column a question asks for is in the index, the database may not need the table at all. An index on (buyer, time) can count Ana's orders in June by itself. PostgreSQL calls this [an index-only scan](https://www.postgresql.org/docs/current/indexes-index-only-scans.html).
+
+It avoids the scattered fetches that make large results expensive, so an index is sometimes given an extra column for this purpose. The extra column makes the index larger, and every change to that column must now be written there as well. In PostgreSQL the saving is also partly lost for rows that changed recently. The index entry alone does not show whether such a row is still current, so the database has to look in the table after all.
+
+</Deeper>
+
+<Note kind="key">
+
+An index is a copy kept in one particular order. It helps the questions whose answers lie next to each other in that order, and every write pays to keep it. So choose indexes by starting from the questions that are asked often.
+
+</Note>
+
+## One ticket, three pages
+
+Ana's order page is now fast, thanks to the index on `order_id`. That index is also one more place to write. In PostgreSQL each new ticket changes three pages: one in the table, one in the index on ticket ids and one in the index on orders.
+
+The three pages lie in different parts of the disk, and a disk cannot write them all at one instant. If the power fails after the first, the ticket is in the table, but Ana's order page searches the index and finds nothing. If the index was written first, it points to a row that does not exist. This lesson said that an index always agrees with its table. <LessonLink id="storage-engines">The next lesson</LessonLink> shows what it takes to keep that true through a power cut.
+
+<Sources items={[
+  { title: 'Use The Index, Luke', by: 'Markus Winand', url: 'https://use-the-index-luke.com/', note: 'A free book on indexes for people who write queries. The chapters on column order, inserts and one query per item go further than this lesson.' },
+  { title: 'B-trees and database indexes', by: 'Ben Dicken, PlanetScale', year: 2024, url: 'https://planetscale.com/blog/btrees-and-database-indexes', note: 'Trees you can insert into and search, and the case against random ids.' },
+  { title: 'Organization and maintenance of large ordered indexes', by: 'Bayer and McCreight', year: 1972, url: 'https://link.springer.com/article/10.1007/BF00288683', note: 'The paper that introduced B-trees. The summary is free to read.' },
+  { title: 'Delayed Start Compute Operations: Triggering Event', by: 'Neon', year: 2025, url: 'https://neon.com/blog/delayed-start-compute-operations-triggering-event', note: 'How a changed query plan became an outage, told by the company it happened to.' },
+  { title: 'Why Uber Engineering Switched from Postgres to MySQL', by: 'Uber', year: 2016, url: 'https://www.uber.com/en-GB/blog/postgres-to-mysql-migration/', note: 'The cost of many indexes on often-changed rows, based mainly on PostgreSQL 9.2.' },
+  { title: 'Multicolumn Indexes', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/indexes-multicolumn.html', note: 'The exact rule for column order, and when a skip scan pays.' },
+  { title: 'Statistics Used by the Planner', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/planner-stats.html', note: 'What the planner knows about a table.' },
+  { title: 'Clustered and Secondary Indexes', by: 'MySQL 8.4 manual', url: 'https://dev.mysql.com/doc/refman/8.4/en/innodb-index-types.html', note: 'The other common layout, with the rows stored inside the primary-key index.' },
+  { title: 'Interactive latencies', by: 'Colin Scott', url: 'https://colin-scott.github.io/personal_website/research/interactive_latency.html', note: 'Source of the 16 microseconds and the half millisecond. Partly extrapolated, so good for orders of magnitude.' },
+]} />
