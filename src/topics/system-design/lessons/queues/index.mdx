@@ -1,0 +1,223 @@
+import { WhereTheReplyGoes } from './figures/WhereTheReplyGoes'
+import { SilentWorker } from './figures/SilentWorker'
+import { OneMinute } from './figures/OneMinute'
+import { BurstMeetsQueue } from './figures/BurstMeetsQueue'
+
+On a Friday evening Ben buys seat 20A. Twenty milliseconds after he presses "Pay", the order is saved. A tenth of a second later his card has been charged. Then he looks at a spinner for twenty seconds, because the company that delivers Balcony's email is slow tonight, and the purchase page does not answer until the confirmation has been sent.
+
+He reloads the page. Other buyers press "Pay" again. The seat is sold and the money has arrived, and the only thing still missing is an email.
+
+Even on a good evening the page does more than it needs to while the buyer waits. Balcony saves the order (20 ms), charges the card (100 ms), makes the ticket file (500 ms), sends the email (300 ms) and updates the search index (80 ms). That is one second, of which saving the order takes a fiftieth. (All of Balcony's figures in this lesson are illustrative.) If the page answers earlier, some of the work is still undone when the buyer reads the answer. This lesson is about what the page may then promise, and what it takes to keep the promise.
+
+## The reply has to be true when it is sent
+
+One question sorts the five steps: would the reply be false without this one?
+
+"Your seat is reserved" is false until the order and the seat are committed. "You have paid" is false until the payment provider has answered. The ticket file, the email and the search index are not mentioned in either sentence. They have to happen, but Ben does not need them in order to close the page and go to dinner.
+
+Drag the line in the figure to choose the moment of the reply. The steps after it still run. Nobody waits for them.
+
+<WhereTheReplyGoes />
+
+Moving a step behind the reply removes its time from the wait, and it also removes its failures. If the email company is down for an hour, purchases go on and the emails arrive an hour late. While the email was part of the request, every purchase in such an hour ended in a spinner or an error, although the seat was sold and the money taken.
+
+Balcony puts the line after the payment. It could answer after 20 ms, but then every buyer would read "we are confirming your payment", and whether the payment worked is the thing they are waiting to hear. So one outside call stays in the request because its answer is worth the wait.
+
+Sometimes that answer will not come, for example because the server restarts in the middle. The buyer's browser then shows an error, or nothing at all. When he opens his order again, another server reads what was saved, and it has to describe a state between nothing and done:
+
+> We have your seat and are confirming your payment. This usually takes less than a minute. You can close this page and come back to it.
+
+This is honest because it says what is already certain, when to expect the rest, and where to look for it. The page must also be able to show a bad ending later: "Your payment failed and the seat has been released."
+
+The seat needs such a state too. Until now it was free or sold. It gets a third status, `held`, which means that it is kept for one buyer while the purchase is being completed. A <Term id="seat-hold">hold</Term> ends by itself if the purchase does not finish. How long it lasts, and what happens when it runs out, is settled in <LessonLink id="workflows" />.
+
+The rules of the web have an answer for work that has been taken on and is not finished: status 202, "Accepted". The standard calls it ["intentionally noncommittal"](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted), and warns that the request "might or might not eventually be acted upon". Balcony wants to promise more than that. Accepted should mean that the work will be done, or that the buyer will be told that it could not be. That depends on where the unfinished work is kept.
+
+## Save the job together with the order
+
+The simplest place is the memory of the server that handled the purchase: answer the buyer, then carry on with the ticket and the email. A restart empties that memory. The buyer has been told that everything is fine, and no program knows that a ticket is owed.
+
+So the list of unfinished work must be stored somewhere that survives. Such a list is called a <Term id="job-queue">queue</Term>. The program that adds a job to it is the <Term id="producer">producer</Term>, here the server that handled the purchase. A separate program, a <Term id="background-worker">worker</Term>, takes jobs from the list and does them. (In <LessonLink id="queueing" /> a worker was anything that serves a line. Here it is a program that no user is waiting for.)
+
+The payment goes on the list as well. The server normally makes it itself while the buyer waits, but it may stop before it has the answer, and then somebody else has to finish.
+
+There are products that do nothing but run queues. Suppose Balcony uses one, as a system beside its database.
+
+<Check q="Ana buys seat 14C. The server commits her order in the database, and then sends the payment job to the separate queue. It crashes between the two. What does Ana have?">
+
+An order and a held seat, and no job. No worker will ever hear of the order, so nothing charges her, makes the ticket or tells anyone that something is missing.
+
+</Check>
+
+Sending the job first does not help. If the server crashes after that, a worker charges Ana for an order that does not exist. The order and the job are two facts in two systems, and between any two separate writes there is a place to stop.
+
+<LessonLink id="transactions" /> had a remedy for this, as long as both writes go to the same database. So Balcony puts the queue there. A <Term id="jobs-table">jobs table</Term> has one row for each piece of owed work, and the row is written in the same transaction as the order:
+
+```sql
+begin;
+update event_seats ...;   -- 14C held
+insert into orders ...;   -- pending
+insert into jobs ...;     -- charge £60 for this order,
+                          -- taken by this server for 30 seconds
+commit;
+```
+
+If the transaction commits, the order and the job both exist. If it does not, neither does. So "accepted" can now mean more than "noncommittal". Once the payment has succeeded, another transaction marks the order as paid and adds the jobs for the ticket file, the email and the search index.
+
+The payment job is saved already marked as taken by the server that handles the purchase, so no worker starts the same payment beside it. After the commit the server charges the card, and the buyer normally has an answer in 120 ms. If the server never finishes, the mark runs out and a worker takes over.
+
+### How several workers share one table
+
+A worker looks for a row that is waiting, writes its own name on it, and starts. If several workers look at once, they all find the same first row, and each has to wait for the one before to let go of it (<LessonLink id="concurrency" />). PostgreSQL can be told to skip rows that somebody else has locked, so each worker gets a different one. Its manual says that this gives an "inconsistent view of the data" and is unsuitable for general use, but fits [several consumers reading "a queue-like table"](https://www.postgresql.org/docs/current/sql-select.html). A worker looking for something to do does not need a complete picture. Any waiting job will do.
+
+In 1995 Jim Gray argued in a note titled ["Queues Are Databases"](https://arxiv.org/abs/cs/0701158) that a queue needs security, recovery and monitoring, and that a database already has them.
+
+A queue in a relational database can also carry a large load. 37signals runs the background work of its email service HEY on a queue kept in a relational database: [about 20 million jobs a day](https://dev.37signals.com/solid-queue-v1-0/) in September 2024, with 800 workers. Balcony's 200,000 orders a day, with about four jobs each, are a twenty-fifth of that. The comparison has a limit. 37signals keeps the queue in a database of its own, apart from the application's data. So the case does not show how much a jobs table inside the main database can carry, and those jobs cannot be saved in one transaction with the data they belong to.
+
+### When the table is no longer enough
+
+A separate queue has real advantages. Each of them comes with a sign that you need it.
+
+| Reason to leave the table | The sign |
+|---|---|
+| Throughput | Claiming and finishing jobs has become a large part of the database's work |
+| Separation | A flood of jobs makes pages slower for buyers |
+| Many readers | Several systems each need to hear about every order, not only the one that takes the job |
+| History | Somebody needs to read old entries again |
+
+The last two describe a different tool, which <LessonLink id="event-logs" /> introduces. In every case the price is the same: one more system to run, and the gap between saving the order and sending the job is open again and has to be closed in another way.
+
+Separation protects the pages from the jobs. It also protects the jobs from the rest of the database. PostgreSQL keeps the old version of every changed or deleted row until no open transaction could still need it (<LessonLink id="concurrency" />). A jobs table changes constantly, so it leaves many old versions behind. If some program opens a transaction and forgets to end it, none of them can be cleared away, and every worker has to step over them to find its next job. In [a test by Brandur Leach in 2015](https://brandur.org/postgres-queues), claiming a job took about 15 times as long after an hour of this, and 60,000 jobs were waiting.
+
+Without one of these signs, stay with the table.
+
+## A worker can die holding a job
+
+A worker takes the job "make a ticket file". When should the job be removed from the table?
+
+If it is removed when the worker takes it, a crash of the worker loses it. So it has to stay, marked as taken, until the worker reports that it is finished. That report is the <Term id="acknowledgement">acknowledgement</Term>. But now a crash leaves the job marked for ever, waiting for a report from a program that no longer exists.
+
+The mark therefore needs an end, as the one on the payment job had. A <Term id="job-claim">claim</Term> says "taken by worker 1 until 19:40:30". If no acknowledgement has arrived by then, the job counts as waiting again and another worker may take it. The idea is that of the lease in <LessonLink id="failover" />, and so is the difficulty. Silence does not say what happened. The worker may be dead, or slow, or it may have finished and died before saying so.
+
+In the figure, one job meets three different fates. It is a larger one, a file with the tickets for a whole group, and normally takes four seconds. The middle strip of each column is what the table holds.
+
+<SilentWorker />
+
+With a claim of 30 seconds, the three strips are identical until it runs out, so no rule that looks only at the table can treat the three cases differently. A short claim rescues the dead worker's job quickly and hands out jobs that are still being done. A long claim avoids most of that and leaves abandoned jobs lying.
+
+A worker can also renew its claim while it works, which permits a short claim even for long jobs. That separates the slow from the dead. It does not help with a worker that freezes and later carries on, since a frozen worker renews nothing.
+
+Amazon's queue service, SQS, works in this way. A claim there [lasts 30 seconds unless you change it](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html), and can be extended to 12 hours at most. Its manual adds that a message (its word for a job) may occasionally be delivered, meaning handed to a worker, a second time even within that period.
+
+So there is a choice between two promises. Remove the job when it is taken, and some jobs are never done. Remove it when it is acknowledged, and some are done twice. The second is called <Term id="at-least-once">at-least-once delivery</Term>, and it is what most queues offer. For tickets it is the better mistake: a file made twice wastes a little work, and a file never made leaves a buyer standing outside.
+
+### Jobs that will never succeed
+
+One buyer typed an email address without the @ sign, and the purchase page let it through. The email company refuses it, the job returns to the queue, and it is refused again. Each round costs a worker's time, and with enough such jobs the workers do little else.
+
+So the table counts attempts. After a fixed number, five for example, the job is moved aside into a <Term id="dead-letter-queue">dead-letter queue</Term>, where a person looks at it. Such a place is useful only if somebody is told. At Amazon Web Services, David Yanacek writes, teams [raise an alarm if it contains any message at all](https://builder.aws.com/content/3EuRcgkTP1MI0c7zM8W6HL3WIqA/avoiding-insurmountable-queue-backlogs), because that means there is a bug to fix. Here the bug is the missing check on the purchase page.
+
+The limit is meant for jobs that are themselves at fault. When the email company is down, every email fails, and five quick attempts would set them all aside. So failures of the company must not count towards the limit, or the attempts must be spread over hours. How long to wait between attempts is a question for <LessonLink id="retry-storms" />.
+
+The next figure follows six rows of Balcony's jobs table through one minute. Two go as planned. The others show a crash, a renewed claim, a job that keeps failing, and a purchase whose server restarted.
+
+<OneMinute />
+
+The second and the last row go the same way: whoever claimed the job stopped, the claim ran out, and somebody else began again. For a ticket file, that settles it. The last row is a payment, and the end of this lesson returns to it.
+
+### A slow provider can occupy every worker
+
+Moving the email out of the request protected Ben from the slow email company. It has not yet protected his ticket. Suppose ten workers share one queue for all kinds of jobs, and each email again takes 20 seconds. A worker that picks up an email is occupied for those 20 seconds. Soon all ten hold emails, and together they finish one every two seconds, while about 12 orders a second come in at the evening peak. (200,000 a day is 2.3 a second on average, and the peak is five times that.) The ticket files wait behind the emails, although nothing they need is slow.
+
+The remedy is to give each outside company its own queue and its own workers. A slow email company then delays emails and nothing else. <LessonLink id="timeouts" /> applies the same reasoning to requests.
+
+## A burst becomes a delay
+
+A queue also absorbs work that arrives faster than it can be done. How well it does so can be calculated.
+
+Take the ticket files. Each needs half a second of a worker's time, so ten workers finish 20 a second. On a normal evening 12 a second arrive at the peak, and the queue is nearly empty. Then a popular show goes on sale. It sells 20,000 seats in 400 seconds. Counting one order and one ticket job for each seat, that adds 50 jobs a second.
+
+During the sale 62 jobs arrive each second and 20 are finished, so 42 a second are left over. After 400 seconds, 16,800 jobs are waiting. This accepted and unfinished work is the <Term id="backlog">backlog</Term>. A buyer whose job joins at that moment has all of it ahead of her, and at 20 a second her ticket file is ready in 14 minutes.
+
+The buyers' pages stayed fast throughout, and nothing was lost. The queue has turned a burst into a delay. Whether that is acceptable depends on the promise. Fourteen minutes is fine for a show next month, and useless for one that starts in five minutes.
+
+Then the sale ends, and the backlog has to be worked off. Ordinary jobs keep arriving at 12 a second, so of the 20 that the workers finish, only 8 reduce the backlog. The <Term id="drain-time">drain time</Term> is 16,800 divided by 8 a second, which is 35 minutes.
+
+<Check q="With 20 workers, 40 jobs a second can be finished. Capacity has doubled. How does the drain time change?">
+
+It falls from 35 minutes to about 5. Two things change at once. The backlog at the end of the sale is smaller, 22 × 400 = 8,800 jobs instead of 16,800. And 28 a second are now left over to work it off, where there were 8.
+
+</Check>
+
+Drain time depends on the capacity that is left over after normal traffic. The same sum applies after a failure. If all workers stop for an hour at the evening peak, 43,200 jobs are waiting when they return. With 8 a second to spare, clearing them takes 90 minutes. To do it within an hour the workers would have to finish 24 a second, twice the rate at which jobs arrive. A system whose workers normally only just keep up therefore needs [double its capacity](https://builder.aws.com/content/3EuRcgkTP1MI0c7zM8W6HL3WIqA/avoiding-insurmountable-queue-backlogs) for that hour.
+
+The figure simulates the hour around the sale. The mountain is the backlog, and its colour shows how long the jobs in it have been waiting. The cursor stands at the end of the sale. Before you move it, decide whether the oldest waiting job will get older or younger from there.
+
+<BurstMeetsQueue />
+
+### Why the age keeps rising after the sale
+
+At the end of the sale the oldest waiting job is 4.5 minutes old. Fourteen minutes later the burst is long over, and the oldest is 14 minutes old.
+
+The workers take jobs in order of arrival. When the sale ends, they have finished 8,000 of the 24,800 jobs that arrived during it, so they have reached the ones that came about two minutes in. The jobs that joined last, behind the longest queue, are still far back. Their turn comes 14 minutes later, and by then they are 14 minutes old. After that the age falls.
+
+So there are two different times, and they answer different questions. The backlog divided by the rate of work is a forecast: how long will a job that joins now have to wait? The age of the oldest job is a fact about the past: how long has somebody waited already? An alarm on the age may still be getting worse when the cause is gone.
+
+**Watch the age of the oldest waiting job.** The number of jobs says little by itself. 16,800 jobs are 14 minutes of work for ten workers, and less than five for thirty-one. The age is what the buyer experiences, and it can be compared directly with what she was promised. In the figure, with a promise of five minutes, ten workers break it for about half of the hour's jobs, and 20 workers for none.
+
+The age also shows a failure that a forecast misses. If all the workers have stopped, "backlog divided by the usual rate" still gives a comfortable number, while the age rises by one minute every minute.
+
+<Deeper title="Should the newest jobs go first?">
+
+When a backlog is long, serving it in order means that everyone who arrives now also waits. Some systems do the opposite. Amazon's teams, for example, may [move messages that are already old into a second queue](https://builder.aws.com/content/3EuRcgkTP1MI0c7zM8W6HL3WIqA/avoiding-insurmountable-queue-backlogs) and work through it once the fresh ones are up to date.
+
+This suits work that loses its value with age. If a sensor reports a temperature every minute, the newest report is the one that matters, and an old one can wait or be thrown away. It does not suit tickets, since the buyer who has waited longest needs hers no less. It also moves further from order, though even oldest-first gives only the order in which jobs are started. With several workers, or after a second attempt, "cancelled" can finish before "created". A system that depends on order needs more than a queue (<LessonLink id="event-logs" />).
+
+</Deeper>
+
+## A longer queue is not more capacity
+
+The on-sale was temporary. Arrivals exceeded capacity for 400 seconds, and afterwards the workers could catch up. Now take a different case. Balcony has grown until 12 ticket jobs a second is the average, day and night, and it has only five workers, who finish ten a second.
+
+Every second leaves two jobs over. After an hour 7,200 are waiting, and the oldest is 10 minutes old. After a day there are 172,800, and the oldest is four hours old. Choose "Average above capacity" in the figure to see the first hour. (Its arrivals are random, so it ends near 7,000 jobs.) There is no peak to wait out and no moment from which things improve.
+
+Without the queue, this shortage would have been visible at once: pages would have become slow, as in <LessonLink id="queueing" />. With it, every purchase still answers in 120 ms. The graph of response times looks perfect while the tickets get later every hour. The queue has moved the wait to a place where nobody is looking, unless somebody watches the age.
+
+In the end something gives way: the storage fills up, or buyers stand at the door without tickets. In a 2014 essay called "Queues Don't Fix Overload", Fred Hebert told engineers who add a queue as a larger buffer: ["You're making failures more rare, but you're making their magnitude worse."](https://ferd.ca/queues-don-t-fix-overload.html)
+
+Slack's job queue has shown how such a failure can look. Every message posted there causes background work, and in 2017 the system handled over 1.4 billion jobs on its busiest days. About a year earlier, [a slow database had held up the workers](https://slack.engineering/scaling-slacks-job-queue/). Jobs piled up in the store that held the queue, which kept everything in memory, until the memory was full. No new job could be added, so every feature that relied on the queue failed. Then the database recovered, and the queue did not. Taking a job out also needed a little free memory, and there was none. It took extensive work by hand to get the queue moving again.
+
+Four rules follow:
+
+- Provide enough workers for the busiest period that they must keep up with, and some to spare. The spare ones decide how fast a backlog disappears.
+- Decide how old a job may become before the promise is broken, and raise an alarm before that.
+- Decide what happens beyond that point. Refusing new work early is often better than accepting it and being hours late (<LessonLink id="overload" />).
+- Give the queue room to grow, and know how large it can get before it fails.
+
+Some work should not go into a queue at all. If the user cannot continue without the answer ("is this seat free?"), waiting in a queue is still waiting. If the work is quick and reliable, a queue adds parts and saves nothing. And if nobody will look at failed jobs, moving work out of the request only makes its failures silent.
+
+<Note kind="key">
+
+"Accepted" is a promise about work that is not done yet. It holds if the job is saved with the data it belongs to, claimed for a limited time, and watched by its age. A queue moves work to a later time and adds no capacity to do it.
+
+</Note>
+
+## The job that ran twice
+
+Look again at the last row of the jobs table above. It is the payment for Ana's seat 14C. The server that was handling her purchase restarted, its claim ran out, and a worker took over the job.
+
+Follow it one step further. The worker asks the payment provider for £60 and the provider takes it. Then the worker's machine loses power, before the job is marked as done. The claim runs out once more. A second worker finds a waiting job that says: charge £60 for seat 14C.
+
+A ticket file made twice was harmless. This is not, and the table gives the second worker no way to know. <LessonLink id="idempotency">The next lesson</LessonLink> is about how it can ask again safely.
+
+<Sources items={[
+  { title: 'Avoiding insurmountable queue backlogs', by: 'David Yanacek, AWS', year: 2019, url: 'https://builder.aws.com/content/3EuRcgkTP1MI0c7zM8W6HL3WIqA/avoiding-insurmountable-queue-backlogs', note: 'Age as the measure, the capacity needed to recover, alarms on dead letters, and setting old work aside.' },
+  { title: 'Queues Don’t Fix Overload', by: 'Fred Hebert', year: 2014, url: 'https://ferd.ca/queues-don-t-fix-overload.html', note: 'The case against using a queue to hide a lasting shortage.' },
+  { title: 'Scaling Slack’s Job Queue', by: 'Yadav, Smillie, Demmer and Johnson, Slack', year: 2017, url: 'https://slack.engineering/scaling-slacks-job-queue/', note: 'The outage, and how a durable store was put in front of the one in memory.' },
+  { title: 'Solid Queue 1.0 released', by: 'Rosa Gutiérrez, 37signals', year: 2024, url: 'https://dev.37signals.com/solid-queue-v1-0/', note: 'A large queue on a relational database, with its numbers.' },
+  { title: 'Postgres Job Queues & Failure By MVCC', by: 'Brandur Leach', year: 2015, url: 'https://brandur.org/postgres-queues', note: 'How a long transaction slows down a jobs table, with measurements.' },
+  { title: 'Amazon SQS visibility timeout', by: 'AWS documentation', year: 2026, url: 'https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-visibility-timeout.html', note: 'Claims with an expiry, in one widely used queue.' },
+  { title: 'SELECT, the locking clause', by: 'PostgreSQL documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/sql-select.html', note: 'Skipping rows that others have locked.' },
+  { title: 'Queues Are Databases', by: 'Jim Gray', year: 1995, url: 'https://arxiv.org/abs/cs/0701158', note: 'A short position paper on where queues belong.' },
+  { title: 'RFC 9110, HTTP Semantics: 202 Accepted', by: 'IETF', year: 2022, url: 'https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted', note: 'What “accepted” promises by default.' },
+]} />
