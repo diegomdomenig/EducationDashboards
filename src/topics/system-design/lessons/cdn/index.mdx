@@ -1,0 +1,196 @@
+import { HowFar } from './figures/HowFar'
+import { WhoAnswers } from './figures/WhoAnswers'
+import { PageInStrips } from './figures/PageInStrips'
+import { BuildTheKey } from './figures/BuildTheKey'
+import { EndOfSectionThree } from './figures/EndOfSectionThree'
+
+A fan in Sydney is planning a trip to England and opens the page for Friday's show at Varley Hall. The request reaches Balcony's servers in London, and 50 ms later the answer leaves them. By the time anything appears in her window, more than half a second has passed.
+
+Those 50 ms are all the time spent in Balcony's own programs, and removing them entirely would hardly change what she sees. The rest is distance. This lesson is about answering from somewhere nearer, and about what may safely be answered from there. (Balcony's numbers are illustrative.)
+
+## Distance sets a minimum
+
+Light in a glass fibre covers about 200,000 km a second, so every 100 km between two machines adds at least 1 ms to a <LessonLink id="request-path">round trip</LessonLink> (200 km there and back). London to Sydney is 17,000 km. That is 170 ms for one question and its answer, before anyone has done any work.
+
+A first visit usually needs three round trips. One opens the connection, one agrees on encryption, and one carries the request itself. For Sydney that is at least 510 ms. For Leeds, 272 km from London, it is 8 ms.
+
+<Check q="Balcony's programmers cut the server's work from 50 ms to 5 ms. How much sooner does the first byte of the answer reach a new visitor in Sydney?">
+
+45 ms sooner, out of at least 560. The other 510 ms are spent travelling, and no server is involved in them.
+
+</Check>
+
+Real cables are longer than the shortest path, so real delays are worse than these. What remains is to make fewer trips or shorter ones. HTTP/3, the newest version of the web's protocol, [combines the two setup trips into one](https://www.rfc-editor.org/rfc/rfc9001.html#section-1), but the request itself always has to travel. Shorter trips need something in Sydney that can answer.
+
+## Keep copies in many cities
+
+Balcony could rent a machine in Sydney and put copies of its posters there. It would then want one in Mumbai, and one in New York. Few companies build this for themselves. They rent a share of a network that already exists.
+
+A <Term id="cdn">CDN</Term> (content delivery network) is a company's network of caches in many cities. Each place where it keeps copies is an <Term id="edge-location">edge location</Term>, or edge for short. The system that holds the originals, here Balcony in London, is the <Term id="origin">origin</Term>.
+
+The visitor does not choose an edge. Balcony hands its public name over to the CDN. When a browser looks the name up, the CDN either answers with the address of a machine near it, or gives one address that many of its machines share, and the network delivers the request to a near one. That machine works like any <LessonLink id="caching">cache</LessonLink>. If it holds a usable copy, it answers. If not, it asks the origin, passes the answer on and keeps a copy for the next visitor.
+
+In the figure, each city lies in its true direction from London, but its distance from the centre is time: the least that a new visitor there must wait. Add edges and watch the cities move.
+
+<HowFar />
+
+Assume that a round trip to an edge in the same city takes 10 ms. With an edge in every city, a stored poster then reaches everyone within 30 ms: three trips of 10.
+
+The second kind of request is less obvious. A seat map that must be fresh cannot be stored, so every request for it still has to reach London. Yet Sydney's wait drops from 560 ms to 250. The two setup trips go only to the edge and take 20 ms. The request then takes 10 ms to the edge and back and 170 to London and back, and London works for 50. No setup with London is needed, because the edge keeps a connection to London open all day and shares it among visitors.
+
+This gain needs an edge that is really near. Suppose there are only three, in New York, Mumbai and Sydney. A visitor in Johannesburg is sent to Mumbai. Each setup trip takes 70 ms where London would take 91, which saves about 42 ms in all. But her request now travels by way of Mumbai, and that detour costs about 51 ms. Her fresh seat map arrives slightly later than if she had asked London directly.
+
+## The edge also carries the weight
+
+Distance is a problem for Sydney. Traffic is a problem for Balcony even if every visitor lives in Leeds.
+
+It was also the worry that led to the first CDNs. In 1995 Tim Berners-Lee, the inventor of the web, [challenged his colleagues at MIT](https://www.fundinguniverse.com/company-histories/akamai-technologies-inc-history/) to find a better way of delivering web pages, because he feared that congestion would harm its growth. Tom Leighton, a professor of applied mathematics, took up the problem with his student Daniel Lewin. Their work became the company Akamai in 1998.
+
+Balcony's numbers show the size of the problem. A million visits a day, with 2 MB of images each, make 2 TB a day. That is about 185 megabits a second on average and 930 at a fivefold peak. This is nearly everything a common server connection can carry (1,000), and all of it would leave from London.
+
+If the edge answers 95% of this traffic, about 46 megabits a second still leave London at peak. They come from <LessonLink id="stateless-servers">object storage</LessonLink>, where the posters have been since the servers stopped keeping files, so Balcony's six servers send none of them.
+
+How much an edge really absorbs depends on what people ask for. In 2013 researchers followed 77 million photo requests through Facebook's own system, which had caches in browsers, at the edge and next to the storage.
+
+<WhoAnswers />
+
+The visitor's own browser answered the most, without using the network. The edge then answered 58% of what got past it. That is far below 95%, because Facebook's users look at an enormous number of different photos, many of them only a few times, and an edge has limited room. Each edge also fills separately, so a photo that is rare everywhere is missing almost everywhere. Balcony has about 10,000 events, and a small number of them get most of the views. An edge has room for all of its posters, and most requests are for the same few, so an assumption of 95% is reasonable here where it would not be for Facebook. It is still an assumption, and the real share has to be measured.
+
+Netflix is at the other extreme. It has far fewer titles than Facebook has photos, and it can predict what people will watch, so it places copies ahead of time. By 2016 it had machines in [close to 1,000 places](https://about.netflix.com/en/news/how-netflix-works-with-isps-around-the-globe-to-deliver-a-great-viewing-experience), some where networks meet and some inside the networks of internet providers. A provider that took them in could serve almost all Netflix video without fetching it from outside.
+
+## Ask about each part of the page
+
+Posters are the easy case. What about the event page itself? Someone will say that it cannot be cached, because it shows seats and seats change. Someone else will want to cache it for a minute, because it is the most visited page on the site.
+
+Both treat the page as one thing. It is a collection of answers, and two questions decide where each of them may be kept: how old may it be, and is it the same for everybody?
+
+| Part | Who sees the same one | How old it may be | Where a copy may live |
+|---|---|---|---|
+| Poster | everyone | a year | edge and browser |
+| Description | everyone | 5 minutes | edge |
+| Displayed price | everyone | a minute | edge |
+| Seat map | everyone | 2 seconds | edge |
+| "Your tickets" | one person | always current | no shared cache |
+
+The purchase is not in the table. It changes data, so it goes to the database, which reads the price again and decides about the seat at that moment.
+
+In the figure the page is cut into these parts. Forty people a second are looking at it through one edge. At first nothing may be stored, and all 200 requests a second go to London. Choose an age for each part.
+
+<PageInStrips />
+
+With the ages from the table, about 40 requests a second are left, and nearly all of them are for "Your tickets". What cannot be stored is mostly what is personal. Two rows deserve a closer look.
+
+**The seat map can be stored although it changes.** Two seconds sounds too short to be worth anything. But 40 requests a second become one every two seconds, so the edge answers 79 out of 80. On a page this busy, a longer age would save almost nothing more and would show older seats.
+
+Ages add up when one cache fills from another. In <LessonLink id="caching" /> Balcony's own cache kept seat maps for up to 30 seconds. An edge that fetches one of those and keeps it for 2 seconds more can show a map 32 seconds old. So Balcony sets both to 2 seconds, and nobody sees a map more than about 4 seconds old. A buyer who picks a seat sold in that time is told so at the purchase.
+
+**The poster can be stored for a year although it may change tomorrow.** Suppose the band sends a corrected poster. The old one now sits in many edges and in thousands of browsers. A CDN will delete a file from its edges on request. Nobody can reach into a visitor's browser and delete it there.
+
+So the file is never changed. Its name contains a short fingerprint calculated from its contents, such as `poster-812-3f9a.jpg`. The corrected poster has different contents and therefore a different name, `poster-812-b07c.jpg`. The page mentions the new name, and a browser that has never seen this name has to fetch the file. The old copy is not wrong. It is a correct copy of a file that no page asks for any more. With such a <Term id="versioned-name">versioned file name</Term>, a file can safely be stored [for a year](https://web.dev/articles/http-cache), the usual value for "as long as you like".
+
+Only the page that mentions the name still has to be fresh. If the edge keeps that page for a minute, visitors see the corrected poster within about a minute, although each poster file may be stored for a year.
+
+## Most visitors need not wait for the refresh
+
+When a copy reaches its age limit, the next visitor normally waits while the edge fetches a new one. In Sydney that wait is the long trip again.
+
+For most parts it is unnecessary. The edge can hand over the old copy at once and fetch the new one afterwards, ready for whoever comes next. This is called <Term id="stale-while-revalidate">stale-while-revalidate</Term>. The origin allows it with two numbers, sent along with the answer. The first says how long the copy counts as fresh, the second how much longer it may still be used. In [web.dev's example](https://web.dev/articles/stale-while-revalidate) they are 1 and 59 seconds, so the copy is usable for 60 seconds in all:
+
+- up to 1 second old, the copy is used as it is;
+- from 1 to 60 seconds old, it is used at once, and a new one is fetched in the background;
+- after 60 seconds, it is not used, and the visitor waits.
+
+A related setting, [stale-if-error](https://www.rfc-editor.org/rfc/rfc5861.html), lets the edge go on using old copies for a stated time while the origin answers with errors. Balcony's descriptions and listings can then stay readable while Balcony itself is down.
+
+Both settings lengthen the time for which an answer may be old. They suit descriptions. They do not suit anything on which a promise depends.
+
+## One visitor's page, shown to the next
+
+The table said that "Your tickets" may never be in a shared cache. Suppose somebody misses that. The servers build the whole event page in one piece, personal part included, and the edge is told to keep pages for a minute to take load off London.
+
+<Check q="The page at /events/812 includes the visitor's own tickets. The edge keeps it for a minute under its address. Ana opens it, and ten seconds later Ben does. What does Ben see?">
+
+Ana's page, with her name and her tickets. The edge has an answer stored for that address and has no reason to think it was only for her.
+
+</Check>
+
+A cache does not understand what it stores. It compares the new request with what it has, and if they match, it answers. What it compares is the <Term id="cache-key">cache key</Term>. By default it is [the address and the kind of request](https://www.rfc-editor.org/rfc/rfc9111.html#section-2) (reading a page or sending data). Ana and Ben ask for the same address, so to the cache they have asked the same question.
+
+At Balcony nothing looks wrong. The server built Ana's page correctly. Ben's request never arrived, so no log mentions it.
+
+**The key must contain everything that changes the answer.** Suppose Balcony's event page comes in English and in German, chosen by a language setting that the browser sends with each request. Then the language belongs in the key. That costs one extra copy, and each of the two is still shared by many people.
+
+The server can tell the cache about this. In a line of its answer called `Vary`, it names the parts of the request that changed the answer, and the standard forbids a cache to [reuse the copy when those parts differ](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.1) without asking the server again. Not every CDN follows it: Cloudflare [ignores most uses of `Vary` unless told otherwise](https://developers.cloudflare.com/cache/concepts/cache-control/). So the key usually has to be set in the CDN's own rules as well.
+
+The page also depends on who is asking. Put the visitor into the key, and Ben gets his own page. But now every stored copy serves one person, and an edge full of copies that nobody shares saves almost nothing.
+
+The opposite mistake is quieter. A key that also contains the visitor's city stores the same page once for Leeds and once for York, although the two are identical. Nobody complains, and the hit rate falls.
+
+So a key that is too small gives wrong answers, and a key that is too large gives few hits. For the page in one piece, any safe key contains the person, and then no two people share a copy.
+
+The way out is to split the page, as the table did. The servers send one frame for everybody, with an empty space where "Your tickets" belongs. It depends only on the address and the language, so a small key is also a correct one. The browser then fills the space with a second request, whose answer is personal and is never kept in a shared cache.
+
+The figure lets four visitors come twice each and compares three arrangements. The tickets can be inside the page. They can be inside a page marked `private`, which tells the edge not to keep it. Or they can be fetched separately.
+
+<BuildTheKey />
+
+With the tickets inside and both language and login in the key, no screen is wrong, and four of the eight answers still come from the edge. Those four are each visitor's own second visit. Nobody is helped by anybody else, so a thousand new visitors with accounts would mean a thousand trips to London. With the tickets fetched separately and only the language in the key, six of the eight come from the edge, and every further visitor is served from the same two copies.
+
+### It has happened
+
+On 25 December 2015 the online game shop Steam was under attack, with traffic [2,000% above the average during its sale](https://store.steampowered.com/oldnews/19852). Rules for a cache in front of the shop were put in place to keep it running. When the attack came back, a second set of rules was added, and it stored the pages of logged-in users.
+
+For an hour and a half, pages requested by about 34,000 people may have been shown to others. Some visitors saw the front page in the wrong language. Others saw the account page of a stranger. Depending on the page, that meant a billing address, purchases, an email address or the last two digits of a card number. Nobody had broken in. The shop was closed until every rule had been checked and every copy at the edge deleted.
+
+Valve's account does not say what the faulty rule was. Both symptoms are what a key that is too small produces: the answer depended on the language and on the person, and stored pages went to visitors who differed in one or the other. The account pages should not have been stored at all.
+
+### Make sharing the exception
+
+The safest rule is that nothing may be shared unless somebody has said so. The server states it with every answer. `private`, as in the figure, means that only the visitor's own browser may keep a copy. `no-store` means that nobody may. Balcony marks everything `private` by default and lists the few addresses that are public. A new page that somebody forgot to think about is then slow, and not leaked.
+
+The web's standards protect only some logins. A program can prove who it is in a part of the request made for that purpose, called the Authorization header. Shared caches [may not reuse the answers to such requests](https://www.rfc-editor.org/rfc/rfc9111.html#section-3.5) unless the server allows it. But most websites recognise visitors by a cookie, a small piece of text that the browser stores and sends back with each request. The rule does not cover cookies. The standard even warns that an answer which sets a cookie [can be, "and often is", given to later visitors](https://www.rfc-editor.org/rfc/rfc9111.html#section-7.3).
+
+Some providers are more careful than the standard. Cloudflare [does not store web pages or JSON data by default](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), nor answers that set a cookie. Such a default protects a site until somebody switches it off to make the site faster, which is what a rule like "keep all pages for a minute" does.
+
+## What you now share
+
+An edge takes over reads that many people share and that may be a little old. In exchange, Balcony has put another company between itself and every visitor.
+
+That company can fail. On 8 June 2021 one customer of the CDN Fastly made a valid change to its settings. The change triggered a fault that had been in Fastly's software for almost four weeks, and [85% of its network answered with errors](https://www.fastly.com/blog/summary-of-june-8-outage). Most of it was working again within 49 minutes. Until then, sites whose own servers were healthy could not be reached, because their visitors were sent to the edge first. `stale-if-error` is no help in this case, since the part that holds the old copies is the part that is failing.
+
+Balcony could keep a second CDN ready, or a direct route to London. Either has to be tested regularly, and the direct route would have to carry the 930 megabits a second that the CDN was hired to absorb. Many small sites decide that an hour of someone else's outage every few years is cheaper, and that can be the right choice.
+
+The company can also read what passes through. The visitor's encrypted connection is with the edge, not with London, because the edge has to read a request in order to answer it. A password typed in Sydney is decrypted at the edge, then encrypted again for the trip to London. Choosing a CDN therefore means trusting it with everything visitors send.
+
+For some sites it is not worth it. If all users live near the server, the files are small and most pages are personal, an edge has little to give. To judge an edge that is already there, watch two numbers: the share of requests it answers, and the traffic that still reaches the origin.
+
+<Note kind="key">
+
+Distance can only be shortened by answering from nearby. What may be answered there is decided for each part of a page: how old it may be, and whether it is the same for everybody. A shared copy is safe only when everything that changes the answer is in its key.
+
+</Note>
+
+## What Section 3 added
+
+Section 3 began with one server that became slow before it was full. Each part added since then solved one problem and brought another. Select a part to see both, then break it.
+
+The map simplifies one thing. It draws requests as going straight from the browsers to the balancer. In fact they pass through the edge as well, which forwards whatever it may not answer itself. That is why breaking the CDN cuts both lines.
+
+<EndOfSectionThree />
+
+Two parts of this map hold originals, the database and the object storage. The servers, the cache and the edge hold only copies or work in progress, and can be rebuilt after a loss.
+
+Most reads now end at the edge or in the cache. Every order, and every read that must be fresh, still goes to one database on one machine. When you break it on the map, the posters stay and the sales stop. <LessonLink id="replication">The next lesson</LessonLink> gives it a second copy, and that copy is always a little late.
+
+<Sources items={[
+  { title: 'Prevent unnecessary network requests with the HTTP Cache', by: 'Ilya Grigorik and Jeff Posnick, web.dev', url: 'https://web.dev/articles/http-cache', note: 'Versioned names, and what private and no-store mean.' },
+  { title: 'Keeping things fresh with stale-while-revalidate', by: 'Jeff Posnick, web.dev', url: 'https://web.dev/articles/stale-while-revalidate', note: 'The three ages of a copy, with the 1 and 59 second example.' },
+  { title: 'RFC 9111: HTTP Caching', by: 'Fielding, Nottingham and Reschke', year: 2022, url: 'https://www.rfc-editor.org/rfc/rfc9111.html', note: 'The standard. Section 2 defines the cache key, 4.1 adds Vary, 3.5 covers logged-in requests and 7.3 warns about cookies.' },
+  { title: 'RFC 5861: HTTP Cache-Control Extensions for Stale Content', by: 'Mark Nottingham', year: 2010, url: 'https://www.rfc-editor.org/rfc/rfc5861.html', note: 'Serving old copies while refreshing, and while the origin fails.' },
+  { title: 'An Analysis of Facebook Photo Caching', by: 'Huang et al.', year: 2013, url: 'https://www.cs.cornell.edu/~qhuang/papers/sosp_fbanalysis.pdf', note: 'What each layer of a real photo system answered.' },
+  { title: 'Update on Christmas Issues', by: 'Valve', year: 2015, url: 'https://store.steampowered.com/oldnews/19852', note: 'The company’s own account of the shared pages.' },
+  { title: 'Summary of June 8 outage', by: 'Nick Rockwell, Fastly', year: 2021, url: 'https://www.fastly.com/blog/summary-of-june-8-outage', note: 'One customer’s valid change, and most of a network answering with errors.' },
+  { title: 'Default cache behavior', by: 'Cloudflare documentation', url: 'https://developers.cloudflare.com/cache/concepts/default-cache-behavior/', note: 'What one large provider stores unless told otherwise.' },
+  { title: 'Origin Cache Control', by: 'Cloudflare documentation', url: 'https://developers.cloudflare.com/cache/concepts/cache-control/', note: 'How one provider treats Vary and the other instructions a server sends.' },
+  { title: 'Transport Layer Security', by: 'Ilya Grigorik, High Performance Browser Networking', year: 2013, url: 'https://hpbn.co/transport-layer-security-tls/', note: 'Why a nearby server shortens the setup even when it cannot answer.' },
+]} />

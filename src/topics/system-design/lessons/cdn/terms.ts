@@ -21,6 +21,6 @@ export default {
   },
   "cache-key": {
     "term": "Cache key",
-    "def": "What a cache uses to decide that two requests may share an answer: at least the method and address, plus anything else that changes the answer."
+    "def": "What a cache compares to decide that two requests may share an answer: at least the address and the kind of request, plus anything else that changes the answer."
   }
 }
