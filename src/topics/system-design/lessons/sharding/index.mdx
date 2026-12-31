@@ -1,0 +1,183 @@
+import { OutgrowsOneLeader } from './figures/OutgrowsOneLeader'
+import { ShortOfASplit } from './figures/ShortOfASplit'
+import { HundredShards } from './figures/HundredShards'
+import { TornTable } from './figures/TornTable'
+
+Two plans reach Balcony's engineers in the same week. The orders team is nervous about the national launch and wants to divide the orders database over ten machines. The organizers' team wants to record what visitors look at on every seat map, and to keep the records for a year. Both plans contain the sentence "one database will not be enough".
+
+One of them is wrong by a factor of about 300, and it takes a few minutes of multiplication to see which. The other asks for more than Balcony wants to keep on any single machine, so its data ends up divided. After that, one choice, made once, decides which questions stay cheap and which rules the database can still enforce.
+
+At the end of <LessonLink id="consensus" /> leadership was safe, and every write still passed through one leader. This lesson is about when that stops being possible, and what it costs to have many leaders. (Balcony's numbers are illustrative.)
+
+## Do the sums before anything else
+
+A leader can run out of two things: the capacity to accept writes, and room for what it has to keep. Reads do not belong on this list, because followers and caches can answer them (<LessonLink id="replication" />). So two numbers are needed for each set of data: how many rows it writes per second at a normal daily peak, and how much it has to store.
+
+**Orders.** At national scale Balcony takes 200,000 orders a day. That makes about 60 row writes a second at peak and roughly 1 GB a day.
+
+What can one leader take? In July 2026 the database company ClickHouse [ran a standard test on several hosted PostgreSQL services](https://clickhouse.com/blog/postgresbench), each with 16 processor cores and about 500 GB of data. They completed between 5,092 and 26,328 small transactions a second. Each of those transactions [updates three rows and inserts one](https://www.postgresql.org/docs/current/pgbench.html), so that is about 20,000 to 105,000 row writes. The range is rough. One seller ran the test and its own product came first, bigger machines go higher, and extra indexes and waiting for followers push it lower. For orders the roughness does not matter. They need 0.3% of even the lowest result, and ten years of them take less than 4 TB.
+
+**Activity.** Seat maps produce 1.5 billion records a day of 500 bytes each, sent in batches by visitors' browsers to a small separate service. That is about 17,000 a second on average, 87,000 at the daily peak, and 750 GB a day.
+
+The write rate looks alarming, and it does not settle the matter. These records are only ever added, many at a time, which is much easier for a database than the test above. One strong machine might keep up. The size is harder to deal with: a year comes to about 270 TB, before any index.
+
+There is no sharp line at which a database becomes too large, but the trouble can be measured by how long one copy takes. In the usual arrangement each machine keeps a copy of its own, and a lost machine is replaced by copying everything to a new one. At 1 GB a second (a round number for illustration) 10 TB take 3 hours, 100 TB take more than a day, and 270 TB take three days. During those days Balcony has one copy fewer, and losing another is much more dangerous than usual. Restoring a backup takes as long.
+
+Some databases avoid part of this. The machines of Amazon's Aurora [share one store](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html), so a new machine copies no tables. But Aurora still has a single writer by default, and its store [stops at 256 TiB](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_Limits.html), which is 281 TB. One year of activity would take 96% of that, before any index and with no room for growth.
+
+<Check q="At the big on-sale, 500,000 people arrive within a minute for 20,000 seats. Is that a reason to divide the orders?">
+
+No. At most 20,000 seats can be sold, so the number of successful writes stays small. The pressure comes from many people wanting the same few rows, and dividing the data leaves each of those rows on one machine.
+
+</Check>
+
+<OutgrowsOneLeader />
+
+The hollow mark is the on-sale crowd, whose browsers could send up to 250,000 activity records a second. It lies further to the right than anything else in the figure, and it is still no reason to divide data. It also lies low, because ten minutes of it come to only 75 GB. A burst like that can be held in a buffer and stored a little later. What can justify a split is a load that stays.
+
+Real databases run into trouble well before the hard limits. Figma, which keeps the information about its files, comments and organizations in PostgreSQL, [described three signs](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/): some tables had reached several terabytes and billions of rows, clearing away old row versions had begun to disturb the service, and the tables written most were approaching the number of disk operations per second that its hosting service allowed. At Notion [that clearing stalled again and again](https://www.notion.com/blog/sharding-postgres-at-notion).
+
+## What to try before dividing
+
+Dividing data is slow to do and hard to undo, so cheaper remedies come first. Roughly in this order:
+
+1. Remove work that nobody needs: wasteful queries, and indexes that no query uses but every write has to update.
+2. Use a bigger machine.
+3. Compress old rows. Records of the same kind repeat many values, and they shrink a great deal when each column is stored together. One company that sells this for PostgreSQL [advertises savings of more than 90%](https://www.tigerdata.com/docs/use-timescale/latest/hypercore/real-time-analytics-in-hypercore). How much is really saved depends on the data.
+4. Move old rows to cheap file storage, where they can still be searched, [more slowly](https://www.tigerdata.com/docs/use-timescale/latest/data-tiering/about-data-tiering). Or delete them.
+5. Send writes in batches. Each commit has to reach the disk, and a hundred records in one transaction need one commit.
+6. Move whole tables to a database of their own, if nothing has to be joined with them.
+
+The last can go a long way. Figma had moved its tables into a dozen separate databases by the end of 2022, and [calls the step](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/) "relatively easy and very impactful". It started dividing single tables only when some had become too large for a database of their own.
+
+OpenAI stopped there for its main database. Work that writes heavily and is easy to divide [has been moving to other systems](https://openai.com/index/scaling-postgresql/), and one undivided PostgreSQL leader still takes all the remaining writes. Dividing what is left would mean changing hundreds of places in the application, which OpenAI expects to take months or even years.
+
+Balcony's activity can take that last step at once, because no purchase ever needs it. In the figure it already has a machine to itself. To show what batching is worth, the figure starts without it: every record is committed separately, although Balcony's collector would write them in batches from the first day. Try to make a year of activity fit.
+
+<ShortOfASplit />
+
+Batches deal with the writes. For the size there are three ways out, and each has a price. Deleting after 30 days leaves 22.5 TB, which one large machine could hold, although copying it would take about six hours. But the organizers asked to compare this spring with last spring, and last spring would be gone. Moving old months to files keeps everything, and makes questions about those months slow. Compression to a fifth (an assumption) leaves 54 TB. That fits today with 15 hours for a copy, and it stops fitting if activity doubles twice.
+
+So nothing here forces Balcony to divide. It decides to, for two reasons: organizers should get quick answers about any part of the year, and activity is expected to keep growing. **Keeping a whole year within quick reach is what leads to the split, and that is a decision.** Before accepting the cost of what follows, it is worth asking the organizers whether they need every record for that long, or would be served by daily totals.
+
+Suppose they do need every record. Waiting is then a risk too. Notion's team wrote that it should have started earlier: by the time it did, the old database was [so strained that it limited how the data could be moved](https://www.notion.com/blog/sharding-postgres-at-notion). Dividing a database takes spare capacity, so begin while there is some.
+
+## One choice decides which questions are cheap
+
+Dividing one set of data over several databases is called <Term id="sharding">sharding</Term>, and each piece is a <Term id="shard">shard</Term>. A shard has a leader of its own, so a hundred shards can accept writes in a hundred places.
+
+How many shards? The copying time from before gives an answer. To replace a lost machine in under an hour at 1 GB a second, a shard should hold less than about 3.6 TB. Balcony takes 100, which makes 2.7 TB each for a year. (Sizes from here on are without compression, to keep the sums simple.)
+
+Something has to say where each record goes. That is the <Term id="shard-key">shard key</Term>, one or more values that every record contains: here perhaps the visitor, the date or the event. A rule turns the key into a shard. (Two such rules are common, and they are compared further on.) With either rule, all records with the same key end up together, and two consequences follow.
+
+- A question that names the key goes to one shard. A question that does not has to go to all of them, because the matching records could be anywhere.
+- Records with the same key cannot be separated. One key is the smallest piece that can be moved.
+
+Balcony wants to ask three things of its activity:
+
+- **Live screen:** what is happening at this event in the last five minutes? Organizers' screens ask it constantly.
+- **Bot check:** what has this visitor done today, across all events?
+- **30-day report:** how has interest in this event developed over the last month?
+
+Popularity is uneven. The figure has 2,000 events, and the most popular one, a musical that runs all year, draws about 5% of all activity. Each column is a shard, and its height is what it stores. The musical has a shade of its own. Start with the event as the key, then try the others and watch where the musical goes. For each key, look at the writes and then ask the three questions.
+
+<HundredShards />
+
+**By visitor**, everything is spread evenly and the bot check asks one shard. The live screen, the most frequent question, asks all hundred.
+
+**By date**, the live screen and the bot check each ask one shard, and the report asks 30, one for each day. That looks acceptable, although each of those shards has to pick one event or visitor out of everybody's records for the day. The writes rule it out. Every record written today belongs to today, so one shard receives all 87,000 records a second while 99 receive none. For writes, Balcony has bought a hundred machines and is using one.
+
+**By event**, the live screen and the report each ask one shard. That looks best of all until you see what the shard has to hold. The musical is a single key, so its year of records is one piece of about 15 TB, more than five times the average shard, and no number of shards will make it smaller.
+
+**By event and day together**, the musical becomes 365 pieces of about 40 GB, scattered over the hundred shards. The live screen names one event and one day, so it still asks one shard (two shortly after midnight). The report names one event and 30 days. Those are 30 different keys, each placed on its own, and here they land on 28 shards, since a few share one. The bot check names no event, so it asks all hundred.
+
+Balcony chooses the last. Discord did the same for chat messages, for the same reason. A channel can live for years and only grows, so with the channel alone as the key its piece had no upper limit. Discord [added a fixed window of time to the key](https://discord.com/blog/how-discord-stores-billions-of-messages), about 10 days long, which kept the pieces of even its largest channels under 100 MB.
+
+The day divides an event's past. It does not divide its present: tonight's records for the musical still go to one shard, exactly as many as with the event alone. The busiest shard in the figure is about equally busy under both keys, and <LessonLink id="hot-spots" /> is about what to do when that becomes too much.
+
+### Asking everyone means waiting for the slowest
+
+Sending a question to every shard and combining the replies is called <Term id="scatter-gather">scatter-gather</Term>. It makes a hundred machines work for one answer. It is also slow in a way that averages hide, because the answer is complete only when the last reply arrives. If each shard is slow 1 time in 100, independently of the others, a question to one shard is slow 1% of the time. A question to all hundred meets at least one slow shard $1 - 0.99^{100}$ of the time, which is 63% (<LessonLink id="latency-throughput" />).
+
+For a bot check that runs in the background this is acceptable. For a screen that refreshes every few seconds it is not. So list the questions that are asked most, and choose a key that they all contain. The others can wait longer, or get a second copy of the data arranged by a different key, which then has to be kept up to date like every other copy.
+
+### Two rules for turning a key into a shard
+
+The first rule keeps keys in order and gives each shard a stretch: events 1 to 500 here, 501 to 1,000 there. Neighbouring keys stay together, so reading a stretch of them is cheap. But if keys grow with time, all new records land in the last stretch.
+
+The second puts the key through a hash, a function that turns it into a number that looks random, and picks the shard from that number. Neighbours are scattered, and so are crowds of new keys. Reading a stretch now means asking many shards. Together these are called <Term id="range-hash-placement">range and hash placement</Term>. Figma [chose hashing for its even spread](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/) and accepted slower reading of stretches.
+
+Balcony hashes the event and day together. Its live screen names an exact event and day, so it loses nothing when neighbours are scattered, and the many events of one day are spread over all shards. The report pays for this, by asking 28 shards for 30 neighbouring days.
+
+## The database's promises stop at the edge of a shard
+
+So far the wrong key has only made things slow or uneven. Activity has no strict rules: if a record is lost, nobody is harmed. Orders are different, and dividing them would cost correctness. Balcony does not need to do it, but the orders team asked, so take the plan seriously.
+
+In <LessonLink id="concurrency" /> a uniqueness constraint had the last word on seat 14C: the database refuses a second valid ticket. It can do so because it sees every ticket. After a split, each shard is a separate database that sees only its own rows.
+
+<Check q="Orders are divided by buyer. Ana and Ben buy seat 14C at the same moment. Who stops the second purchase?">
+
+Nobody. Ana's order goes to her shard and Ben's to his. Each shard checks its own tickets, finds none for 14C and accepts. Neither has made a mistake, and the seat is sold twice.
+
+</Check>
+
+The figure follows three rules of Balcony's tickets through a split. A thread joins the rows that a rule concerns.
+
+<TornTable />
+
+Dividing by buyer keeps two of the three threads, and it is still the wrong choice. Dividing by event breaks those two, and both losses can be borne: "My tickets" becomes a slower page that asks every shard, and a basket that was only half stored can be refunded. The thread that the buyer key breaks cannot be repaired afterwards, because a seat sold twice puts two people at one door. That rule is the <Term id="invariant">invariant</Term>, and of the three keys only the event keeps it.
+
+A good key for activity was one that spread the load and suited the common questions. For data with a strict rule another requirement comes first: **all the rows that the rule concerns must share a shard.** A key that spreads orders perfectly, such as the order number, is useless if it lets two buyers have the same seat.
+
+What cannot be kept together has to be done by the application:
+
+- **Joins.** Rows on different shards have to be fetched separately and matched in the program. This can be avoided for tables that share a key. If Balcony divided both seats and tickets by event, everything about event 812 would be on one shard, and a join or a transaction within that event would work as before. Figma arranges its tables in [such groups](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/).
+- **Foreign keys and uniqueness across shards.** A ticket on one shard can name an order on another, and no database checks that the order exists. Figma reports that PostgreSQL could no longer enforce either kind of rule.
+- **All or nothing.** A change on two shards can succeed on one and fail on the other. Figma decided not to hide this, so the product's code has to cope with it.
+
+Changing an application to live with this takes time. Dividing its first table took Figma about nine months, and the final switch disturbed the service for ten seconds. How such a move is made without stopping the site is the subject of <LessonLink id="live-migration" />.
+
+<Note kind="example" title="numbering rows without a counter">
+
+One database can number its orders 1, 2, 3. A hundred leaders sharing one counter would all depend on it, and it would be a single leader again. Instead each machine can draw a random number so long that a repeat need not be considered. The usual form, a UUID of version 4, has [122 random bits](https://www.rfc-editor.org/rfc/rfc9562.html). Among a billion of them, the chance that any two are equal is about 1 in $10^{19}$. Version 7 begins with the time, so new ids lie next to each other in an index, which makes inserting them cheaper.
+
+</Note>
+
+## Can one transaction cover two shards?
+
+It can, if every shard promises before any of them acts. Ana's basket holds a ticket for Friday on shard A and one for Saturday on shard B. A program called the coordinator asks both shards to prepare. A shard that answers yes has stored the change, keeps its locks, and has given up the right to change its mind. If both say yes, the coordinator tells them to commit. If either says no, it tells them to undo. This is <Term id="two-phase-commit">two-phase commit</Term>.
+
+The weak point is the moment between the promise and the decision. If the coordinator dies there, shard A has said yes and does not know what B said or what was decided. It cannot commit, because B may have refused. It cannot undo, because B may already have committed. So it waits, with Friday's rows locked, until the coordinator returns or a person intervenes. PostgreSQL has the necessary command, and its manual says that it is ["not intended for use in applications"](https://www.postgresql.org/docs/current/sql-prepare-transaction.html) and recommends keeping the feature switched off unless a dedicated program looks after the promises.
+
+Some databases do all of this themselves. Google's Spanner allows a transaction to touch any number of shards. Each shard is a group of machines that agree by majority (<LessonLink id="consensus" />), so a promise or a decision [survives the loss of a server](https://docs.cloud.google.com/spanner/docs/whitepapers/life-of-reads-and-writes). The extra coordination costs a few milliseconds more than a change on one shard, and locks are held meanwhile. Such databases have matured, and a new project may prefer one to dividing PostgreSQL by hand. Figma looked at several and decided that moving to an unfamiliar one was the greater risk, with [only months of room left](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/). No such database removes the choice of key: rows that change together are still cheaper to change when they live together.
+
+A basket could also be handled without any shared transaction, as two purchases with a way to cancel the first if the second fails. That is the only option when one of the parties is not a database at all, such as a bank, and <LessonLink id="workflows" /> shows how it is done.
+
+## A hundred leaders to look after
+
+A shard can fail like any other database, so everything from the last four lessons applies to each one. It needs followers, a way to notice a dead leader and a safe way to replace it. With two followers per shard, Balcony stores 300 copies of 2.7 TB, or 810 TB. (These need not be 300 machines, since a machine that leads one shard can hold follower copies of others.)
+
+There is also a new piece of data: the list that says which shard lives on which machine. It is tiny and changes rarely, and if two servers disagree about it, records go to the wrong place. This is the kind of fact that is worth the cost of agreement by majority.
+
+So the week's two plans end differently. Orders stay whole, on one leader with two followers. Activity gets a store of its own, with 100 shards, by event and day.
+
+<Note kind="key">
+
+Divide data when a lasting write rate or size exceeds what one leader can hold, and the cheaper remedies are used up or cost more than they save. Then choose the key first by the rules that must never break, and after that by the questions asked most often. Everything that crosses shards becomes slower, or becomes your program's responsibility.
+
+</Note>
+
+The records are now divided, but the traffic may not be. A very famous artist's page opens, and nearly everyone looks at the same event on the same day. All of those records have one key, so they go to one shard. Somebody suggests adding shard number 101, and <LessonLink id="hot-spots">the next lesson</LessonLink> starts by asking what that would change.
+
+<Sources items={[
+  { title: 'How Figma’s databases team lived to tell the scale', by: 'Sammy Steele, Figma', year: 2024, url: 'https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/', note: 'The best account of the whole path: moving tables apart, choosing keys, and what stopped working.' },
+  { title: 'Herding elephants: Lessons learned from sharding Postgres at Notion', by: 'Garrett Fidalgo, Notion', year: 2021, url: 'https://www.notion.com/blog/sharding-postgres-at-notion', note: 'One key that suits nearly every question, and the advice to start earlier.' },
+  { title: 'Scaling PostgreSQL to power 800 million ChatGPT users', by: 'OpenAI', year: 2026, url: 'https://openai.com/index/scaling-postgresql/', note: 'The case for leaving the main database whole.' },
+  { title: 'How Discord stores billions of messages', by: 'Stanislav Vishnevskiy, Discord', year: 2017, url: 'https://discord.com/blog/how-discord-stores-billions-of-messages', note: 'Why a window of time went into the key.' },
+  { title: 'PostgresBench', by: 'Lionel Palacin, ClickHouse', year: 2026, url: 'https://clickhouse.com/blog/postgresbench', note: 'The source of the rough ceiling. ClickHouse sells one of the services tested.' },
+  { title: 'Quotas and constraints for Amazon Aurora', by: 'Amazon Web Services', year: 2026, url: 'https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_Limits.html', note: '256 TiB in recent versions, 128 TiB in older ones.' },
+  { title: 'Amazon Aurora storage', by: 'Amazon Web Services', year: 2026, url: 'https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html', note: 'Why a new Aurora machine has no tables to copy.' },
+  { title: 'Real-time analytics in Hypercore', by: 'Tiger Data', url: 'https://www.tigerdata.com/docs/use-timescale/latest/hypercore/real-time-analytics-in-hypercore', note: 'The seller’s own figures for compression.' },
+  { title: 'PREPARE TRANSACTION', by: 'PostgreSQL documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/sql-prepare-transaction.html', note: 'What a promise costs while it is waiting for its answer.' },
+  { title: 'Life of Spanner Reads and Writes', by: 'Google Cloud', url: 'https://docs.cloud.google.com/spanner/docs/whitepapers/life-of-reads-and-writes', note: 'How a database runs transactions over several shards by itself.' },
+]} />
