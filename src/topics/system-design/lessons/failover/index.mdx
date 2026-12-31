@@ -1,0 +1,188 @@
+import { SilentMonth } from './figures/SilentMonth'
+import { OneDay } from './figures/OneDay'
+import { BrokenLink } from './figures/BrokenLink'
+import { OlderEditWins } from './figures/OlderEditWins'
+import { SleepingLeader } from './figures/SleepingLeader'
+
+It is 03:12, and the follower N2 has heard nothing from the leader N1 for ten seconds. A message normally arrives every second. N2 holds a copy of Balcony's orders and could take over at once. All it knows about N1 is the time of the last message.
+
+Perhaps N1 has lost power, and nobody can buy a ticket until another machine takes over. Perhaps it is frozen while it clears out memory, and will carry on in two seconds where it stopped. Or N1 is healthy and selling tickets at this moment, and only the network between the two machines is broken.
+
+If N1 is dead, N2 should take over now. If only the network is broken, taking over gives Balcony two leaders that sell the same seats. From N2's side the three cases look exactly alike.
+
+<LessonLink id="consistency" /> sent every question that had to be answered correctly to the leader. This lesson explains why no machine can be sure who the leader is, what a wrong guess costs, and how a design can stay safe when the guess is wrong.
+
+## A missing answer says nothing about the other side
+
+A machine learns about another machine only through messages. So when N2 asks "are you there?" and gets no answer, several things may have happened. The question was lost on the way. N1 received it and is slow. N1 answered and the answer was lost. N1 is dead. From where N2 stands, these are one and the same event: nothing arrived.
+
+Asking again does not help much, because the second question can meet the same fate as the first. Asking a third machine, N3, whether it can reach N1 improves the guess. It does not settle it, since N3 has its own cables and its own slow moments. More observers make mistakes rarer. They cannot make them impossible.
+
+At some point N2 has to stop waiting. That moment is called a <Term id="timeout">timeout</Term>. It is a decision made by the one who waits, and it brings no news about the other side. "It timed out, so it failed" adds a fact that nobody has.
+
+The same holds for a single request. If Ana's purchase times out, the seat may well have been sold to her, as in the lost reply of <LessonLink id="request-path" />. What to do about a payment whose outcome is unknown is the subject of <LessonLink id="idempotency" />.
+
+Could N2 at least wait long enough for a slow machine to show itself? Real silences are longer than one would guess. Many programs run in an environment that stops them now and then to clear out memory they no longer use. The stops are usually brief, but some [have lasted several minutes](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html). Networks fall silent too. In December 2012, during a software upgrade, switches at GitHub blocked the traffic between groups of servers [for roughly a minute and a half](https://blog.github.com/news-insights/the-library/downtime-last-saturday/). All of those servers were running.
+
+## Every waiting time is wrong for some case
+
+Take a month in the life of N1 and look at its silences. Most last a second or two, a few last much longer, and one is final. Suppose N1 falls silent for longer than a second 100 times a month, for longer than 10 seconds 10 times, and for longer than 100 seconds once. (The numbers are invented. The pattern, many short silences and a few very long ones, is the realistic part.)
+
+Each needle in the figure is one silence. Its height shows how long the silence lasted. The line is the timeout: N2 takes over whenever a needle reaches it.
+
+<SilentMonth />
+
+With a timeout of one second, N2 replaces a healthy leader about 100 times a month. With one minute it does so twice, and when N1 really dies, buyers wait a full minute before anything happens. There is no setting at which both numbers are zero. While a needle is still growing, nothing about it shows whether it will stop.
+
+A longer timeout makes false alarms rarer and never rules them out. In operation, count how often a replaced leader turns out to have been alive. If that count rises, the timeout is too short for the silences this system really has.
+
+The choice of timeout is therefore only half of the design. The other half is what happens after a false alarm.
+
+## Promoting a follower can strand orders
+
+Replacing a leader that seems to have failed is called <Term id="failover">failover</Term>. It takes three steps. Something decides that N1 is gone. A follower is promoted, which means that it starts to accept writes. Then the web servers are told to send their writes to the new leader.
+
+The follower to promote is the one whose log reaches furthest, because it is missing the least. Even that one may lack the last entries. If N1 confirmed orders before any follower had stored them, those orders exist only on N1 (<LessonLink id="replication" />).
+
+If N1 is dead for good, they are lost. If N1 comes back, it holds orders that no other machine has seen. They cannot be added to the new leader's log as if nothing had happened, because the new leader has been selling in the meantime, perhaps the same seats.
+
+Because of this, some teams let a person make the decision. A person can telephone the building, or check that the old machine is really off. That costs minutes, and more at night, and it is a reasonable choice when wrong data is worse than a short closure. PostgreSQL itself [comes without any software to detect a failed leader](https://www.postgresql.org/docs/current/warm-standby-failover.html). It provides the command that promotes a follower, and leaves the decision to somebody or something else.
+
+## Forty-three seconds, then a day
+
+GitHub had automated the decision. In 2018 its databases stood in several <Term id="region">regions</Term>. A region is a group of data centres in one area, and the regions are far apart. Two of them were on the East and the West Coast of the United States. The leaders were in the East.
+
+On 21 October, maintenance work cut the connection between GitHub's network hub on the East Coast and its main data centre there. This is a <Term id="network-split">network split</Term>: the machines keep running, and some of them cannot reach the others. The connection was back [after 43 seconds](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/). By then the tool that watches over the databases, which could no longer reach the leaders, had treated them as failed and started to promote followers on the West Coast. Once the network had recovered, GitHub's servers sent their writes there.
+
+The old leaders in the East had never failed. They held several seconds of writes that had not been copied to the West, 954 of them on one of the busiest groups of databases. The West went on to accept writes for nearly 40 minutes. Each side now had something the other lacked, so neither could be thrown away, and neither could go on as a copy of the other.
+
+Two machines that accept writes at once, each believing that it leads, are called <Term id="split-brain">two leaders, or split brain</Term>. GitHub decided to put its users' data ahead of a quick recovery. It kept the West's writes, rebuilt the databases in the East from backups, and set the East's extra writes aside, to work out afterwards which could be merged automatically and which meant asking the users.
+
+Restoring whole databases took hours, and the restored copies then had to catch up with everything written since. Until the leaders were back in the East, GitHub's programs there also had to cross the country for most database calls, which made the site unusable for many people. In all, service was degraded for 24 hours and 11 minutes.
+
+<OneDay />
+
+The network break destroyed no data. What ruled out a quick return to the old leaders was that both sides had accepted writes.
+
+## One timeout, two different nights
+
+The next figure rebuilds the situation with Balcony's machines. For this figure only, N1 stands on the East Coast, N2 and N3 stand on the West Coast, and the break lies between them. (GitHub's break was inside the East.) Buyers near each coast buy two tickets a second. N1 confirms each order without waiting for a copy.
+
+<Check q="The link between the coasts breaks for 43 seconds, and N2 waits 10 seconds before it takes over. How many leaders are there at second 20?">
+
+Two. N2 has promoted itself, and N1 never failed. Nobody can tell N1 that it has been replaced, because the link that would carry the message is the one that is broken.
+
+</Check>
+
+Each rail is the log of one side. As long as the link holds, every order that N1 stores is copied to the West, which takes a second in this model.
+
+<BrokenLink />
+
+The figure opens on a situation like GitHub's. While the link is cut, buyers in the West cannot reach N1, so they wait ten seconds until N2 takes over. When the link returns, 86 confirmed orders exist only in the East and 66 only in the West. Try keeping one side: the other side's buyers then hold confirmations for orders that no longer exist.
+
+Now move the timeout. At 45 seconds or more N2 never takes over. Buyers in the West wait 43 seconds for the link, the East's orders are then copied across, and there is one history. But let N1 really die, and the same patient setting keeps everybody waiting for no benefit. The two orders of N1's last second, confirmed but not yet copied, are lost however long N2 waits. The timeout has to be chosen before anyone knows which night it will be.
+
+Then change the rule for confirming. Balcony's own rule, from <LessonLink id="replication" />, is that an order is confirmed only after one of the two followers has stored it. In the figure both followers are on the far side of the break, so N1 stops confirming at second 0. It may still write orders into its own log, but nobody has been told that they succeeded, and they can be dropped later without breaking a promise. The second history never comes into being, whatever the timeout.
+
+The price moves to the buyers near N1. They cannot buy for 43 seconds although a working leader stands next to them. That is a much better problem to have than two buyers for one seat.
+
+The rule works because an order must be on two of the three machines. N1 alone is only one, so it can confirm nothing. N2 and N3 are together in the West and make two, so N2 can go on confirming after it takes over. The two sides can never both have two. Why two of three is the right number, and what it has to do with choosing the next leader, is the subject of <LessonLink id="consensus" />.
+
+## No rule knows what two people meant
+
+Suppose the two histories do exist. Can software join them?
+
+If the two sides changed different things, joining is easy: keep both changes. The difficulty starts when both changed the same thing. Balcony's organizer sets the opening time of the doors to 18:30, and the edit reaches N1. Two seconds later a colleague corrects it to 19:00, and that edit reaches N2. When the machines meet again, one event has two opening times.
+
+The most common rule is <Term id="last-write-wins">last write wins</Term>. Every write carries the time at which it was made, and the later one is kept. The rule always gives an answer, and all machines arrive at the same one. It has two faults. It throws away a real change and tells nobody. And "later" is decided by the clocks of two machines, which never agree exactly.
+
+<OlderEditWins />
+
+The first edit is made at 10:00:05, but N1's clock is three seconds fast and stamps it 10:00:08. The correction is made at 10:00:07 and stamped correctly. The rule keeps the later stamp, so the mistake beats its correction. No error is reported, and the page says 18:30.
+
+The rule is common all the same. Cassandra, a widely used database without a single leader, [settles every conflict this way](https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html), and its manual tells operators to keep the clocks synchronized because correctness depends on them. For data where the newest value is all that matters, such as the last time a visitor was seen, this is a fair trade.
+
+Amazon chose differently for its shopping carts. Its engineers described the system in 2007: when two versions of a cart exist, [the application merges them](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf), so that nothing a customer added is lost. The paper names the price: "deleted items can resurface". A merge that sees only the two carts finds an item in one and not in the other. It cannot tell whether the item was added on one side or removed on the other. A system can record removals as well, at the price of keeping more history.
+
+Another way is to keep both versions and ask a person, which returns in <LessonLink id="design-file-storage" />. For seat 14C none of this helps. If both sides have sold it, two people hold a confirmed ticket, and no merge can seat them both. The second history has to be prevented.
+
+<Deeper title="Why not make the clocks agree?">
+
+Clocks in computers drift, and the software that corrects them sometimes moves them in a jump, even backwards. Better clocks shrink the disagreement without removing it, so two writes made close together can still be stamped in the wrong order.
+
+Measuring a length of time on one machine is much safer. "Ten seconds have passed since the last message" involves one clock, and it does not matter whether that clock shows the right time of day. Amazon's guidance is to avoid relying on synchronized clocks for ordering and to use [only the time elapsed on the local machine](https://builder.aws.com/content/3Ev0vH0hfkcUizISUWYTvHibtcp/leader-election-in-distributed-systems). Timeouts need nothing more.
+
+</Deeper>
+
+## A leader cannot be relied on to stop itself
+
+Prevention seems to need one thing: the old leader must stop before the new one starts.
+
+One way is to stop it by force, by cutting its power. Engineers call this "shoot the other node in the head", and PostgreSQL's manual [mentions it by that name](https://www.postgresql.org/docs/current/warm-standby-failover.html). But the order to cut the power is a message as well. GitHub's file servers worked in pairs with exactly this protection when the network froze in December 2012. Many of the servers concluded that their partner was gone and ordered it to be switched off. Some of those orders could not be delivered. When the network recovered, [the servers in a number of pairs switched each other off](https://blog.github.com/news-insights/the-library/downtime-last-saturday/), and both were down. Recovering every pair took more than five hours.
+
+A gentler way is to let the leadership run out. A separate service, called the referee here, gives N1 permission to lead for ten seconds, and N1 has to renew it before it ends. Such a permission is called a <Term id="lease">lease</Term>. (For now, assume that the referee always works. The end of the lesson comes back to it.)
+
+If N1 dies or is cut off, it cannot renew. Once the ten seconds have passed, the referee can give the lease to another machine. N1 needs no message to know that it should stop, because it looks at its own clock before every write. The two clocks need not show the same time of day, but they must run at nearly the same speed. To be safe, the referee waits a little longer than N1 counts.
+
+<Check q="N1 checks before every write that its lease is still valid. Is that enough to prevent two leaders from writing?">
+
+No. N1 can be paused after the check and before the write. When it continues, the check lies in the past.
+
+</Check>
+
+To see it happen, change the arrangement a little. In many systems the database machines do not keep the data on their own disks. They share a storage service that keeps blocks of bytes and knows nothing about seats. The uniqueness constraint from <LessonLink id="concurrency" /> is then enforced by whichever machine leads, and the storage accepts what it is sent.
+
+N1 checks: the lease is valid for another two seconds, and 14C is free. It is about to write Ana's sale. At that instant it freezes, for 20 seconds. The lease runs out. N2 becomes leader, finds 14C free and sells it to Ben. Then N1 wakes up. It has no sense of having slept. Its next instruction is the write, and the write puts Ana's sale over Ben's.
+
+This is the race from <LessonLink id="concurrency" />, a check followed by an act, now spread over two machines. A second check right before the write would not help, because N1 can freeze after that one too. And N1 does not even have to freeze. If the write itself is held up for 20 seconds in the network, the outcome is the same.
+
+## Let the receiver refuse
+
+N1 cannot know that it is out of date. The storage could know, if it were told.
+
+So each leadership gets a number, and the numbers only ever rise. N1 led with number 7, so N2 leads with number 8. Every write carries the number of the leader that sent it. The storage remembers the highest number it has seen and refuses any write with a lower one. This is <Term id="fencing">fencing</Term>.
+
+<SleepingLeader />
+
+With fencing on, N1 behaves exactly as before and makes the same mistake. Its write arrives with a 7 at a storage that has seen an 8, and is refused. Nothing depends on N1 noticing anything, on clocks, or on how long the pause lasted.
+
+Two details matter.
+
+**The new leader announces itself before it reads.** N2's first message tells the storage that number 8 is now in charge. If N2 first read that 14C was free and announced itself only with its first sale, a late write from N1 could slip in between. The storage would accept Ana's sale, because it had not yet heard of 8, and N2, still believing the seat free, would then sell it to Ben.
+
+**The receiver has to take part.** Some systems use a lock service, a separate service that allows one machine at a time to hold the right to do something. It may hand out leases, and even rising numbers, but a storage service that ignores the numbers will accept the late write anyway. HBase, a database built on a shared file system, [once had this fault](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html). When a design says "only the holder of the lock writes", ask what happens to a write from a former holder, and which machine turns it away.
+
+A check made too early, by the sender, set off a large outage at Amazon in October 2025. A worker process checked that its plan for a set of network addresses was newer than the one in use. It was then badly delayed, and when it finally applied the plan, [the check "was stale by this time"](https://aws.amazon.com/message/101925/), and an old plan replaced a newer one. Fencing makes the same comparison at the receiver, at the moment the write arrives. (<LessonLink id="retry-storms" /> tells the rest.)
+
+### The same idea without shared storage
+
+Balcony's three machines each have their own disk, so there is no common storage to stand guard. The receivers are the followers. Before N2 sells anything as leader number 8, it makes sure that N3 has heard of number 8 too. Otherwise N3 would still accept an entry with number 7, and one follower is all N1 needs in order to tell Ana "yes".
+
+When N1 wakes, it writes Ana's order to its own disk, which nobody can prevent, and sends the entry to N2 and N3 with number 7. Both refuse. By Balcony's rule N1 may tell Ana "yes" only after a follower has stored the order, so it never does.
+
+It takes both halves. Refusing old numbers keeps N1's entry out of the other logs. Waiting for a follower keeps N1 from promising something it cannot keep.
+
+Both halves concern writes. A replaced leader can still answer a read from its own disk, and show 14C as free after N2 has sold it. To rule that out, a leader has to ask a follower whether it still leads before it answers, or rely on its lease and on the clocks behind it.
+
+<Note kind="key">
+
+A timeout cannot tell a dead leader from a slow one, so a working leader will sometimes be replaced. The timeout decides how often this happens and how long everyone waits after a real death. To keep a replaced leader's writes from doing damage, give each leadership a rising number and let the receivers of writes refuse lower ones. Where each machine has its own disk, also confirm a write only after a follower has stored it.
+
+</Note>
+
+## Who hands out the numbers?
+
+Fencing moves the difficulty to a smaller place. It needs one source of numbers that everyone accepts and that never gives the same number to two machines. A single referee can do that, as in the last figure, for as long as it works. Then one night the referee goes silent for ten seconds, and it is 03:12 again.
+
+<LessonLink id="consensus">The next lesson</LessonLink> asks how several machines, any of which may vanish, can act together as one referee.
+
+<Sources items={[
+  { title: 'October 21 post-incident analysis', by: 'GitHub', year: 2018, url: 'https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/', note: 'The 43-second break, the writes on both coasts, and the timeline of the recovery. It does not say how long the failover tool waited.' },
+  { title: 'Downtime last Saturday', by: 'GitHub', year: 2012, url: 'https://blog.github.com/news-insights/the-library/downtime-last-saturday/', note: 'A minute and a half of blocked traffic, and file servers that switched each other off.' },
+  { title: 'How to do distributed locking', by: 'Martin Kleppmann', year: 2016, url: 'https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html', note: 'Why a paused holder defeats a lease, and how fencing stops it. The article is also one side of a debate about a locking method for Redis. The argument used here does not depend on that debate.' },
+  { title: 'Failover', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/warm-standby-failover.html', note: 'What the database leaves to others, and why the old leader must learn that it no longer leads.' },
+  { title: 'Leader election in distributed systems', by: 'AWS Builders’ Library', year: 2019, url: 'https://builder.aws.com/content/3Ev0vH0hfkcUizISUWYTvHibtcp/leader-election-in-distributed-systems', note: 'Leases, local elapsed time, and pauses between checking and acting.' },
+  { title: 'Dynamo: Amazon’s Highly Available Key-value Store', by: 'DeCandia et al.', year: 2007, url: 'https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf', note: 'Last write wins against merging by the application.' },
+  { title: 'Dynamo', by: 'Apache Cassandra documentation', year: 2026, url: 'https://cassandra.apache.org/doc/latest/cassandra/architecture/dynamo.html', note: 'Last write wins, and the need for synchronized clocks.' },
+  { title: 'Summary of the DynamoDB service disruption', by: 'AWS', year: 2025, url: 'https://aws.amazon.com/message/101925/', note: 'A check that had gone stale and an old plan applied over a newer one.' },
+]} />
