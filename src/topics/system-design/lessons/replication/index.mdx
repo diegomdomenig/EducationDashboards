@@ -1,0 +1,162 @@
+import { OneLog } from './figures/OneLog'
+import { BuyThenLose } from './figures/BuyThenLose'
+import { WhomToWaitFor } from './figures/WhomToWaitFor'
+import { RoomForReads } from './figures/RoomForReads'
+
+At 20:14 a single part fails: the controller that connects Balcony's one database to its disks. Around it stand 56 servers, a cache, and a CDN with copies in many cities, all of them healthy. Listings and posters still load. Nobody can log in or buy a ticket until that one machine is repaired.
+
+After a power cut the database would rebuild its tables from its log (<LessonLink id="storage-engines" />). Here the log sits on the disks that have become unreachable. If those are damaged as well, every order since the last copy of the data is gone.
+
+The obvious protection is a second machine with the same data. But at this size Balcony takes about 12 orders a second on a busy evening, so "the same data" is a moving target. How does the second machine keep up, what does it not know yet, and what does it add besides safety? (Balcony's numbers are illustrative.)
+
+## One machine decides, the others repeat
+
+The server could send every order to both databases. This goes wrong in two ways. One of the writes can fail while the other succeeds. And two orders can arrive in different sequences: the first database hears Ana and then Ben ask for seat 14C, and the second hears Ben and then Ana. Each sells the seat to whoever came first. Both have followed the rules, they disagree about who owns 14C, and neither has any sign of it.
+
+So one database has to decide the order of events, and the others have to accept it. That database already writes its decisions down, one after another, in its write-ahead log. After a crash it repairs its tables by replaying the log. Another machine can do the same: if it starts with the same tables and applies the same entries in the same sequence, it ends with the same tables. The only difference is that this replay never finishes, because new entries keep coming.
+
+A copy kept up to date like this is a <Term id="replica">replica</Term>. The machine that accepts writes is the <Term id="leader">leader</Term>, and each machine that replays its log is a <Term id="follower">follower</Term>. Products also say *primary* for the first, and *standby* or *read replica* for the second. A follower accepts no writes of its own, since a single private change would make it differ from the leader.
+
+A new follower cannot start by replaying every order ever taken. It begins from a <Term id="snapshot">snapshot</Term>, a copy of the whole database at one point in the log, and replays what came after. From then on, one number describes everything it knows: its <Term id="log-position">log position</Term>, the last entry it has reached. A follower at 511 knows the first 511 entries completely and nothing of the 512th.
+
+## A follower is right about the past
+
+Call Balcony's leader N1 and its two followers N2 and N3. Entry 512 in the log is Ana's purchase of 14C. (Here one entry stands for one order. A real log has several records for each.)
+
+<OneLog />
+
+At its starting position N3 says that 14C is free. That was true before entry 512, and N3 has not got there yet. Its answer comes from a real earlier state of the leader, with no mixture of old and new.
+
+The distance is called <Term id="replication-lag">replication lag</Term>, and it is measured in entries or in time. Every entry has to be sent, stored on the follower's disk and applied to its tables. In PostgreSQL this usually takes [under a second](https://www.postgresql.org/docs/current/warm-standby.html), as long as the follower is powerful enough to keep up. OpenAI, which runs a PostgreSQL database behind ChatGPT with nearly 50 followers in several parts of the world, reports a lag [near zero](https://openai.com/index/scaling-postgresql/).
+
+It grows when the leader writes a great deal at once, when the network is slow, or when the follower is busy with something else. A long report is a typical case. It goes on reading the row versions that were current when it began (<LessonLink id="concurrency" />). The leader, which normally does not know about the report, may meanwhile clear those old versions away, and it records the clearing in the log like any other change. The follower cannot apply that entry while the report still needs the old versions. So [replay waits](https://www.postgresql.org/docs/current/hot-standby.html), and everyone else who reads from this follower gets older answers. PostgreSQL waits [30 seconds by default](https://www.postgresql.org/docs/current/runtime-config-replication.html) and then cancels the report. A follower meant for long reports can be set to wait longer, at the price of more lag.
+
+**Lag is the number to watch on a follower.** A short peak that falls again is normal. Lag that climbs all day means that the follower replays more slowly than the leader writes, and it will not catch up until the writes slow down or it gets a stronger machine. A follower can even fall too far behind to recover. The leader does not keep its log for ever. Once the entries a follower needs have been deleted, and no archive of them was kept, it [has to start again from a new snapshot](https://www.postgresql.org/docs/current/warm-standby.html).
+
+To a buyer, lag looks like this. Ana buys 14C and N1 confirms it. 300 ms later she opens "My tickets". The server reads that page from N3, which needs 900 ms to get her entry, and the page says that she has no tickets. A second later it would show one. What readers should be promised is the subject of <LessonLink id="consistency" />. A harder case comes first: N1 may be gone before the others have caught up.
+
+## What "confirmed" was worth
+
+Suppose N1 answers "bought" as soon as entry 512 is on its own disk. For a single database that was the right moment.
+
+<Check q="N1 confirms Ana's purchase at once and is destroyed 10 ms later. N2, which would have had the entry after 80 ms, takes over. What does Ana have?">
+
+A confirmation for a sale that the database has never heard of. Entry 512 was only on N1. On N2 the seat is still free, and the next buyer can have it.
+
+</Check>
+
+Making a follower the new leader is called promoting it. The figure shows the whole story, with Ben as the next buyer.
+
+<BuyThenLose />
+
+Confirming a write before any follower is known to have it is <Term id="asynchronous-replication">asynchronous replication</Term>. It is the default in [PostgreSQL](https://www.postgresql.org/docs/current/warm-standby.html) and in [Redis](https://redis.io/docs/latest/operate/oss_and_stack/management/replication/). The expected loss is the lag multiplied by the rate of orders. With half a second of lag and 12 orders a second, about 6 confirmed orders disappear. Each is a buyer with a confirmation for a seat that is on sale again.
+
+The alternative is to wait until a follower reports that it has the entry on its own disk, and only then to confirm. This is <Term id="synchronous-replication">synchronous replication</Term>. In the figure, choose "one follower has it" and let N1 die at 100 ms. N2 had reported by then, so N1 had confirmed. N2 takes over with the order in its log, and Ben is refused.
+
+Now keep everything the same and let N3 take over. N3's log ends at 511, so it sells 14C to Ben as its own entry 512. N2 still has Ana's order, but a follower has to match its leader, so N2 drops it. A confirmed order is lost, although N1 waited. **Waiting guarantees that some surviving machine has the order. The promotion must then choose that machine.** Log positions make the choice simple. A follower's log has no gaps, so the one that reaches furthest contains everything the other one has.
+
+Promoting a copy that is behind can do worse than lose entries. In September 2012 GitHub's cluster software, after a fault of its own, made an out-of-date database the leader. It served for seven minutes. New records are numbered by the database, and this one was behind, so it could give a new record a number that was already in use. GitHub used the same numbers to look up dashboard events and the addresses of repositories in a second store, Redis. There a number could now lead to somebody else's entry. Some events appeared on the wrong users' dashboards, and [16 private repositories could be opened by people who had no right to see them](https://github.blog/news-insights/the-library/github-availability-this-week/). GitHub decided that from then on only a person could start such a change. How to tell that a leader is really dead, and who should decide, is the subject of <LessonLink id="failover" />.
+
+An order can also survive without ever being confirmed. In the figure, let N1 wait for both followers, die at 100 ms, and be replaced by N2. Ana hears nothing, yet the new leader has her order. As with the lost reply in <LessonLink id="request-path" />, silence does not tell her whether the purchase went through.
+
+### Stored is not yet shown
+
+The figure uses one delay for everything a follower does. In reality there are two moments. First the entry reaches the follower's disk, and later the follower applies it to the tables that readers see. Synchronous replication normally waits for the first. So even a follower that N1 waited for can still tell a reader that 14C is free. The order is safe there, and it is not visible yet.
+
+A follower therefore has two log positions: the last entry it has stored and the last it has applied. A promotion compares the first, because stored entries can still be applied before the follower starts to lead. A reader depends on the second.
+
+<Deeper title="Three things a follower can report">
+
+PostgreSQL lets you [choose which report counts](https://www.postgresql.org/docs/current/runtime-config-wal.html):
+
+| The follower reports that it has | Setting | What this adds |
+|---|---|---|
+| received the entry and passed it to its operating system | `remote_write` | The order survives the loss of the leader, unless the follower's machine also crashes at that moment |
+| stored it on its disk | `on`, the default once a follower is named | The order survives even if both machines crash, as long as one of the disks can be read |
+| applied it to its tables | `remote_apply` | Readers of that follower also see it |
+
+Each waits longer than the one before. The last can wait much longer, because a long query on the follower may hold up replay.
+
+</Deeper>
+
+## The price of waiting
+
+The leader has to send the entry and hear back, so every confirmed write takes at least one round trip longer. The price therefore depends on distance. A round trip takes [under a millisecond inside a data centre, around 50 ms within the United States, and up to 400 ms between continents](https://etcd.io/docs/v3.5/op-guide/performance/).
+
+Ana would hardly notice 50 ms. The rows she has locked are another matter, because [the locks are held until the follower has reported](https://www.postgresql.org/docs/current/warm-standby.html). At a standing show every purchase locks the same row, the count of places left. If each holds it for at least 50 ms, no more than 20 purchases a second can get past, however fast the machines are (<LessonLink id="queueing" />). With a follower in the next building the same wait is lost among the other delays.
+
+The second price is dependence. If N1 waits for N2 by name and N2 stops, N1 can confirm nothing. PostgreSQL's manual says that such commits "[may never be completed](https://www.postgresql.org/docs/current/warm-standby.html)". A machine bought to keep sales going can now stop them. MySQL's version chooses differently: after [10 seconds without a report](https://dev.mysql.com/doc/refman/8.4/en/replication-options-source.html), by default, it [goes back to confirming at once](https://dev.mysql.com/doc/refman/8.4/en/replication-semisync.html) until a follower has caught up. Sales continue and the protection is gone. Stopping suits a bank transfer, where a lost confirmation is worse than a refusal. Falling back suits a shop that would rather risk a few orders than close. Find out which one your database does, and if it falls back like MySQL, have it raise an alarm when that happens.
+
+Both problems ease if N1 has two followers and waits for **whichever reports first**. One of them can stop without stopping sales.
+
+Waiting for the first also hides the followers' slow moments. The 80 and 900 ms of the earlier figure belonged to slow followers, chosen so that the gaps could be seen. A healthy one in a nearby building is much faster. Say that each normally reports in 2 ms, but 1 time in 100 needs 100 ms:
+
+- Waiting for N2 by name makes 1 purchase in 100 slow.
+- Waiting for both makes nearly 2 in 100 slow, since either can cause it.
+- Waiting for the first makes 1 in 10,000 slow, because both must be slow at once.
+
+The table under the dots adds the other two questions: do sales go on if N2 stops, and are confirmed orders lost if N1 dies? Compare the row for either one with the others.
+
+<WhomToWaitFor />
+
+The arithmetic assumes that the two followers are slow independently of each other. A burst of writes or a network fault can hit both together, so the real gain is smaller.
+
+Not every write deserves the wait. A count of page views can lose its last second and nobody is harmed. PostgreSQL lets you [decide for each transaction](https://www.postgresql.org/docs/current/warm-standby.html), so orders can wait and page views need not.
+
+## Followers add readers, not writers
+
+With two extra machines holding all the data, it is natural to use them. Reads that can tolerate some lag can go to any follower. But each follower has to repeat every write the leader makes, and that work grows with the writes, not with the readers.
+
+<Check q="Writes take 80% of the leader. You add five followers. How much more can Balcony write?">
+
+Nothing more. Every write still goes through the leader, and each follower also spends about 80% of itself on repeating the same writes. The five add room for reads only, about a fifth of a machine each.
+
+</Check>
+
+<RoomForReads />
+
+At 30% writes, one machine has 0.7 of itself left for reading and five have 3.5. The most the group can write is what one machine can write. (Replaying is often somewhat cheaper than the original write, so real followers have a little more room than this.)
+
+OpenAI's database shows how far this can go, and where it stops. In January 2026 one leader and its nearly 50 followers answered [millions of queries a second for 800 million users](https://openai.com/index/scaling-postgresql/). That works because most of those queries are reads. For writes, the same report says plainly that a single leader cannot scale, and OpenAI has been moving write-heavy work to other databases.
+
+Followers also cost the leader something. It sends its log to each of them, which takes network capacity and processor time, and with more followers the lag becomes longer and less steady. OpenAI was testing an arrangement in which some followers pass the log on to others.
+
+Balcony is far from this limit. Its 12 orders a second at peak change about 5 rows each. That makes about 60 row writes a second, which one leader handles easily. When a stream of writes really is too large for one machine, the data has to be divided (<LessonLink id="sharding" />).
+
+## Two jobs, two kinds of follower
+
+A follower can be there to answer readers or to take over. The two jobs ask for different things.
+
+| | For reading | For taking over |
+|---|---|---|
+| May it lag? | Yes, as far as the readers can tolerate | As little as possible |
+| Where should it be? | Near its readers | Near enough to wait for, but not in the leader's building |
+| What else may it do? | Queries, long reports | Very little |
+
+One follower with both jobs does each badly. The long report that it runs for the finance team delays its replay. Every order may be on its disk, but it has to work through the entries it has not applied before it can take over, and sales wait meanwhile. OpenAI keeps them apart: besides its read replicas it has one that is [continuously synchronized and always ready to take over](https://openai.com/index/scaling-postgresql/).
+
+Balcony puts N2 and N3 in two other buildings nearby. N1 confirms an order once either of them has stored it. N2 does nothing else. N3 also serves reads and reports. That work keeps its disk busy, so it usually stores an entry later than N2. If N1 dies, the follower whose stored log reaches further takes over, and it has every order that was confirmed.
+
+This leaves two things that followers do not do:
+
+- They do not protect against mistakes. If someone deletes the wrong orders, the followers repeat the deletion within a second. Going back needs a copy from an earlier time (<LessonLink id="backups-recovery" />).
+- They do not replace the leader by themselves. Something must notice that N1 is dead and promote another (<LessonLink id="failover" />).
+
+Each follower also stores all the data again. Some databases avoid this by letting several machines read the same stored copy (<LessonLink id="choosing-database" />).
+
+<Note kind="key">
+
+A follower is the leader's log, replayed a little late. A confirmed write is certain to survive the loss of the leader only if another machine had stored it before the confirmation was sent, and that machine takes over.
+
+</Note>
+
+Balcony can now lose a machine without losing a confirmed order. But Ana refreshes "My tickets", and her ticket is missing. She refreshes again and it is there. Once more, and it has gone. Every machine is healthy, and each page was read from a different one. <LessonLink id="consistency">The next lesson</LessonLink> asks how out of date an answer may be before it is wrong.
+
+<Sources items={[
+  { title: 'Log-Shipping Standby Servers', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/warm-standby.html', note: 'Followers, lag, the window for loss, and what waiting costs. The sections on synchronous replication are the clearest short account.' },
+  { title: 'Hot Standby', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/hot-standby.html', note: 'How reports on a follower and replay get in each other’s way.' },
+  { title: 'Scaling PostgreSQL to power 800 million ChatGPT users', by: 'OpenAI', year: 2026, url: 'https://openai.com/index/scaling-postgresql/', note: 'One leader, nearly 50 followers, and the limits of that design.' },
+  { title: 'GitHub availability this week', by: 'Jesse Newland, GitHub', year: 2012, url: 'https://github.blog/news-insights/the-library/github-availability-this-week/', note: 'The out-of-date leader, minute by minute.' },
+  { title: 'Semisynchronous Replication', by: 'MySQL 8.4 manual', year: 2026, url: 'https://dev.mysql.com/doc/refman/8.4/en/replication-semisync.html', note: 'What MySQL waits for, and when it stops waiting.' },
+  { title: 'Performance', by: 'etcd documentation', url: 'https://etcd.io/docs/v3.5/op-guide/performance/', note: 'Round trips by distance.' },
+]} />

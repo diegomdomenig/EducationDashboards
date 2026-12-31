@@ -5,7 +5,7 @@ export default {
   },
   "log-position": {
     "term": "Log position",
-    "def": "The number of the last log entry a copy or a reader has reached. Two copies can be compared by it."
+    "def": "The number of the last log entry a copy or a reader has reached. Two copies can be compared by it. A follower has two: the last entry it has stored and the last it has applied."
   },
   "replica": {
     "term": "Replica",
