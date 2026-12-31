@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --open",
-    "dev:agents": "NO_HMR=1 vite --port 5199 --strictPort",
+    "dev:agents": "vite --mode agents --port 5199 --strictPort",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "start": "vite build && vite preview --open",

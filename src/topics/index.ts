@@ -1,9 +1,10 @@
 import type { Topic, Lesson, Section, TermDef, Question } from './types'
 import type { ComponentType } from 'react'
 import llms from './llms/topic'
+import systemDesign from './system-design/topic'
 
 /** Register new topics here. */
-export const topics: Topic[] = [llms]
+export const topics: Topic[] = [llms, systemDesign]
 
 const pages = import.meta.glob<{ default: ComponentType }>('./*/lessons/*/index.mdx')
 const termFiles = import.meta.glob<{ default: Record<string, TermDef> }>('./*/lessons/*/terms.ts')

@@ -1,0 +1,38 @@
+.el-big { font-size: 28px; line-height: 1.05; font-weight: 650; letter-spacing: -.025em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.el-small { font-size: 13.5px; line-height: 1.4; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.el-svg { display: block; overflow: visible; }
+
+/* FourTanks */
+.el-tanks { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 clamp(10px, 4vw, 44px); padding-top: 6px; }
+.el-tank { position: relative; height: 288px; } .el-tank .glass { position: absolute; inset: 54px 0 0; background: var(--sunken); border: 1.5px solid var(--line-2); border-top: 0; border-radius: 0 0 12px 12px; }
+.el-tank .fill { position: absolute; left: 4px; right: 4px; bottom: 4px; border-radius: 3px 3px 8px 8px; background: color-mix(in oklab, var(--ink-3) 46%, var(--surface)); transition: background .2s; } .el-tank .fill.first { background: var(--s1); }
+.el-tank .fill .spill { position: absolute; left: 0; right: 0; top: 0; background: var(--bad); border-radius: 3px 3px 0 0; }
+.el-tank .cap { position: absolute; left: 1px; right: 1px; bottom: calc(4px + (100% - 58px) * .65); border-top: 2px solid var(--ink-2); } .el-tank .cap span { position: absolute; left: 6px; right: 2px; bottom: 5px; font-size: 12.5px; line-height: 1.2; color: var(--ink-2); }
+.el-rim { position: absolute; left: 0; right: 0; top: 60px; border-top: 1.5px dashed var(--ink-2); pointer-events: none; } .el-rim span { position: absolute; left: 0; bottom: 3px; font-size: 13px; color: var(--ink-2); }
+.el-tanknote { padding-top: 12px; } .el-tanknote b { display: block; font-size: 15px; font-weight: 620; color: var(--ink); margin: 4px 0 1px; }
+.el-line { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 15px; color: var(--ink-2); } .el-line b { color: var(--ink); font-weight: 620; }
+.el-wide { flex: 1 1 300px; max-width: 380px; } .el-wide > * { width: 100%; }
+
+/* ThousandLaunches */
+.el-visits { flex: 1 1 0; min-width: 0; max-width: 380px; } .el-visits > * { width: 100%; }
+.el-cloud circle { transition: transform .45s cubic-bezier(.3, .7, .2, 1); } @media (prefers-reduced-motion: reduce) { .el-cloud circle { transition: none; } }
+.el-inputs { position: relative; margin-top: 4px; }
+.el-input { position: relative; display: block; width: 100%; height: 52px; padding: 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.el-input:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); } .el-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.el-input .name { position: absolute; left: 2px; top: 6px; font-size: 14px; font-weight: 600; } .el-input .name span { font-weight: 450; color: var(--ink-2); margin-left: 8px; font-variant-numeric: tabular-nums; }
+.el-input .ln { position: absolute; bottom: 0; height: 27px; width: 1px; background: var(--ink-3); opacity: .6; }
+.el-input .act { position: absolute; right: 2px; top: 6px; font-size: 13px; color: var(--accent); }
+.el-input .bar { position: absolute; bottom: 7px; height: 13px; border-radius: 4px; background: color-mix(in oklab, var(--ink-3) 60%, var(--surface)); transition: left .35s, width .35s; } .el-input[aria-pressed='true'] .bar { background: var(--accent); }
+
+/* ThreeClaims */
+.el-claims { display: grid; grid-template-columns: minmax(0, 270px) minmax(0, 1fr); column-gap: 30px; } .el-claim { padding: 16px 0 14px; border-top: 1px solid var(--line); } .el-claim h5 { margin: 0 0 6px; font: 560 18px/1.32 var(--serif); color: var(--ink); text-wrap: balance; }
+.el-strip { border-top: 1px solid var(--line); } .el-verdict { font: 650 15px var(--sans); fill: var(--ink); }
+
+/* OneSecond */
+.el-second { display: grid; margin-top: 8px; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: 34px 40px; align-items: start; } .el-second .all { grid-column: 1 / -1; } .el-second h5 { margin: 0; font-size: 15px; font-weight: 550; color: var(--ink-2); line-height: 1.35; } .el-second h5 b { display: block; margin-bottom: 1px; } .el-second .pic { margin-top: 12px; }
+.el-dbs { display: flex; flex-wrap: wrap; gap: 14px 44px; margin-top: 12px; } .el-dbs .el-small { margin-top: 6px; }
+@media (max-width: 760px) {
+  .el-big { font-size: 22px; } .el-tank { height: 240px; } .el-wide { max-width: none; flex-basis: 100%; } .el-line { min-height: 60px; }
+  .el-input { height: 50px; } .el-input .ln { height: 21px; } .el-input .name { font-size: 13px; }
+  .el-claims { grid-template-columns: minmax(0, 1fr); } .el-claim { padding-bottom: 2px; } .el-strip { border-top: 0; } .el-second { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+}

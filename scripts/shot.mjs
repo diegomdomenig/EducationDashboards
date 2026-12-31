@@ -8,7 +8,7 @@ const target = args.find(a => !a.startsWith('--') && a !== topic)
 if (!target) { console.error('usage: npm run shot -- <lesson-id> [--dark] [--mobile]'); process.exit(1) }
 const path = target.startsWith('/') ? target : `/${topic}/${target}`, base = process.env.BASE ?? 'http://localhost:5199'
 const variant = `${flag('--mobile') ? 'mobile' : 'desktop'}-${flag('--dark') ? 'dark' : 'light'}`
-const dir = `.shots/${target.replace(/\//g, '_')}/${variant}`
+const dir = `.shots/${target.replace(/[^\w.-]/g, '_')}/${variant}`
 rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true })
 const browser = await openBrowser()
 const page = await browser.newPage({ viewport: flag('--mobile') ? { width: 390, height: 844 } : { width: 1440, height: 1000 }, deviceScaleFactor: 1 })

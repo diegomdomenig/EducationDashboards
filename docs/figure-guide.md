@@ -4,7 +4,7 @@ Figures carry much of the teaching. A lesson has 4 to 7 of them, and should be w
 
 ## What makes a figure worth having
 - It shows a mechanism, a quantity or a trade-off that is harder to grasp in prose. If one sentence does the job, write the sentence.
-- Prefer figures the reader can operate: change a parameter and see the consequence *computed*, not faked. Run the real calculation in the browser where it is small enough (softmax, BPE merges, a tiny bandit or policy-gradient loop, scaling-law fits, memory arithmetic, KL between small distributions).
+- Prefer figures the reader can operate: change a parameter and see the consequence *computed*, not faked. Run the real calculation in the browser where it is small enough (softmax, BPE merges, a tiny bandit or policy-gradient loop, scaling-law fits, memory arithmetic, KL between small distributions). For system design: queues under load, cache hit rates, consistent hashing, replication lag, retries and overload, interleavings of two transactions, cost arithmetic.
 - Interaction must answer a question. The caption tells the reader what to try and what to notice.
 - The initial state is already informative without touching anything.
 - **Vary the forms** across a lesson: a live simulation, a stepped diagram, a data chart from a paper, an annotated real example (actual token text, an actual reward trace), a spatial or matrix view, a side-by-side comparison. No lesson should be a run of boxes and arrows, and no two consecutive figures should have the same form.
@@ -49,5 +49,8 @@ Read `src/ui/*.tsx` for exact props and `docs/example-lesson/` for usage.
 
 `d3`, `motion/react`, `three`, `lucide-react` can be imported directly. Do not edit `src/ui` or any file outside your lesson's folder; lesson-specific pieces live in the lesson's `figures/`.
 
+### Shared by the system design lessons
+The queue simulator, the message lanes and the Balcony map live in `src/topics/system-design/shared/`, each with a `README.md`. When an outline names one, import and configure it. Do not rebuild or edit it; report what it lacks.
+
 ## Always look at it
-`npm run shot -- <lesson-id>` (also `--dark`, `--mobile`) screenshots every figure and the page from the dev server on port 5199 into `.shots/`, and reports errors, overlap and overflow. Open the images. For interactive states, drive the page with a short script that starts its browser with `openBrowser()` from `scripts/browser.mjs` (never launch Playwright directly: at most two browsers may run at once on this machine) and always closes it, and look at at least one changed state of each interactive figure.
+`npm run shot -- <lesson-id>` (also `--dark`, `--mobile`) screenshots every figure and the page from the dev server on port 5199 into `.shots/`, and reports errors, overlap and overflow. Open the images. For interactive states, drive the page with a short script that starts its browser with `openBrowser()` from `scripts/browser.mjs` (never launch Playwright directly: it limits how many browsers run at once) and always closes it, and look at at least one changed state of each interactive figure.

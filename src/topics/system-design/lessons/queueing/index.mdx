@@ -1,0 +1,192 @@
+import { FourPatterns } from './figures/FourPatterns'
+import { LiveQueue } from './figures/LiveQueue'
+import { SharedLine } from './figures/SharedLine'
+import { LateWarning } from './figures/LateWarning'
+import { TwoStops } from './figures/TwoStops'
+import { TenMinutes } from './figures/TenMinutes'
+
+In March, one server process on Balcony's machine receives 14 requests a second and answers them in 167 ms on average. In June it receives 19 a second, about a third more, and the average answer takes a full second. No code has changed and nothing is broken. The process could finish 20 requests a second, so even in June it has idle moments.
+
+Each request still needs the same 50 ms of work. The other 950 ms are spent waiting. In March the waiting was 117 ms. Where does so much of it come from, when the traffic grew by a third and there is still room? (Balcony's figures are illustrative. They are calculated from a model that this lesson explains.)
+
+## A worker that is idle a third of the time still has a queue
+
+Take the smallest case: one process on one processor core, which finishes one request before it starts the next. Anything that handles work in this way is a <Term id="worker">worker</Term>.
+
+In March, 14 requests arrive each second and each needs 0.05 seconds of work. That makes 0.7 seconds of work per second, so the worker is busy 70% of the time. This share is its <Term id="utilization">utilization</Term>. For the remaining 30% it has nothing to do.
+
+<Check q="The worker is idle 30% of the time. Can a request still find others waiting ahead of it?">
+
+Yes. The idle time may come a second later, when this request has already waited. Being free on average does not mean being free at the moment somebody arrives.
+
+</Check>
+
+Suppose a request came exactly every 71 ms and took exactly 50 ms. Each would find the worker free. The rate could rise all the way to 20 a second and nobody would wait.
+
+Visitors do not coordinate like this. One gap between two requests is 5 ms and another is 300 ms. When two requests come 5 ms apart, the second finds the worker busy and has to stand in a <Term id="waiting-queue">queue</Term> for 45 ms. The worker may then be idle for the next 300 ms, but that cannot shorten a wait that is already over. Nor can the worker use the pause to get ahead, because the next request has not arrived yet.
+
+**Idle time cannot be saved for later.** A worker can fall behind, and it can never build up a lead. All the waiting in this lesson follows from that.
+
+<FourPatterns />
+
+With random arrivals alone the average rises from 50 ms to 108 ms. If requests also differ in size, some short and some long, it is 167 ms. That is Balcony's process in March: 50 ms of work and 117 ms of waiting. If the same requests come in groups of five, it is 500 ms. Groups are ordinary on the web, because opening one page often makes the browser ask for several things at once.
+
+## Halve the idle time and the delay doubles
+
+A line shrinks only through spare capacity. While 14 requests arrive each second and 20 can be finished, a line that has formed shrinks by 6 a second. At 19 a second it shrinks by 1. Bunches of requests arrive as they always did, but each takes about six times as long to clear, and the next bunch often lands before the last one is gone. So the delay should depend on the spare capacity that is left.
+
+For the third strip above, with random arrivals and uneven requests, the average can be calculated exactly. This is the standard simplified model of a queue. One worker serves one line of any length, requests arrive independently of each other, and their sizes are random, with many short ones and a few long ones. In the long run the average time per request, waiting included, is
+
+$$
+T = \frac{S}{1 - \rho}
+$$
+
+where $S$ is the time for the work itself and $\rho$ is the utilization. In words: *the time a request takes is the time for its own work, divided by the share of time the worker is idle.* In March the idle share is 0.3, and 50 ms divided by 0.3 is 167 ms. In June it is 0.05, and 50 ms divided by 0.05 is one second. That is the whole of the change from March to June.
+
+<Check q="A worker goes from 90% busy to 95% busy. What happens to the average time per request?">
+
+It doubles, from 500 ms to 1 second. The busy share has hardly changed, but the idle share has halved from 10% to 5%.
+
+</Check>
+
+Going from 95% to 99% leaves a fifth of the idle time, so the average becomes five times as long: 5 seconds.
+
+The curve in the next figure is this formula. The line of requests and its history come from a simulation of the same worker, so you can compare what the formula predicts for the long run with what a few minutes of traffic do.
+
+<LiveQueue />
+
+The formula also gives the number of requests inside. <Term id="requests-in-progress">Requests in progress</Term> are the arrival rate times the time each takes (<LessonLink id="latency-throughput" />). At 90% busy that is 18 a second × 0.5 seconds, so 9 requests are waiting or being worked on. At 99% it is 19.8 a second × 5 seconds, which is 99 requests.
+
+The average hides the worst waits. In this model one request in a hundred takes more than 4.6 times the average, at any load. Suppose visitors start to complain at one second. The average reaches that at 95% busy, but the slowest hundredth is already there at 77%. Marc Brooker, an engineer at Amazon Web Services who [works through the same model](https://brooker.co.za/blog/2021/08/05/utilization.html), reports the same from practice: he calls the slowest requests a good early sign of approaching overload.
+
+Models like this one come from telephone networks. The Copenhagen Telephone Company hired the mathematician Agner Krarup Erlang in 1908 to study how long callers wait for a connection, and in 1917 he published [formulas for the waiting time](https://mathshistory.st-andrews.ac.uk/Biographies/Erlang/) that telephone companies in many countries adopted.
+
+<Deeper title="Where the formula comes from">
+
+A new request must wait for everyone ahead of it, then do its own work. If it finds $N$ requests inside on average, and each needs $S$ on average, then $T = N S + S$.
+
+Two steps in this are easy to miss. Because arrivals are independent of the state of the line, a new request finds the long-run average number inside. Requests arriving in groups would find more, and evenly spaced ones fewer. And one might expect the request being worked on to need less than $S$, since part of it is done. With this kind of random size it does not: a request that has already run for long is probably one of the long ones, and the two effects cancel exactly.
+
+$N$ is itself the arrival rate, written $\lambda$, times the time each request takes: $N = \lambda T$. So $T = \lambda T S + S$. Since $\lambda S$ is the utilization $\rho$, this is $T = \rho T + S$, and solving for $T$ gives $S/(1-\rho)$.
+
+The delay appears on both sides. Slower answers mean more requests inside, and more requests inside mean slower answers. Close to full, that loop dominates.
+
+</Deeper>
+
+## One slow request makes many people wait
+
+The first figure showed that uneven sizes add waiting. How much they add depends on how uneven they are.
+
+At 90% busy the formula gave 500 ms, for requests of random size. If every request takes exactly 50 ms, the average is only 275 ms. Now let nine requests in ten take 10 ms and the tenth 410 ms. The mean is still 50 ms, and the utilization graph looks the same. But the slow tenth makes up 41 of every 50 ms of work. Whoever arrives while the worker is busy usually finds it in the middle of a slow request, with others already held up behind it. The average time is now about 1.6 seconds.
+
+Redis, a widely used store that keeps its data in memory, has this problem. It runs commands [one at a time](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/), which works because an ordinary command usually needs less than a microsecond of processing. One command, `KEYS`, searches through every name in the store. On a million names that takes [about 40 ms on an entry-level laptop](https://redis.io/docs/latest/commands/keys/), and every other client waits until it is done. In Redis's own [benchmark examples](https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/), run on other machines, one server answers roughly 70,000 to 180,000 simple commands a second. At that rate 40 ms is the time of several thousand of them. The Redis manual calls such slow commands a very common source of delay and advises against using `KEYS` in regular application code.
+
+Balcony's equivalent is a sales report that takes several seconds and shares its workers with the event pages. The usual cure is to give slow work its own workers, which <LessonLink id="queues" /> and <LessonLink id="timeouts" /> take up.
+
+<Note kind="caveat" title="when workers take turns">
+
+This section assumes that a worker finishes what it started. A processor core can also switch rapidly between several requests, giving each a small slice of time in turn. A short request then finishes after a few slices and does not wait for a long one to end. This adds no capacity, so the steep rise near full remains.
+
+</Note>
+
+## Sharing one line keeps many workers fast
+
+Real servers have more than one core. Take 16 workers and enough traffic to keep them 90% busy, 288 requests a second. It now matters where a request waits.
+
+One arrangement gives each worker its own line and sends every request to one of them at random. That is the one-worker queue sixteen times over, and the average is 500 ms, as before. The other arrangement keeps a single line, from which any worker that becomes free takes the next request. The average is then 68 ms, with the same workers and the same requests.
+
+<SharedLine />
+
+In separate lines, idle time and waiting exist side by side. The previous sections had no cure for idle time that comes at the wrong moment. A shared line has one: if this worker is not free now, another one may be. A request waits only when all 16 are busy at once, which is the case for 59% of arrivals. Even then the line moves quickly, because with 16 workers on 50 ms requests one finishes about every 3 ms. There are usually others ahead, so those who have to wait at all wait 31 ms on average. With a single worker, those who have to wait do so for 500 ms on average.
+
+The effect grows with the group. At 90% busy, 96 workers on one line average 51 ms, almost no waiting at all.
+
+So "70% busy" says little by itself. With one worker the average time is 167 ms, more than three times the work. With 16 on a shared line it is 51 ms. To judge a utilization figure you need to know how many workers share the line behind it.
+
+Sharing has a condition: any free worker must be able to take the next request. Processes on one machine can be set up that way. Separate machines do not share a line by themselves, which is the problem of <LessonLink id="load-balancing" />.
+
+## Some lines will always have one worker
+
+A system with hundreds of cores still contains places where only one thing can happen at a time. Redis is one. Another is a row in the database that every request has to lock.
+
+Take a standing show, where every purchase locks the row that counts the places left (<LessonLink id="concurrency" />). While one purchase holds it, the others wait. The row behaves like a worker, and the time the lock is held is its work. If that is 50 ms on average, no more than 20 purchases a second can pass, whatever the servers can do. At 18 a second the row is 90% busy, and by the one-worker formula each purchase spends about half a second there. So about 9 purchases are at the row at any moment, and each also occupies the server process that is handling it.
+
+A graph of processor use will not show this. A process that waits for a lock or for an answer is occupied while its processor core has nothing to do. When something is slow and the servers look relaxed, look for the resource with the fewest workers as well as for the busiest one, and count how many processes are occupied. <LessonLink id="timeouts" /> shows how such waiting can use up every process a server has.
+
+## A large group gives little warning
+
+A shared line moves the steep part of the curve to the right. Full stays where it was, at 100%. There is therefore less room between the point where delay starts to show and the point where the system can no longer keep up.
+
+Suppose a team notices trouble when the average reaches 75 ms, half as much again as the work. A single worker gets there at 33% busy, and traffic can still triple. With 16 workers it happens at 92%, and with 96 at 98%.
+
+<LateWarning />
+
+A flat response-time graph is therefore weak evidence that a large group has room. With 96 workers the average is 50 ms at 50% busy and 55 ms at 95%. The slowest requests give little more warning here, because in a large group most of them are slow through their own size and not through waiting. For such a group, watch utilization as well, and decide in advance how high it may go.
+
+## Headroom is paid for before it is needed
+
+Capacity kept unused on purpose is called <Term id="headroom">headroom</Term>. To see what it buys, look ahead to Balcony after a year of growth: a million visits a day and 1,150 requests a second at peak. At 50 ms each, that is 57.5 cores' worth of work.
+
+With 64 cores on one line they would be 90% busy, and the model still predicts an average of 52 ms. That looks fine. But 64 cores can finish 1,280 requests a second, and the estimates in <LessonLink id="estimating-load" /> were too rough to rule out more than that at peak.
+
+With 90 cores they are 64% busy, and the average is 50 ms. For its 26 extra cores Balcony gets 2 ms. The other gain is margin. 90 cores can finish 1,800 requests a second, so traffic can be 56% above the estimate before the line stops settling. With 64 cores it could be 11% above. That margin covers three things the average leaves out:
+
+- the estimate may be wrong;
+- requests come in bunches;
+- a machine may be missing, because it failed or is being updated.
+
+For a one-worker line the reason is simpler. There, the margin is what keeps the ordinary wait short.
+
+How much is enough? Between 65% and 70% busy at peak is a common habit, and it is not a derived result. Brendan Gregg, the author of a widely used checklist for finding performance problems, says that utilization beyond 70% [can begin to be a problem](https://www.brendangregg.com/usemethod.html), partly because the figure is an average. He describes a customer whose monitoring never showed the processors above 80%. The tool reported five-minute averages, and within them the processors were at 100% for seconds at a time. During those seconds a queue forms. So a utilization figure needs its period as well as its number of workers.
+
+A large group that has been measured can be run closer to its limit. Facebook first tested single web servers, to find how many requests a second each could answer with little delay. Multiplied by the number of servers, that gave the capacity a whole group should have. Then it steered more and more real users to one group, and stopped when the slowest 1% of answers or the error rate went past a limit. The first tests stopped at about 70% of the calculated capacity. By 2016, after about three years of finding and fixing what stopped them, they [routinely exceeded 90%](https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan). These are shares of a request rate that already allows for delay, not of processor time, so they cannot be compared directly with the 70% above. What carries over is that measuring removes part of the uncertainty that headroom has to cover.
+
+Some work needs little headroom. Nobody waits for a report made overnight, so the workers that make it can run at nearly 100%.
+
+## Fix one queue and the next one appears
+
+Most requests pass through several resources, each with its own workers and its own line. The one that fills first is the <Term id="bottleneck">bottleneck</Term>, and it limits the whole system.
+
+In one of Facebook's tests, answers became too slow before the web servers reached their calculated capacity. The share of each answer's time spent on the cache, a separate store that the servers read from, had risen from about 15% to about 40%. The cache as a whole was not the problem. A few of its machines held much of the most popular data and had run out of processor time. Spreading the data more evenly fixed it.
+
+A calculated example shows how the bottleneck moves. Suppose every Balcony request needs 50 ms on a server core and then 20 ms from one of the database's workers. Assume the core is free for other requests while this one is at the database. (That takes more processes than cores, since a process that waits for the answer stays occupied.) Sixteen cores can then finish 320 requests a second. Eight database workers can finish 400.
+
+<TwoStops />
+
+At 300 a second a request waits 37 ms for a core and 4 ms for the database. The cores are the problem, so Balcony doubles them to 32. Traffic grows to 380. The wait for a core is gone, and the wait for the database is 42 ms, because the database is now 95% busy.
+
+Doubling the cores raised the limit from 320 to 400, where one might have expected 640. The money was not wasted, but the next purchase of cores would be. Before enlarging a part, ask which one fills next and how far away that is.
+
+## Past full, the line never settles
+
+Everything so far assumed that less work arrives than can be done. Above 100% there is no long-run average to calculate. If one worker finishes 20 requests a second and 22 arrive, the line grows by 2 every second for as long as that lasts.
+
+After ten minutes 1,200 requests are waiting. At 20 a second, whoever joins the line then waits a full minute. Traffic was only 10% over capacity, yet every visitor waits, and each one longer than the one before.
+
+<TenMinutes />
+
+When traffic returns to 14 a second the trouble is not over. The line shrinks at 6 a second and takes another 200 seconds to clear. If the usual traffic were 19, with 1 a second to spare, clearing it would take 20 minutes. This is one more thing headroom pays for: recovery.
+
+The calculation assumes patient visitors. Real ones reload the page, which adds a request to the line while the old one is still in it. A slow system can create its own traffic in this way and stay slow (<LessonLink id="retry-storms" />). A line without a limit also never tells anyone to go away, and whether it should is the subject of <LessonLink id="overload" />.
+
+## Reading a number like "80% busy"
+
+The model is a simplification. Its arrivals are independent, while real ones come in groups. Real request sizes are often more uneven than its random ones. Both make waiting longer than calculated, so use it for the shape of the curve, which real systems share, and not to forecast milliseconds.
+
+<Note kind="key">
+
+Delay depends on the spare capacity that is left, and it grows steeply as that runs out. To know what "80% busy" means, ask how many workers share the line, how uneven the work is, over what period the figure was averaged, and which resource will fill first.
+
+</Note>
+
+For Balcony, the answer to a slow June is more workers on a shared line, with headroom. By the time it has a million visits a day, that means about 90 cores. Balcony has one machine, much smaller than that. It can move to a bigger one or add a second, and <LessonLink id="stateless-servers">the next lesson</LessonLink> begins with why the second is harder than it sounds.
+
+<Sources items={[
+  { title: 'Latency Sneaks Up On You', by: 'Marc Brooker', year: 2021, url: 'https://brooker.co.za/blog/2021/08/05/utilization.html', note: 'The one-worker model in a page, and the case for watching the slowest requests.' },
+  { title: 'Queueing', by: 'Sam Rose', year: 2024, url: 'https://encore.dev/blog/queueing', note: 'Animated queues that fill, refuse and serve in different orders. Continues where the last section stops.' },
+  { title: 'The USE Method', by: 'Brendan Gregg', url: 'https://www.brendangregg.com/usemethod.html', note: 'A checklist for finding the resource that is full, the 70% remark, and the averages that hid bursts at 100%.' },
+  { title: 'Kraken: Leveraging Live Traffic Tests to Identify and Resolve Resource Utilization Bottlenecks in Large Scale Web Services', by: 'Veeraraghavan et al., Facebook', year: 2016, url: 'https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan', note: 'Loading live systems until something gives way, and what gave way.' },
+  { title: 'Diagnosing latency issues', by: 'Redis documentation', url: 'https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/', note: 'What it means in practice to have one worker.' },
+  { title: 'Redis benchmark', by: 'Redis documentation', url: 'https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/', note: 'Commands per second on several machines, and what changes the figure.' },
+  { title: 'Agner Krarup Erlang', by: 'MacTutor History of Mathematics', url: 'https://mathshistory.st-andrews.ac.uk/Biographies/Erlang/', note: 'The telephone engineer’s problem behind the models.' },
+]} />

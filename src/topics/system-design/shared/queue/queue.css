@@ -1,0 +1,12 @@
+.qs-canvas { display: block; width: 100%; }
+.qs-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 36px; align-items: start; } .qs-split > * { min-width: 0; }
+@media (max-width: 760px) { .qs-split { grid-template-columns: minmax(0, 1fr); } }
+.qs-read { display: flex; flex-wrap: wrap; gap: 14px 30px; margin: 0; } .qs-read > div { display: grid; gap: 1px; min-width: 84px; }
+.qs-read dt { font-size: 13px; line-height: 1.35; color: var(--ink-2); max-width: 21ch; } .qs-read dd { margin: 0; order: -1; font-size: 20px; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; font-variant-numeric: tabular-nums; } .qs-read .big dd { font-size: 32px; line-height: 1.1; letter-spacing: -.025em; } .qs-read small { font-size: .62em; font-weight: 550; color: var(--ink-2); margin-left: .25em; letter-spacing: 0; }
+.qs-read i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+.qs-key { display: flex; flex-wrap: wrap; gap: 5px 18px; font-size: 13.5px; color: var(--ink-2); margin: 0 0 10px; padding: 0; list-style: none; } .qs-key li { display: flex; align-items: center; gap: 7px; margin: 0; }
+.qs-key i { width: 13px; height: 13px; border-radius: 4px; border: 1.5px solid var(--c); background: var(--c); } .qs-key .dot { border-radius: 50%; } .qs-key .faded { background: color-mix(in oklab, var(--c) 14%, transparent); border-color: color-mix(in oklab, var(--c) 45%, transparent); } .qs-key .wait { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 5px); } .qs-key .idle { background: var(--sunken); border-color: var(--line-2); }
+.qs-cursor { position: absolute; left: -9px; top: -11px; width: calc(100% + 18px); height: 22px; margin: 0; appearance: none; background: none; pointer-events: auto; cursor: ew-resize; }
+.qs-cursor::-webkit-slider-runnable-track { background: none; } .qs-cursor::-moz-range-track { background: none; }
+.qs-cursor::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 5px solid var(--accent); box-shadow: 0 1px 4px rgb(0 0 0 / .2); } .qs-cursor::-moz-range-thumb { box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 5px solid var(--accent); }
+.qs-speed { font-size: 13.5px; color: var(--ink-2); align-self: center; }

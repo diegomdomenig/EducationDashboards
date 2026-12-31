@@ -1,0 +1,169 @@
+import { CutThePower } from './figures/CutThePower'
+import { HowFar } from './figures/HowFar'
+import { LogAhead } from './figures/LogAhead'
+import { TwoSurfaces } from './figures/TwoSurfaces'
+
+The power fails while Balcony's database is storing Ana's ticket for seat 14C. The ticket is one new row, and it changes three pages: one of the tickets table, one of the index on ticket id and one of the index on `order_id`. The first page has reached the disk. The other two have not.
+
+When the machine starts again, the ticket is in the table. Ana's order page, which finds tickets through the index, shows an order with no ticket in it. It could have been worse. Had the server answered "saved" before it wrote anything, Ana would hold a confirmation for a ticket that never existed.
+
+So a server needs to know what must already be true at the moment it says "saved". This lesson works out the answer that nearly all databases have settled on, and how it also allows them to repair themselves after a crash.
+
+## Three pages cannot change at one instant
+
+A disk is slow compared with memory, so a database changes pages in memory and copies them to disk afterwards. Memory is empty after a power cut, and only <Term id="durable-storage">durable storage</Term> keeps its contents. Every change therefore has to make the journey from one to the other, and the three pages make it one after another. The power can fail between any two of them.
+
+No order of the three is safe. If the table goes first, a crash can leave a row that no index finds. If an index goes first, it can leave an entry that points at nothing. Nor does the database notice when it starts again, because a page carries no sign that another page should have changed with it.
+
+Even one page is not safe. PostgreSQL writes pages of 8,192 bytes, while disks are commonly divided into sectors of 512 bytes, so one page is 16 sectors. A power cut in the middle [can leave some of them new and the rest old](https://www.postgresql.org/docs/current/wal-reliability.html).
+
+One part of the problem can be solved by patience. If the server replies only after all three pages are on disk, nobody is ever told something false. But the damaged pages remain possible, and every buyer now waits for three writes in three different places.
+
+## Write the intention first, in one place
+
+Three scattered pages cannot be made safe together. One short piece of text at the end of one file can. So the database first writes down what it is about to do:
+
+1. It changes the three pages in memory.
+2. It adds three records to a file called the log: "add this row to this page", "add this entry to that page", "add this entry to that one". After them comes a fourth, very small one, the *commit record*, which says that the change is complete.
+3. It forces the log onto the disk and waits until that is done. This is called a <Term id="flush">flush</Term>.
+4. It replies "saved".
+5. It writes the three pages at some convenient time, seconds or minutes later.
+
+A file used in this way is a <Term id="write-ahead-log">write-ahead log</Term>. New records go at the end, and old ones are never edited. The name states its one strict rule: a changed page may go to disk [only after the log records that describe the change](https://www.postgresql.org/docs/current/wal-intro.html). If a page went first and the power failed, the disk would hold part of a change, with nothing to say what the rest was.
+
+<Check q="The log is on disk, with its commit record. None of the three pages has been written. The power fails. Is the ticket lost?">
+
+No. The log says exactly what to add and where. On restart the database reads the records and makes the three changes. The pages in memory are gone, and nothing was in them that the log does not have.
+
+</Check>
+
+It may look as if the original problem has only moved. A log can be half-written too. The difference is that a half-written log is easy to recognize and harmless to ignore. Each record carries a checksum, a number calculated from its contents. When the database starts again it reads the log from old to new and stops at the first record whose checksum does not fit. A commit record counts only if it is reached, so everything before it must be intact. If it is not reached, the change does not count. Nobody has been told "saved", so no promise is broken.
+
+**Whether the ticket exists now depends on one small record.** Before, it depended on three pages in three places. The moment that record is safely on disk is the <Term id="commit">commit</Term>. Jim Gray, who did much to work out these rules, put it this way in 1981: commit "is signaled by [writing the commit record to the log](https://jimgray.azurewebsites.net/papers/thetransactionconcept.pdf)".
+
+In the figure you can cut the power after any step. It opens on the damage from the start of this lesson.
+
+<CutThePower />
+
+Without the log, a cut after the first or second page write leaves the table and its indexes in disagreement. Replying early adds a second kind of harm: Ana is told "saved" and there is no ticket. With the log and the reply in its proper place, no cut gives a damaged table or a false "saved".
+
+One outcome may still look wrong. If the power fails after the flush and before the reply, the ticket exists and Ana has not heard about it. The database has kept its promise, since it never told her anything untrue. What she should do next is a separate problem, the lost reply of <LessonLink id="request-path" />, and <LessonLink id="idempotency" /> deals with it.
+
+### Writing everything twice is faster
+
+Every change is now written once to the log and again to its page. Yet the buyer waits for less than before. The pages lie in different places, while the log is one file that grows at its end. On the spinning disks for which databases were first built, moving to another place was the slow part: a paper from the mid-1990s reckons with [about 40 such accesses a second](https://www.cs.umb.edu/~poneil/lsmtree.pdf) for one disk. Solid-state drives have no moving parts and are far faster at this, but one short write is usually still quicker than three whole pages.
+
+The page writes also shrink in number. Page 227 of the tickets table may receive forty tickets before it is copied to disk, and then one copy covers them all.
+
+<Deeper title="One flush can serve many buyers">
+
+Suppose a flush takes 10 ms (an illustrative figure). If each change needs a flush of its own, and they happen one after another, the database can confirm at most 100 changes a second.
+
+While one flush is under way, though, the records of other changes collect behind it. The next flush takes all of them to disk together. If 50 are waiting each time, the same disk confirms 5,000 changes a second, and each one is as safe as before. PostgreSQL's documentation [describes the effect](https://www.postgresql.org/docs/current/wal-intro.html): with many small changes at once, one flush may be enough for many of them. This is why a database can confirm far more changes a second than its disk can perform flushes.
+
+</Deeper>
+
+## What "committed" promises
+
+"Written to disk" is a less certain phrase than it sounds. A record on its way to the disk stops at several places. It starts in the database's own memory. When the program "writes" it to a file, it usually gets no further than memory held by the operating system, which will pass it on when it suits. The drive may then hold it in a small memory of its own before storing it for good. Only a flush asks for the whole distance.
+
+The database can say "saved" at any of these points. An earlier reply is a faster one, and it leaves more ways to lose what was promised. The figure compares four real settings.
+
+PostgreSQL waits for the flush unless told otherwise. Its *asynchronous commit* setting replies first and leaves the flush to a background task, which by default runs every 200 ms. A crash can take up to [three of those intervals](https://www.postgresql.org/docs/current/wal-async-commit.html), so about 0.6 seconds of confirmed changes.
+
+Redis, a store that works in memory, can keep a log on disk and by default [flushes it once a second](https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/). SQLite is a small database that runs inside other programs, and here the platform matters. On a Mac an ordinary flush stops at the drive, as [Apple's manual warns](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html), and SQLite [leaves the stronger request switched off](https://www.sqlite.org/pragma.html#pragma_fullfsync) unless asked. PostgreSQL on a Mac also needs [a setting changed](https://www.postgresql.org/docs/current/wal-reliability.html) before its flush goes all the way.
+
+<HowFar />
+
+In PostgreSQL, replying before the flush can lose the latest changes and does no other damage. After the crash the log is replayed in order up to the point where it ends, so the tables are consistent and nothing is half-done.
+
+That can be a sensible choice. A counter of page views may lose half a second of views and nobody is harmed. A ticket may not. PostgreSQL allows the choice for each change separately, so Balcony can have both. For any store that holds something you care about, find out which of these points its "saved" refers to. The default is not always the last one.
+
+The last step also depends on an honest answer from below. PostgreSQL's manual warns that many solid-state drives [ignore the request to flush by default](https://www.postgresql.org/docs/current/wal-reliability.html), and it names a tool that tests for this. The operating system can mislead too. In 2018 PostgreSQL's developers learned that when a flush failed, some operating systems, Linux among them, reported the failure once and then [threw away or forgot the unwritten data](https://wiki.postgresql.org/wiki/Fsync_Errors). A database that tried the flush again was told that all was well. For years PostgreSQL had relied on such an answer. It now treats a failed flush as a crash: it stops at once and recovers from its log. MySQL and MongoDB made similar changes.
+
+Any program that keeps data in files faces the same problem, and storage software itself gets it wrong. In 2014 researchers examined how 11 widely used systems, among them several databases and Git, updated their files, and found [60 places where a crash at the wrong moment could do harm](https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai). When a design keeps important data in files that it writes itself, ask what a power cut between two of those writes would leave.
+
+There is one thing "committed" does not cover. The record is safe on *this* disk. If the disk or the whole machine is destroyed, the log goes with it. Protection against that needs a second machine (<LessonLink id="replication" />).
+
+## After a crash, read the log and catch up
+
+Suppose the database has run for an hour and the power fails. Thousands of changes were confirmed. Some of the pages they touched have been copied to disk since, and others were still waiting in memory. Which are which?
+
+A central list would be one more thing to keep on disk in step with the pages, and a crash could leave it wrong. Instead, each page records how far it has got. Log records are numbered by their position, and every page carries [the position of the last record applied to it](https://www.postgresql.org/docs/current/storage-page-layout.html). When the page is copied to disk, the number goes along.
+
+Recovery is then a single pass over the log, from old to new. For each record the database looks at the page it belongs to. If the page's number is lower, the change is missing, so it is applied and the number moves up. If the number is the same or higher, the page already has the change and the record is skipped. This is called <Term id="replay">replay</Term>.
+
+The number on a page says nothing about commits. A page may have been copied to disk with a change whose commit record never got there, and many databases replay such changes along with the rest (the first figure leaves them out). They still do not count. How the database disregards them is shown in <LessonLink id="transactions" />.
+
+<Check q="The power fails again in the middle of the replay. Has anything been damaged?">
+
+No. The log is only read, so it is still complete. Any pages that were caught up and copied to disk carry higher numbers, and the second replay skips what they already have.
+
+</Check>
+
+Left alone, the log would grow for ever, and replay would start at the first ticket ever sold. So at intervals the database copies all the changed pages to disk and then notes the position in the log up to which everything has been copied. That is a <Term id="checkpoint">checkpoint</Term>. Replay starts there, and recovery no longer needs the older part of the log.
+
+In the next figure, position in the log runs from left to right, and each row is one page. The bar shows how much of the log the page on disk already contains. Most bars end at the last checkpoint. A few run past it, because the database sometimes copies a page early to make room in memory. A dot beyond the end of its bar is a change that exists only in memory and in the log.
+
+<LogAhead />
+
+The spacing of checkpoints is a trade. If they are far apart, a page that changes often is copied once for many changes, but a crash can leave a long stretch to replay. If they are close together, recovery is quick and the disk is kept busy with copying. The figure shows a crash at the worst moment, just before the next checkpoint was due. A crash right after one would leave almost nothing to read.
+
+PostgreSQL by default makes a checkpoint [every five minutes, or sooner if the log is about to reach 1 GB](https://www.postgresql.org/docs/current/wal-configuration.html). The amount of log written since the last checkpoint is the number to watch, because it says how much work a restart would have to do now.
+
+**The half-written page** from earlier needs one more precaution. Its first sectors may hold the new number while the rest is still old, and replay would wrongly skip it. PostgreSQL therefore puts [a copy of the whole page](https://www.postgresql.org/docs/current/wal-reliability.html) into the log the first time the page changes after a checkpoint. Replay begins that page from the copy, whatever state the disk was left in, and applies the later records on top. These copies make the log larger just after each checkpoint, which is a second reason not to make checkpoints too often. MySQL's usual storage reaches the same end by [writing each page twice](https://www.vldb.org/pvldb/vol13/p3217-matsunobu.pdf), first to a spare place and then to its own, so that one of the two is always whole.
+
+**The log is the authority, and the tables follow it.** After a crash, whatever the log says happened is made true in the tables. So the tables are a convenient form of the log up to some position, and two later ideas follow. Send the log to another machine, and it can build the same tables (<LessonLink id="replication" />). Keep an old copy of the tables and all the log since, and you can rebuild the data as it stood at a moment of your choice (<LessonLink id="backups-recovery" />).
+
+## Pay when writing, or pay when reading
+
+The log made writing cheap by only ever adding to the end. Tables and indexes are changed in place: to add an entry, the database rewrites the page that holds it. In the <Term id="b-tree">B-tree</Term> of <LessonLink id="indexes" /> it cannot even choose the page, because every entry has one correct place.
+
+In the mid-1990s Patrick O'Neil and his colleagues [worked through a bank](https://www.cs.umb.edu/~poneil/lsmtree.pdf) where this hurts. It handles 1,000 payments a second. Each payment changes the balance of a random account, which costs one disk read and one disk write. At 40 accesses a second per disk, that takes 50 disks. The bank also adds each payment to a history table, and wants to look up the recent payments of one account. That needs an index sorted by account. Each new entry belongs on a random page of the index, so it costs another read and another write. One index requires 50 more disks.
+
+Their answer was to stop putting each entry in its place at once:
+
+- New entries collect in memory, kept in sorted order.
+- When there are enough, they are written out together as one sorted file, which is never edited again.
+- Each file is one more place to search, so in the background several files are merged into one larger sorted file and the old ones are deleted. This is <Term id="compaction">compaction</Term>.
+
+The design is called a <Term id="lsm-tree">log-structured merge tree</Term>, or LSM. RocksDB and Cassandra are built this way. It needs a write-ahead log as much as a B-tree does, since the entries collected in memory would vanish in a crash.
+
+It saves in two ways. Many small changes share each page that is written, and pages are written in long unbroken runs. The price is paid by whoever reads. A key may be in memory or in any of the files, so a search may have to look in several places. A changed entry is a newer entry in a newer file, and the old one takes up space until a merge drops it.
+
+In the next figure both designs already hold 4,096 entries, and the same 1,024 new ones arrive in random order. A page holds 16 entries, and each design writes to disk after every 64. The log is left out of both. So are the small filters with which real systems rule out most files without opening them.
+
+<TwoSurfaces />
+
+The figure opens after 960 new entries. The B-tree has written 967 pages in 759 separate places, because almost every new entry lands on a different page. The LSM has written 108 pages as 18 unbroken files. It pays when it reads: a search may have to try seven files, where the B-tree reads one page. At 1,024 entries a merge brings the seven files down to two, and the extra writing raises the LSM's count to 192 pages.
+
+Merging is not free either, because it writes the same entry again each time. How often depends on how eagerly files are merged. In the figure each new entry has been written three times by the end. The RocksDB guide works through a database of 500 GB with a different style of merging, which leaves fewer files to search, and arrives at [about 33 bytes written for each byte stored](https://github.com/meta/rocksdb/wiki/RocksDB-Tuning-Guide). A B-tree that rewrites an 8,192-byte page for one 200-byte row writes about 40 bytes for each byte. It writes more when the entry is small, as index entries are, or when each page is written twice, and less when several changes share the page. So the difference depends on the workload and the settings, and it is best measured on your own data.
+
+Facebook did measure. In 2017 it finished moving the database behind its social network from a B-tree store to one built on RocksDB. By its engineers' account, the bytes written to disk [fell by 75% and the space used by 62%](https://www.vldb.org/pvldb/vol13/p3217-matsunobu.pdf), and it needed less than half as many servers. Part of the saving in space came from better compression. Beforehand it was unclear whether such a store could cope with Facebook's reads, and the engineers added features to RocksDB to speed them up. It also helped that a separate store in memory answered most reads before they reached this database.
+
+Both designs put off work, and work put off has to be done while buyers are waiting. A B-tree database has its checkpoints. An LSM has its merges, and if they fall behind, the files pile up and reads slow down, so RocksDB [holds new writes back](https://github.com/meta/rocksdb/wiki/Write-Stalls) until they have caught up. When a database is slow for a minute with no change in traffic, its own housekeeping is one of the places to look.
+
+As a rough rule, a B-tree suits data that is read more than it is written, or looked up in several different ways. An LSM suits a heavy, steady stream of small writes. Balcony's 1,000 orders a day are read far more often than they are written, so it stays with pages updated in place and B-tree indexes, as PostgreSQL and MySQL do by default.
+
+<Note kind="key">
+
+"Saved" is true once a record of the whole change is on storage that survives a power cut. The tables can follow later, because the record is enough to rebuild them.
+
+</Note>
+
+## One change is safe, and a purchase is several
+
+Any single change now survives a crash whole. But when Ana buys 14C and 14D together, the database stores an order, two tickets and two seats marked as sold. That is five changes, each with its own commit record and each perfectly safe. The server can still stop between the third and the fourth. <LessonLink id="transactions">The next lesson</LessonLink> begins there.
+
+<Sources items={[
+  { title: 'Write-Ahead Logging', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/wal-intro.html', note: 'The rule and its benefits on one page.' },
+  { title: 'Reliability', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/wal-reliability.html', note: 'The memories between a program and the disk, half-written pages and checksums.' },
+  { title: 'Asynchronous Commit', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/wal-async-commit.html', note: 'What is lost, and what is not, when the reply comes before the flush.' },
+  { title: 'WAL Configuration', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/wal-configuration.html', note: 'How checkpoints work and what their spacing costs.' },
+  { title: 'Fsync Errors', by: 'PostgreSQL wiki', url: 'https://wiki.postgresql.org/wiki/Fsync_Errors', note: 'The 2018 discovery, system by system.' },
+  { title: 'The Transaction Concept: Virtues and Limitations', by: 'Jim Gray', year: 1981, url: 'https://jimgray.azurewebsites.net/papers/thetransactionconcept.pdf', note: 'An early and readable account of logs, commit and recovery.' },
+  { title: 'All File Systems Are Not Created Equal', by: 'Pillai et al.', year: 2014, url: 'https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai', note: 'Eleven systems, 60 weaknesses, and a short history of how long recovery took to get right.' },
+  { title: 'The Log-Structured Merge-Tree (LSM-Tree)', by: 'O’Neil, Cheng, Gawlick and O’Neil', url: 'https://www.cs.umb.edu/~poneil/lsmtree.pdf', note: 'The bank example is in the first pages.' },
+  { title: 'MyRocks: LSM-Tree Database Storage Engine Serving Facebook’s Social Graph', by: 'Matsunobu, Dong and Lee', year: 2020, url: 'https://www.vldb.org/pvldb/vol13/p3217-matsunobu.pdf', note: 'A large move from one family to the other, told by the people who made it.' },
+  { title: 'RocksDB Tuning Guide', by: 'RocksDB wiki', url: 'https://github.com/meta/rocksdb/wiki/RocksDB-Tuning-Guide', note: 'The worked example of how often one byte is rewritten.' },
+]} />

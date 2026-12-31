@@ -3,11 +3,11 @@ export const meta = {
   description: 'Write, audit and revise a detailed outline for every lesson',
   phases: [{ title: 'Draft' }, { title: 'Audit' }, { title: 'Revise' }],
 }
-// args: { root, topic, title, today, sections: [{ id, title, lessons: [{ id, title }] }] }
+// args: { root, topic, title, today, sections: [{ id, title, lessons: [{ id, title }] }], notes?: topic-specific instructions for every agent }
 const { root: R, topic: T, title: TITLE, today: TODAY } = args
 const S = args.sections
 const E = { effort: 'medium' }
-const READ = `Project: ${R}. Read docs/learner.md, docs/writing-guide.md, docs/figure-guide.md, docs/lesson-format.md and all of docs/topics/${T}/curriculum.md first. Lesson folders are ${R}/src/topics/${T}/lessons/<lesson-id>/ . Today is ${TODAY}. Other agents work in parallel: touch only the files you are told to.`
+const READ = `Project: ${R}. Read docs/learner.md, docs/writing-guide.md, docs/figure-guide.md, docs/lesson-format.md and all of docs/topics/${T}/curriculum.md first. Lesson folders are ${R}/src/topics/${T}/lessons/<lesson-id>/ . Today is ${TODAY}. Other agents work in parallel: touch only the files you are told to.${args.notes ? `\n${args.notes}` : ""}`
 const list = s => s.lessons.map(l => `${l.id} ("${l.title}")`).join(', ')
 phase('Draft')
 await parallel(S.map((s, i) => () => agent(`${READ}

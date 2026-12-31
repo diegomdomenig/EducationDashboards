@@ -1,0 +1,163 @@
+import { ThousandRequests } from './figures/ThousandRequests'
+import { HowLongIsAWait } from './figures/HowLongIsAWait'
+import { SlowPages } from './figures/SlowPages'
+import { LastFewLeaves } from './figures/LastFewLeaves'
+import { InProgress } from './figures/InProgress'
+
+Balcony has been open for a few weeks. Its dashboard says that the site takes 107 ms to answer a request, on average. Its support inbox says "the site hung while I was looking for a ticket", in many versions. The team counts through the logs to see who is right. About one visit in nine contained a wait of more than a second.
+
+The dashboard is right too. This lesson works out how both can be true, and then turns to a second question that the average leaves open: how many people the site can serve at once. (Balcony's numbers are illustrative.)
+
+## Twelve slow requests barely move an average
+
+The time one request takes is its <Term id="latency">latency</Term>. Balcony measures it at the server, from the arrival of a request to the departure of the answer, so the trip to the visitor and back comes on top.
+
+Take 1,000 requests from the log. In this sample 988 took around 90 ms, and the other 12 took around 1.5 seconds. The average is
+
+$$
+0.988 \times 90 + 0.012 \times 1{,}500 \approx 107 \text{ ms}
+$$
+
+It describes neither group. A typical request was faster, and a slow one took fourteen times as long. The average adds up all the waiting and divides it equally among everyone. The slow twelve spent 18 seconds between them, and spread over 1,000 requests that is 18 ms each.
+
+To see the slow ones, sort the times from fastest to slowest and read off a position in the list. The 500th of the 1,000 is the median, about 90 ms. The 990th is the 99th <Term id="percentile">percentile</Term>, written p99, and here it is about 1.5 seconds. In words: 99 requests in 100 took no longer than this, and about 1 in 100 took longer.
+
+In the figure each dot is one request. The few on the far right are called the tail of the distribution, and their times are the <Term id="tail-latency">tail latency</Term>.
+
+<ThousandRequests />
+
+If the slow twelve get twice as slow, the average goes from 107 to 125 ms. On a dashboard that looks like an ordinary day. The 99th percentile doubles.
+
+A percentile has a blind spot of its own. With 9 slow requests in 1,000 instead of 12, the 990th in the list is one of the fast ones, and the 99th percentile says 137 ms. Nine requests took 1.5 seconds and the number does not show it. A percentile says how bad things are for one chosen share of requests, and trouble that is rarer than that share stays out of sight. To see it you need a higher percentile, or a plain count of slow requests.
+
+Amazon chose a higher one. In 2007 its engineers [described](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) how its internal services promise each other a response time for 99.9% of requests, and why they did not use averages or medians. Customers with a long history need more processing, so the slowest answers can go to the longest-standing customers. They generally stopped at 99.9%, because improving still rarer cases cost much more. In one of their storage systems, the 99.9th percentile was about ten times the average.
+
+Percentiles also cannot be averaged. Say two servers each report a 99th percentile, and you want one number for both. If the first answered 10,000 requests with 100 ms, and the second answered 10 with 1,500 ms, the average of the two says 800 ms, although nearly all requests went to the first. A percentile is a position in a sorted list, so the two lists have to be merged and sorted again.
+
+## A slow request spends its time waiting
+
+Why does the same request take 90 ms once and 1.5 seconds another time? The program goes through nearly the same steps, and on Balcony those need about 50 ms of processor time in both cases. The rest is waiting: for a disk, for the database's answer, for a processor that is busy with something else. The fast request waits 40 ms. The slow one waits 1,450 ms.
+
+If that wait is for a disk or for the database, a faster processor hardly helps. Halving the 50 ms turns 1,500 ms into 1,475.
+
+Waiting can vary so much because the things a program waits for differ by factors of thousands. The figure puts five of them on one scale. A solid-state drive (SSD) stores data in chips. A spinning disk has to move an arm to the right track and then wait for the data to come round. In a disk that turns 7,200 times a minute, the second part alone takes [4.16 ms on average](https://www.seagate.com/files/www-content/datasheets/pdfs/exos-x18-channel-DS2045-4-2106GB-en_AS.pdf), the time of half a turn.
+
+<HowLongIsAWait />
+
+One trip across an ocean and back takes as long as 300 trips inside a building, or 1.5 million reads from memory. But even that trip is only a tenth of the 1.5 seconds that Balcony's slow requests take.
+
+Standing in line can turn a short wait into a long one. Suppose Balcony's database usually answers a question in 2 ms, but is busy for 1.4 seconds with a sales report when the question arrives. If the question has to wait for the report, those 2 ms become 1.4 seconds. The request that asked takes about 1.5 seconds in place of 90 ms, although the program did the same work as before.
+
+The program cannot see the report, and that is typical of what makes a wait longer than usual. Jeffrey Dean and Luiz André Barroso of Google [listed the common causes](https://www.barroso.org/publications/TheTailAtScale.pdf) in 2013: other programs on the same machine, maintenance running in the background, lines of requests at several points along the way. Hardware has its own. An SSD must regularly tidy up its storage, and they report that a read which coincides with this can take 100 times as long. Removing every such cause from a large system is, in their judgement, impractical. Some slow requests always remain, and the question becomes how many people meet them.
+
+The line can also form at the processor itself. That wait grows as the machine gets busier, and there a faster processor does help, because it shortens the line. <LessonLink id="queueing" /> explains how much.
+
+## People meet the tail because they send many requests
+
+At Balcony 12 requests in 1,000 are slow, or 1.2%. But the complaints come from people, and nobody sends one request. A visit to Balcony makes about 10: the list of events, a few event pages, a seat map. The visit goes smoothly only if all 10 are fast. If slow requests strike at random, the chance of that is $0.988^{10}$, which is 88.6%. The other 11.4% of visits contain at least one slow request. In the sample, 1,000 requests are about 100 visits. The 12 slow ones land in 11 or so different visits, because two rarely fall in the same one.
+
+That is the one visit in nine from the logs. The dashboard describes requests, the inbox describes visits.
+
+Larger sites meet the same arithmetic inside a single page. Amazon's 2007 paper says that one page typically needed answers from more than 150 services. Facebook [reported in 2013](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) that loading one of its popular pages fetched 521 separate items on average, from stores spread across hundreds of machines.
+
+Asked one after another, so many calls would add up to a long wait, like the twenty database calls in <LessonLink id="request-path" />. So the server sends as many as it can at the same time, which is called <Term id="fan-out">fan-out</Term>. (It cannot always send all of them. Some items can be asked for only once others have arrived, and Facebook packs several items into one call, 24 on average.) Calls sent together take only as long as the slowest of them. That is a large saving when all are fast. When one is slow, the whole page is.
+
+<Check q="A page makes 100 calls at once. Each is slow 1% of the time, independently of the others. What share of pages is slow?">
+
+63%. A page escapes only if all 100 calls are fast, and the chance of that is $0.99^{100}$, about 37%.
+
+</Check>
+
+Below, each line is one page, and it is longer the more calls the page makes. A bright mark is a slow call. One is enough to make the page slow, which tints its whole line.
+
+<SlowPages />
+
+At 100 calls, a delay that affects 1 call in 100 affects 63 pages in 100. Half of all pages are already slow at 69 calls. Making slow calls rarer helps, and more calls undo it: if only 1 call in 10,000 is slow, a page with 2,000 calls is still slow 18% of the time.
+
+The same sum shows how good each part has to be. For 99% of pages with 100 calls to be fast, each call has to be fast 99.99% of the time. A team can work on the tail of every part, or build pages that depend on fewer parts.
+
+### Slowness that comes all at once does less harm
+
+The 63% assumes that slow calls are independent. If one shared cause made them all slow at the same moment, there would be just as many slow calls, but they would fall together on 1 page in 100. The other 99 would not notice. Switch on "One shared cause" in the figure to see this case. Real systems lie somewhere between the two, and how close to either end is rarely published, so treat the 63% as a reference point and not a forecast.
+
+The difference can be put to use. Dean and Barroso suggest that for a service with a large fan-out it sometimes helps to run background maintenance on all machines at the same moment. Each machine does as much maintenance as before. But a short burst everywhere slows only the requests of that moment, while machines that take turns leave some machine slow for every request.
+
+### The last few answers cost the most
+
+The same paper gives measurements from a real Google service in which one request goes out to a very large number of machines, called leaves. The figure shows how long it took until one randomly chosen leaf had answered, then 95% of the leaves, then all of them.
+
+<LastFewLeaves />
+
+For a single leaf, 10 ms is a rare slow answer: only 1 in 100 takes longer. The complete answer takes 40 ms on a typical request, four times that. At the 99th percentile the complete answer takes 140 ms, and half of that goes on waiting for the last 5% of the leaves.
+
+This suggests a design choice: do not always wait for everyone. Google's search systems, the paper says, were tuned to answer occasionally without the last leaves, because a missing few rarely held the best result. That works where an incomplete answer is acceptable. A list of suggested events can miss one. A purchase cannot leave out the check that the seat is free.
+
+<Deeper title="Asking twice">
+
+If two machines hold the same data, there is another way to avoid a slow one. Send the request to the first machine, and if it has not answered after a short delay, send a copy to the second. Take whichever answer comes first. Dean and Barroso call this a hedged request. It works because the cause of the slowness usually lies with the machine at that moment and not with the request.
+
+In one Google benchmark, a program read 1,000 values spread over 100 machines. Sending a copy after 10 ms reduced the 99.9th percentile from 1,800 ms to 74 ms, for 2% more requests.
+
+It suits reads, which can be repeated without harm. It also adds requests, and if everything is slow because everything is overloaded, extra requests make it worse. <LessonLink id="retry-storms" /> is about that danger.
+
+</Deeper>
+
+## Serving many at once is a separate property
+
+So far the question was how long one request takes. The second question is how many requests a system finishes per second, which is its <Term id="throughput">throughput</Term>.
+
+It may look as if one follows from the other. At 107 ms each, a server that took one request at a time would finish about 9 a second. In its busy hour Balcony receives about 30 a second and keeps up. It can because a request spends much of its time waiting, and meanwhile the processor works on others. The requests overlap.
+
+How many overlap depends on two things only:
+
+$$
+\text{requests in progress} = \text{arrival rate} \times \text{time each one takes}
+$$
+
+At 30 requests a second and 0.1 seconds each, that is 3 <Term id="requests-in-progress">requests in progress</Term> on average. If each request takes 0.1 seconds, everything in progress now arrived within the last 0.1 seconds, and in that time 3 requests arrive.
+
+<Check q="Requests keep arriving at 30 a second, but each now takes 3 seconds instead of 0.1. How many are in progress?">
+
+90. Everyone who arrived during the last 3 seconds is still there. The number of visitors has not changed.
+
+</Check>
+
+The figure draws each request as a line as long as the time it takes. The lines that reach "now" are the requests in progress, and lengthening them raises the count even though no more arrive.
+
+<InProgress />
+
+When the database takes 3 seconds to answer, the server has to hold 90 unfinished requests in place of 3. Each occupies some memory, and perhaps a connection to the database, and a server has a limited supply of both. The same visitors have become thirty times the burden. A delay in one part can exhaust another part in this way, which <LessonLink id="stateless-servers" /> and <LessonLink id="timeouts" /> come back to.
+
+<Deeper title="How general the rule is">
+
+It is known as Little's law. It needs no assumption about how regularly requests arrive, how much they differ in length or in which order they are served. The rate and the time are averages over a long period, and the system must be keeping up, so that unfinished requests do not pile up without end.
+
+John Little [recalled](https://people.cs.umass.edu/~emery/classes/cmpsci691st/readings/OS/Littles-Law-50-Years-Later.pdf) how he came to prove it. He was teaching a course around 1960 and remarked that the formula kept reappearing and seemed very general. A student asked how hard it would be to prove in general. "I guess it shouldn't be too hard," he said, and was told that he should do it. The proof appeared in 1961. His own explanation for why it holds is that a customer standing in line is doing two things at once: being counted, and adding to the total time waited. The two sides of the equation measure the same thing.
+
+</Deeper>
+
+## One part sets the limit for all
+
+There is a limit to this overlap even when memory and connections suffice. A request that is waiting leaves the processor free for others, but a request that is being worked on occupies one processor core, and a core works on one request at a time. Suppose Balcony's server has 4 cores. Each second they offer 4 seconds of processor time, and each request needs 0.05 of them. That is enough for 80 requests a second, however little the requests wait.
+
+The other parts have limits too. Say the database could answer for 200 requests a second, and the network could carry the answers to 2,500. Every request needs all three, so the system finishes at most 80 a second. The part that reaches its limit first is the <Term id="bottleneck">bottleneck</Term>.
+
+Doubling the database would change nothing here, because it would still receive at most 80. More cores would help until they could handle 200, and then the database would be the bottleneck. <LessonLink id="queueing" /> follows it as it moves.
+
+The two properties can now be told apart by what improves them. Suppose Balcony cuts the ordinary wait from 40 ms to 10. Each visitor gets an answer in 60 ms instead of 90, and the limit is still 80 a second, because every request needs the same processor time as before. Now suppose it doubles the cores instead. The limit becomes 160, and a request on a quiet evening still takes 90 ms. Only a change to the 50 ms of work itself would improve both.
+
+<Note kind="key">
+
+An average can look good while many people wait, because it hides rare slow requests, and each person or page makes many requests. How many requests a system can finish per second is a separate matter, set by the part that reaches its limit first.
+
+</Note>
+
+Balcony can finish 80 requests a second and its busy hour brings 30, so there is room. That was easy to say, because the site is open and its requests can be counted. But somebody had to choose the machine before the first visitor came. <LessonLink id="estimating-load">The next lesson</LessonLink> asks where a number like 30 comes from when there is nothing to count yet.
+
+<Sources items={[
+  { title: 'The Tail at Scale', by: 'Jeffrey Dean and Luiz André Barroso', year: 2013, url: 'https://www.barroso.org/publications/TheTailAtScale.pdf', note: 'Six readable pages: the 63%, the measurements from a Google service, causes of slow requests and ways to live with them.' },
+  { title: 'Dynamo: Amazon’s Highly Available Key-value Store', by: 'DeCandia et al.', year: 2007, url: 'https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf', note: 'Section 2.2 explains why Amazon promises response times at the 99.9th percentile.' },
+  { title: 'Scaling Memcache at Facebook', by: 'Nishtala et al.', year: 2013, url: 'https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf', note: 'The 521 items behind one page. For 1 load in 20 of that page it was 1,740 or more.' },
+  { title: 'Interactive latencies', by: 'Colin Scott, after Peter Norvig and Jeff Dean', url: 'https://colin-scott.github.io/personal_website/research/interactive_latency.html', note: 'Typical waits by year. They are trends and assumptions written into the page, not new measurements, so use the ratios. The disk row takes the value for 2000, because the one for 2020 (2.5 ms) is less than the turning of a 7,200 rpm disk needs.' },
+  { title: 'Little’s Law as Viewed on Its 50th Anniversary', by: 'John D. C. Little', year: 2011, url: 'https://people.cs.umass.edu/~emery/classes/cmpsci691st/readings/OS/Littles-Law-50-Years-Later.pdf', note: 'The rule, why it holds, and how a student’s question led to the proof.' },
+]} />

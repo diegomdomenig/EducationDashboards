@@ -1,16 +1,17 @@
 // npm run check [-- <lesson-id> ...] [--topic llms]   Mechanical checks for lessons: types, refs, structure, banned phrasing.
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { compile } from '@mdx-js/mdx'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 const args = process.argv.slice(2), ti = args.indexOf('--topic'), topic = ti >= 0 ? args[ti + 1] : 'llms'
 const only = args.filter((a, i) => !a.startsWith('--') && i !== ti + 1 || (ti < 0 && !a.startsWith('--')))
-const root = new URL('..', import.meta.url).pathname, dir = `${root}src/topics/${topic}/lessons`
-const { default: sections } = await import(`${root}src/topics/${topic}/curriculum.ts`)
+const root = fileURLToPath(new URL('..', import.meta.url)), importFile = f => import(pathToFileURL(f).href), dir = `${root}src/topics/${topic}/lessons`
+const { default: sections } = await importFile(`${root}src/topics/${topic}/curriculum.ts`)
 const order = sections.flatMap(s => s.lessons.map(l => l.id))
-const types = new Promise(r => execFile('npx', ['tsc', '--noEmit', '--pretty', 'false'], { cwd: root }, (_, out) => r(out.split('\n').filter(l => /error TS/.test(l)))))
-const load = async (id, f) => { try { return (await import(`${dir}/${id}/${f}.ts`)).default } catch (e) { return existsSync(`${dir}/${id}/${f}.ts`) ? { __error: e.message } : null } }
+const types = new Promise(r => execFile(process.execPath, [`${root}node_modules/typescript/bin/tsc`, '--noEmit', '--pretty', 'false'], { cwd: root }, (_, out) => r(out.split(/\r?\n/).filter(l => /error TS/.test(l)))))
+const load = async (id, f) => { try { return (await importFile(`${dir}/${id}/${f}.ts`)).default } catch (e) { return existsSync(`${dir}/${id}/${f}.ts`) ? { __error: e.message } : null } }
 const terms = Object.fromEntries(await Promise.all(order.map(async id => [id, await load(id, 'terms')])))
 const definedBy = {}
 order.forEach((id, i) => { for (const k of Object.keys(terms[id] ?? {})) if (k !== '__error') (definedBy[k] ??= []).push(i) })

@@ -1,0 +1,176 @@
+import { AnswersDecide } from './figures/AnswersDecide'
+import { ThreeWordings } from './figures/ThreeWordings'
+import { SameOutage } from './figures/SameOutage'
+import { OldOrLost } from './figures/OldOrLost'
+import { BeforeAfter } from './figures/BeforeAfter'
+
+*"Build us a ticketing site for local venues. It should be fast and reliable."*
+
+Give these two sentences to two coding agents, and each returns a working site. On the first, a refunded seat goes back on sale. On the second it stays empty for the night. The first lists a ticket at £60 and adds a booking fee at the last step. The second shows the full price from the start. Neither agent mentions that it made a choice. Both sites match the request, and at least one of them is not what the venues wanted.
+
+Balcony's load could be estimated in <LessonLink id="estimating-load" /> because somebody supplied the inputs. (Balcony is invented, and its numbers are illustrative.) May a refunded seat be sold again? Is the booking fee part of the advertised price? Somebody has to answer these too, and the request does not. This lesson is about which answers turn a request into a design problem, and which few of them shape the design most.
+
+## A question nobody asks still gets an answer
+
+A vague request does not leave its decisions open. It passes them to whoever builds, and they come back as behaviour that someone discovers later.
+
+A <Term id="requirement">requirement</Term> is a decision written down in a form that can be checked. Some say *what the system does*: list events, sell a seat, email a ticket, show an organizer the sales. Others say *how well*: how fast, how often it works, how correct it has to be.
+
+The first kind looks like the easy half, but a one-word answer there can change most of the work behind it. If seats are numbered, two people can want exactly the same thing. If the show is standing room, nobody cares which place they get, and only the total matters. If tickets can be refunded, "sold" is no longer final. If a famous artist may appear, the first minute of the <Term id="on-sale">on-sale</Term> can bring more people than an ordinary week.
+
+Balcony's owners gave these answers for the launch: numbered seats, paid by card, refunds by the organizer, no resale between buyers, and no huge on-sale expected. The figure starts there. Each numbered pin is a problem that the answers make unavoidable.
+
+<AnswersDecide />
+
+Problem 1 stays whatever you choose, because any sale changes several records: the order, the seat, the ticket. Each of the others comes from a particular answer. Take refunds. If Ana returns 14C and Ben buys it, a single mark saying "sold" no longer shows who paid, who was paid back and whose ticket opens the door. Balcony has to keep what happened to the seat, and nobody who typed "refunds: yes" knew they were ordering that.
+
+Amazon has a way of forcing such answers out early. A team [starts by writing the press release](https://www.allthingsdistributed.com/2006/11/working_backwards.html) for the finished product, then a list of the questions people ask after reading it, and later the user manual, all before building. At that stage the question "can I give my ticket to a friend?" costs a line of text. After launch it may cost a change to all the stored data.
+
+## Some statements may never be false, even once
+
+Most things that go wrong on a website can be repaired. A page that failed can be loaded again, and an email that got lost can be sent again. Two people who both hold a valid ticket for seat 14C on Friday night cannot both sit down.
+
+So the owners would not accept "99.9% of seats are sold only once". In a sold-out hall of 500 seats, that permits one such scene every second night. What they want is a statement that is true at every moment, with no exceptions. This is an <Term id="invariant">invariant</Term>, and Balcony's most important one is short: *a seat is sold at most once.*
+
+A real organizer has made a related mistake in public. In the second round of sales for the London 2012 Olympics, [20,000 tickets were put on sale for synchronised swimming sessions, about 10,000 more than there were seats](https://www.irishtimes.com/sport/fans-could-benefit-from-tickets-error-1.439581), which the organizers put down to human error. It came to light months later, when ticket orders were checked against the seating plans. About 3,000 customers were contacted, and tickets were exchanged for other sports. What went wrong here was the total. A program that compared sales with the number it had been given would have raised no objection, because the number itself was wrong. A rule can only be as right as the list of seats it is checked against, so that list has to match the hall.
+
+### The exact wording decides what gets caught
+
+The short form has a flaw. When Ana returns her ticket for 14C and Ben then buys it, the seat has been sold twice, and nothing is wrong. A rule that reads "never sold twice" would block Ben.
+
+What matters is who can use the seat now. Call a ticket *valid* from the moment it is sold until it is returned. Ana's stopped being valid before Ben's began. One possible rule then compares totals.
+
+<Check q="Balcony checks that the number of valid tickets never exceeds the number of seats. Can 14C still be sold to two people?">
+
+Yes, as long as some other seat is empty. The total is fine and the promise is broken.
+
+</Check>
+
+The figure runs three wordings against the same sales.
+
+<ThreeWordings />
+
+The third wording is the one to keep: **at any moment, each seat at each event has at most one valid ticket.** It names the thing that must be unique (a seat at an event), the thing being counted (valid tickets), and when it applies (always). Later lessons say "a seat is sold at most once" for short and mean this.
+
+### A site that sells nothing keeps every promise
+
+An invariant only forbids. A site that answers "sorry, already sold" to everybody, within a second, never sells a seat twice.
+
+The invariant therefore needs a second requirement beside it, one that says the right thing must happen: *a buyer who asks for a free seat, and can pay, gets it in at least 99.9% of attempts, and within 5 seconds in 99% of them.* The first statement rules out wrong sales. The second rules out hiding behind refusals. The two pull against each other, since the safest reply for the first is often "no".
+
+<Deeper title="Two kinds of property, and why the second needs a deadline">
+
+Leslie Lamport separated these two kinds in 1977, in [a paper on proving programs correct](https://www.microsoft.com/en-us/research/uploads/prod/2016/12/Proving-the-Correctness-of-Multiprocess-Programs.pdf). A *safety* property states that something will not happen. A *liveness* property states that something must happen. Each is easy to satisfy alone. A site that does nothing never sells a seat twice, and a site that says yes to everybody always answers.
+
+They also fail differently. A broken safety property can be pointed at: here are two tickets for 14C. "The buyer eventually gets an answer" can never be caught failing, because the answer might still come tomorrow. Adding "within 5 seconds" turns it into something a clock can refute. That is why requirements carry time limits.
+
+</Deeper>
+
+### The business chooses its invariants
+
+Nothing in nature says that a seat may be sold only once. Airlines [sell more seats than the aircraft has](https://www.gao.gov/products/GAO-20-191), because some passengers do not turn up. When too many do, the airline pays people to give up their seats. In the United States in 2018, about 43 passengers in every 100,000 gave up a seat for payment, and about 1 in every 100,000 was refused one against their will. For the second group, the law sets a price: after a long delay on a domestic flight, [four times the fare, up to $2,150](https://www.law.cornell.edu/cfr/text/14/250.5).
+
+For an airline, then, overselling is a cost to be managed. A venue where people chose row C to sit beside their friends has decided otherwise. The designer's part is to ask, and to say what the answer costs.
+
+It does cost something. To keep "at most one valid ticket" true, two purchases of 14C cannot both go ahead without regard to each other. Each looks correct alone, and together they break the rule, so one has to wait for the other or be refused. A rule such as "a price is never negative" is different: each change can be checked by itself, however many others are under way. A 2014 study of databases [made this exact](https://arxiv.org/abs/1402.2237): given the invariants an application must keep, one can work out which operations have to coordinate, and many do not. The rules to question before adding them are therefore those that several actions can break together, because each of these makes parts of the system wait for one another.
+
+## Everything else needs a number and a way of counting
+
+Qualities that are allowed to fail sometimes need an amount.
+
+**Fast.** "99% of event pages are complete within 1 second, measured in the buyer's browser." This has a percentile (<LessonLink id="latency-throughput" />), a limit and a place to measure. The place matters, because a server can finish its part in 50 ms while the page takes three seconds to reach a phone. The limit is not arbitrary either. Jakob Nielsen's [well-known summary](https://www.nngroup.com/articles/response-times-3-important-limits/), resting on research from 1968 onward, is that about 1 second is the limit for a person's flow of thought to stay unbroken, and about 10 seconds for keeping their attention at all.
+
+**Reliable.** The usual measure is <Term id="availability">availability</Term>, the share of time that a system works. Written as percentages the targets look alike. [As time they do not](https://sre.google/sre-book/availability-table/):
+
+| Availability over 30 days | Permitted failure |
+|---|---|
+| 99% | 7.2 hours |
+| 99.9% | 43 minutes |
+| 99.99% | about 4 minutes |
+
+Balcony chooses 99.9%. That still leaves a question open. Is it 99.9% of the *time*, or 99.9% of the *requests*?
+
+Balcony handles 500,000 requests a day, so 15 million in 30 days. Counted by requests, 99.9% permits 15,000 failures. Now suppose the site is down once in the month, for 43 minutes. Drag the outage across the day.
+
+<SameOutage />
+
+At the evening peak, about 75,000 requests fail. Counted by time, Balcony has met its target. Counted by requests, it has five times as many failures as it allowed itself. At four in the morning the same outage passes both.
+
+Real contracts settle this in their definitions. Amazon's agreement for its S3 file storage [takes the share of failed requests in each five minutes, then averages those shares over the month](https://aws.amazon.com/s3/sla/). This is a mixture of the two: requests are counted inside each five minutes, and then every five minutes counts equally, however busy it was. When the monthly result falls below 99.9%, customers of the ordinary storage type can claim back at least a tenth of what they paid for that month.
+
+Balcony counts requests, because a failure at a busy hour touches more people. The place to measure matters here too. A server that is down keeps no record of the requests it missed, so the count has to be made somewhere outside it. How to choose a target, and what a team does as the permitted failures run out, is the subject of <LessonLink id="reliability-targets" />.
+
+## Data may be old, or lost, to different degrees
+
+"Reliable" also covers what happens to the data, and here one standard for everything would be either too expensive or too weak. For each kind of data, ask two questions: what does it cost if this is a minute old, and what does it cost if it is gone?
+
+Information that no longer matches the current truth is called <Term id="stale">stale</Term>. An event poster that is a minute stale harms nobody. A seat map that is a minute stale may show 14C as free after it was sold. That costs a buyer one wasted click, *provided that the purchase itself checks again*. At the moment of purchase, the same old answer is dangerous: if 14C was sold during that minute, it can now be sold again. So the purchase has to check the seat and claim it in one step, for reasons that <LessonLink id="concurrency" /> explains.
+
+Losing data is a separate matter. If the mark "14C is sold" were wiped out, it could be worked out again from the tickets. If an order is wiped out, a customer who has paid stands at the door with nothing to show that Balcony recognizes.
+
+<OldOrLost />
+
+Nothing sits in the top right corner, where a promise breaks both when the data is old and when it is gone. Seat status at purchase has to be current, but losing it is only an annoyance. Orders, with their tickets and payments, have to survive, but may show up a little late.
+
+"Has to survive" needs a number as well, because any disk can fail. Amazon says that S3 is [designed to keep 99.999999999% of the stored objects over a year](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DataDurability.html). At that rate, someone who stores ten million files would lose one of them about every ten thousand years. Balcony has one server and one database, and promises less. A confirmed order survives a crash or a restart. If the whole machine is destroyed, at most the last hour of orders may be missing, and the payment company's list of charges shows which buyers they belong to. <LessonLink id="backups-recovery" /> is about keeping such a promise.
+
+The strict group is small, and it is also quiet. Balcony receives 500 requests for every order, and most of those only look at pages whose data may be somewhat old. That gap leaves a great deal of freedom, and Section 3 of the course uses it to serve about forty times as many requests.
+
+## Limits, guesses and refusals belong on the page too
+
+Three more kinds of statement are easy to leave out, because each seems obvious to the person who knows it.
+
+**What must be accepted.** A <Term id="constraint">constraint</Term> is a limit the design has to live with. Balcony has two engineers, no night shift and a small monthly budget, so a design that needs someone awake at 3 a.m. is wrong for it, however good it is. The law is another. Guidance on UK consumer law gives [an example made for ticket sellers](https://assets.publishing.service.gov.uk/media/691b10065a253e2c40d705d9/Price_transparency_-_CMA209_.pdf): a £20 ticket with a £2.50 fee per purchase should be advertised as "from £22.50". That settles the booking fee in the opening, and it reaches into the design, because the page that lists events now needs to know the fees.
+
+**What is being assumed.** Some statements are about the world, and Balcony has no power over them: 50,000 visits a day, a peak of five times the average, 2% of visits ending in an order. <LessonLink id="estimating-load" /> also left a decision open. If 2,000 people come in one minute, a small server is not enough. The owners look at their venues' past sales and assume that the site will never receive more than 300 people in one minute, even when a popular show goes on sale. At 10 requests each, that is 50 requests a second. At 50 ms of processor time per request they keep 2.5 cores busy, which a 4-core server can carry.
+
+An assumption can be wrong, so write down how you would notice. Here, more than 50 requests a second in any minute means that one of the traffic assumptions has failed. The American health insurance site HealthCare.gov shows how far off a serious estimate can be. It opened in October 2013, and the government's technology chief said days later that it had been [designed for 60,000 simultaneous users and had drawn more than 250,000](https://nextgov.com/people/2013/10/park-demand-overwhelmed-healthcaregov/211543). The site also fell far short of its own design figure. A report written shortly before the launch said that it could take [1,100 users before responses became too slow](https://techcrunch.com/2013/11/07/healthcare-gov-could-only-handle-1100-users-on-the-eve-of-launch). Writing down the assumed load helps to expose the first error. Only a test could expose the second.
+
+**What will not be built.** A <Term id="non-goal">non-goal</Term> is something that [could reasonably be a goal and is explicitly chosen not to be one](https://www.industrialempathy.com/posts/design-docs-at-google/). "The site should not crash" does not count, since nobody would want the opposite. For Balcony's launch, "no resale" does, and so does "no access for other companies' programs", such as a listings site that wants to sell Balcony's tickets on its own pages. Someone would otherwise add them, or build in room for them, because they are good ideas.
+
+A third non-goal needs careful wording. "There will be no huge on-sale" is an assumption, and a venue may book a famous artist tomorrow. "We do not promise to stay fast if there is one" is a choice, and it obliges Balcony to say what happens instead: pages may be slow, buyers may be turned away, and no seat is sold twice. When the assumption fails, the speed target gives way and the invariant does not.
+
+This is what the two sentences have become.
+
+<BeforeAfter />
+
+<Check q="Somebody wants to add a line: &quot;The site should handle any amount of traffic.&quot; Is that a requirement?">
+
+No. No test could show that it is met, and it helps nobody choose between two designs. Name an amount, and say what may happen beyond it.
+
+</Check>
+
+How much to settle before building is disputed. Writing down everything first delays what can only be learned by trying, and writing nothing hides the decisions. A sensible middle is to settle early what would be expensive to change later: the invariants, and the choices that the rest is built on. <LessonLink id="comparing-options" /> returns to this.
+
+## Five questions to put to any design
+
+The page now says what must hold. It does not say whether a given design makes it hold. Five questions help to find out, and the course will ask them each time a part is added:
+
+- **A.** Where does the work wait?
+- **B.** Which copy is the truth?
+- **C.** What if it happens twice, or stops halfway?
+- **D.** What else goes down with it?
+- **E.** Do we need this yet, and can we undo it?
+
+Three of them have already come up. Much of a slow request was waiting (A, <LessonLink id="latency-throughput" />). A lost reply left a buyer unsure whether the purchase had happened, and pressing the button again might have bought a second ticket (C, <LessonLink id="request-path" />). The estimate showed that ten servers were not needed yet (E, <LessonLink id="estimating-load" />). The questions matter most when somebody else wrote the design, or an agent did, because a fluent proposal seldom says which of them it has skipped.
+
+<Note kind="key">
+
+Write down what the system does, what may never be false, how good is good enough and how it is counted, and what is assumed or left out. The few statements that may never be false shape the design most.
+
+</Note>
+
+Balcony's strictest promise is a statement about data: which seats exist, which tickets are valid, and whether two records can contradict each other. Before anyone can protect it, the data needs a shape in which it can be stated at all. That is where <LessonLink id="data-models">the next lesson</LessonLink> begins.
+
+<Sources items={[
+  { title: 'Design Docs at Google', by: 'Malte Ubl', year: 2020, url: 'https://www.industrialempathy.com/posts/design-docs-at-google/', note: 'What a design document contains, and the definition of non-goals used here.' },
+  { title: 'Working Backwards', by: 'Werner Vogels', year: 2006, url: 'https://www.allthingsdistributed.com/2006/11/working_backwards.html', note: 'The press release and the customers’ questions, written first.' },
+  { title: 'Availability Table', by: 'Google, Site Reliability Engineering', url: 'https://sre.google/sre-book/availability-table/', note: 'Percentages turned into time, and why a share of requests is often the more useful count.' },
+  { title: 'Amazon S3 Service Level Agreement', by: 'Amazon Web Services', url: 'https://aws.amazon.com/s3/sla/', note: 'A real definition of availability, with money attached.' },
+  { title: 'Data protection in Amazon S3', by: 'Amazon Web Services', url: 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/DataDurability.html', note: 'How a storage service states, as a number, how seldom it loses data.' },
+  { title: 'Response Times: The 3 Important Limits', by: 'Jakob Nielsen', year: 1993, url: 'https://www.nngroup.com/articles/response-times-3-important-limits/' },
+  { title: 'Coordination Avoidance in Database Systems', by: 'Bailis et al.', year: 2014, url: 'https://arxiv.org/abs/1402.2237', note: 'Which invariants force operations to wait for each other, and which do not.' },
+  { title: 'Proving the Correctness of Multiprocess Programs', by: 'Leslie Lamport', year: 1977, url: 'https://www.microsoft.com/en-us/research/uploads/prod/2016/12/Proving-the-Correctness-of-Multiprocess-Programs.pdf', note: 'Where safety and liveness were first told apart.' },
+  { title: 'Airline Consumer Protections', by: 'US Government Accountability Office', year: 2019, url: 'https://www.gao.gov/products/GAO-20-191', note: 'How often passengers lose their seats on oversold flights.' },
+  { title: 'Price transparency (CMA209)', by: 'UK Competition and Markets Authority', year: 2025, url: 'https://assets.publishing.service.gov.uk/media/691b10065a253e2c40d705d9/Price_transparency_-_CMA209_.pdf', note: 'Paragraph 5.23 has the ticket example.' },
+]} />

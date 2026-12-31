@@ -1,0 +1,170 @@
+import { WaysToEnd } from './figures/WaysToEnd'
+import { DrawTheBoundary } from './figures/DrawTheBoundary'
+import { OneRow } from './figures/OneRow'
+import { WhereTheCharge } from './figures/WhereTheCharge'
+
+Ana bought seats 14C and 14D on Monday. On Tuesday, with nobody else on the site, another buyer opened the seat map, saw 14D for sale and bought it. Both hold valid tickets for 14D, although the two purchases were a day apart.
+
+The database lost nothing. It holds Ana's order, her two tickets and a seat 14C marked as sold, exactly as they were written. But the Balcony server restarted in the middle of her purchase, and the program never reached its last step, which was to mark 14D as sold.
+
+<LessonLink id="storage-engines" /> showed how one change survives a crash in one piece. A purchase is several changes, and it can stop between any two of them. This lesson is about making them succeed or fail together, and about what has to be decided before a database can do that for you.
+
+## Five safe writes, four ways to stop halfway
+
+An order for two seats writes five rows:
+
+1. create the order;
+2. add the ticket for 14C;
+3. add the ticket for 14D;
+4. mark 14C sold;
+5. mark 14D sold.
+
+<Check q="Each of the five writes is logged and safely on disk before the next one begins. The server stops after the third. What will the database repair when it restarts?">
+
+Nothing. Each write was a complete change of its own, and the log shows three complete changes. Nothing in it says that two more were meant to follow.
+
+</Check>
+
+If the program stops after the first step, there is an order with no tickets. After the second, Ana has one ticket of the two she wanted. After the third, she has both, and both seats are still for sale. After the fourth, 14C is marked sold and 14D is still for sale. These are four different kinds of damage, and Tuesday's buyer met the last one.
+
+A different order of steps does not help. If the seats are marked first, a stop leaves seats that are sold to nobody. Every order of five steps has four places between them.
+
+A program could look for damage after each restart and repair it. It would have to recognize every halfway state of every operation on the site, tell a broken purchase from one that is still running, and cope with being stopped halfway itself. The better way is for halfway states not to exist.
+
+The stop need not be a disaster, either. Releasing a new version of the program restarts the server. An unexpected error in step 4 ends the request. The connection to the database can drop.
+
+## One record decides for all of them
+
+In <LessonLink id="storage-engines" />, the database wrote each change to its log before it touched the tables on disk, and ended it with a small commit record. If that record is there when the database restarts, the change counts. If it is missing, the change does not. Storing one ticket altered three pages, one in the table and two in its indexes, and a single commit record covered all three.
+
+It can cover several rows in the same way. The program can tell the database that a group is beginning, make its five changes, and then ask for one commit:
+
+```sql
+begin;
+insert into orders ...;
+insert into tickets ...;  -- 14C
+insert into tickets ...;  -- 14D
+update event_seats ...;   -- 14C sold
+update event_seats ...;   -- 14D sold
+commit;
+```
+
+Such a group is a <Term id="transaction">transaction</Term>. Its changes go into the log as they are made, each labelled with the transaction's number, and one <Term id="commit">commit</Term> record follows them. If the server stops before that record is safely on disk, the purchase never happened. If it stops afterwards, <Term id="replay">replay</Term> finishes whatever had not yet reached the tables. In between there is nothing, because a single small record is either there or not.
+
+The figure stops the purchase at every possible point, first as five separate writes and then as one transaction. Select an ending to see what the database holds after the restart, and why.
+
+<WaysToEnd />
+
+The database always knows which of the two endings it holds. Ana may not. If the server stops after the commit and before it answers her, she sees an error for a purchase that exists. <LessonLink id="idempotency" /> deals with that.
+
+The program can also stop on purpose. If it finds at step 4 that something is wrong, it asks for a <Term id="rollback">rollback</Term>, and the changes so far are abandoned as if the server had crashed.
+
+A group that happens completely or not at all is called <Term id="atomic">atomic</Term>. Other people see it that way too. While Ana's purchase is running, everyone else sees both seats free and no order. When it commits, all five changes appear to them at once.
+
+### What if an unfinished change is already on disk?
+
+The database copies changed pages to disk when it suits it, so seat 14C may already be marked sold in the table when the server stops, with no commit record in the log. Something has to prevent that mark from counting.
+
+PostgreSQL does this by never overwriting a row. An update [leaves the old version in place](https://www.postgresql.org/docs/current/routine-vacuuming.html) and adds a new one, which carries the number of the transaction that made it. PostgreSQL also keeps a list of how each transaction ended. After a crash, the list is brought up to date from the commit records in the log, so a purchase that was cut off is never listed as committed. Anyone who meets the new version looks up its number. If that transaction did not commit, they skip the version and use the old one. So a rollback has nothing to undo: the versions it leaves behind are ignored, and cleared away later.
+
+Other databases change the row in place and keep a copy of the old value. SQLite, a small database that runs inside other programs, traditionally copies the old pages into a separate file before it changes them. If it finds that file after a crash, it puts the old pages back. When all the new pages are safely written it deletes the file, and [that deletion "is the instant where the transaction commits"](https://www.sqlite.org/atomiccommit.html).
+
+The two designs look different and share the idea. However many pages a transaction touches, one small event decides about all of them.
+
+### Without `begin`, every statement stands alone
+
+If the program does not say `begin`, PostgreSQL [treats each statement as a transaction of its own](https://www.postgresql.org/docs/current/tutorial-transactions.html), and so does [MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-autocommit-commit-rollback.html). Ana's purchase on Monday was five transactions, and four of them committed.
+
+You may meet the label <Term id="acid">ACID</Term> for what a transaction promises: atomic, consistent, isolated, durable. Atomic is this lesson. Durable is what the log provided. Isolated is about what overlapping transactions can see and do to each other, which is the subject of <LessonLink id="concurrency" />. Consistent means that the data obeys the rules it should obey. Most of that is up to the application, as the next section shows.
+
+## The database keeps the group whole. You say what belongs in it
+
+A transaction guarantees all or nothing. It has no opinion on whether "all" is right. If the program forgets to mark 14D as sold and then commits, the database faithfully keeps an order, two tickets and one sold seat.
+
+What should be true is Balcony's own rule, its <Term id="invariant">invariant</Term>: an order has every ticket that was bought, every valid ticket has its seat marked sold, and every seat marked sold has exactly one valid ticket. A <Term id="database-constraint">constraint</Term> can enforce part of this rule: it can refuse a ticket whose order does not exist. Balcony has no constraint that notices a ticket whose seat was never marked sold. For that, the database depends on the program.
+
+Partway through the purchase the rule is false, and that does no harm, since nobody else can see those moments. It has to be true when the transaction commits. This gives a method for deciding where a transaction begins and ends:
+
+- State the rule that must hold.
+- List the writes that keep it true only if they all happen.
+- Put those in one transaction, and leave out everything else.
+
+Skipping this produces no error message. Every page works, every test passes, and the damage appears at the first badly timed restart. The study of Rails applications in <LessonLink id="data-models" /> [looked for transactions in the code of 67 of them](http://www.bailis.org/papers/feral-sigmod2015.pdf). In 21 the authors had not written any. Rails puts [each single save in a transaction of its own](https://api.rubyonrails.org/classes/ActiveRecord/Transactions/ClassMethods.html), so what these programs lacked was a group that spans several saves. Spree, a widely used shop program, had six transactions, for jobs such as moving stock between warehouses. The researchers noted that placing an order was not among them.
+
+Try the method on a whole checkout, which does more than write five rows. Size has a cost here. Once a transaction has marked a seat sold, anyone else who wants to change that seat must wait until the transaction ends, for a reason the next section gives. The figure starts with everything inside one transaction. Look for the smallest one that still protects the rule.
+
+<DrawTheBoundary />
+
+The answer covers three steps: create the order, add the tickets, mark the seats. Three of the others wait for another company's computers, and two of those, the charge and the email, cannot be taken back. Counting the sale is quick, but it is an independent fact. If it shares the transaction, a fault in the counter undoes the purchase, while a wrong report can be corrected tomorrow.
+
+The rule says nothing about payment, because the payment is recorded outside Balcony's database. That gap has a section of its own below.
+
+## An open transaction makes others wait
+
+When Ana's transaction has marked 14C as sold but has not committed, a second transaction may want to change the same row. It cannot go ahead, because it does not know what the row will be: sold if Ana's commits, free if it rolls back. So it waits. The first transaction holds a <Term id="lock">lock</Term> on every row it has changed, and [keeps it until it ends](https://www.postgresql.org/docs/current/explicit-locking.html). In PostgreSQL this holds up only others who want to change that row. People who want to read it see the old version and carry on.
+
+For 14C that rarely matters, since few people want the same seat in the same moment. Some rows are wanted by everyone. A standing show has no seats, so Balcony keeps one number for it, `places_left`, and every order for the show lowers it.
+
+<Check q="An order for the standing show needs 10 ms of work in the database. Its transaction also waits 2 seconds for the payment provider while it holds the row. How many orders a second can the show take?">
+
+About one every two seconds. Only one transaction can hold the row at a time, and each holds it for 2.01 seconds. Without the payment call, the same row could take 100 orders a second.
+
+</Check>
+
+A faster server would not help, because the database has almost nothing to do. The figure follows the first minute of a small sale, with one order arriving each second.
+
+<OneRow />
+
+With a payment call of 2 seconds, orders arrive at one a second and leave at one every two. After a minute 29 are through and 30 are waiting, and the line keeps growing for as long as orders arrive at that rate. With the call moved outside, nobody waits.
+
+Real systems meet this even when each transaction is short, if enough of them want the same few rows. GitLab.com records when each software package was last downloaded. On 27 July 2026 one user downloaded a few packages in a sudden burst, and [every download updated its package's row](https://gitlab.com/gitlab-com/gl-infra/production/-/issues/22584). The updates lined up behind each other. A database accepts a limited number of connections, and the waiting requests held on to theirs until none were left for the rest of the site. Pages that had nothing to do with packages failed too. The servers returned about 9.5 million errors in the worst quarter of an hour, over a column that records the time of the last download.
+
+**Keep slow work outside.** Anything that waits for a network or a person belongs before `begin` or after `commit`. GitLab's own guide for its programmers gives an [example of what to avoid](https://docs.gitlab.com/development/database/transaction_guidelines/). Inside one transaction, the code sets `notification_email_sent` to true and then sends the email. If the email service is slow, the row stays locked.
+
+A program can also begin a transaction and never end it, for example when an error skips the commit and the connection stays open. That does harm even when nobody wants its rows. The transaction may still read rows as they were before later changes, so PostgreSQL [cannot clear the old versions away](https://www.postgresql.org/docs/current/runtime-config-client.html), and the tables grow. PostgreSQL can end a session that sits idle inside a transaction, but that time limit is off unless somebody sets it. The number to watch is the age of the oldest open transaction.
+
+## The card charge cannot be rolled back
+
+A rollback works because the database controls everything it has to abandon: its own rows and its own log. A payment provider keeps its records on its own computers. When Balcony's transaction rolls back, nothing happens there. The first figure shows this if you switch on the card charge: one broken ending returns, with £120 paid and no order. Balcony could ask for a refund, but that is a new request which some program has to send, and the crash that lost the order also stopped the program that would have sent it.
+
+Jim Gray described this limit in a 1981 paper on transactions. He separated ordinary database changes from what he called [real actions, which "cannot be undone"](https://jimgray.azurewebsites.net/papers/theTransactionConcept.pdf). His examples were cash dispensers and airplane wings. His advice was to put a real action off until the transaction has committed.
+
+That suits an email, which can go out a few seconds later. If the purchase rolls back, it is never sent. It can still be forgotten, if the server stops between the commit and the sending. The usual remedy is to write "email owed" as one more row in the same transaction. A separate program then sends whatever the rows say is owed (<LessonLink id="queues" />).
+
+A card charge is harder, because its result decides whether there should be a purchase at all. A refused card must not get seats. So Balcony has three places for the charge:
+
+- **Inside the transaction.** Others wait for the row, as before. And if the server stops after the card is charged and before the commit, the money is gone and there is no order.
+- **Before the transaction.** Nobody waits. The same gap remains, between the charge and the commit.
+- **After the transaction.** Now the seats are sold before they are paid for. If the card is refused, they have to be released again. If the server stops before the request to charge is sent, Ana has seats she has not paid for. If it stops while the request is under way, Balcony does not know whether she has paid.
+
+The figure stops the server at the same moment in all three. Once a request to charge has been sent, the provider may carry it out, whether or not Balcony is still running to hear the answer.
+
+<WhereTheCharge />
+
+Moving the charge only chooses which harm the gap can cause. Card payments can also be approved first and collected later, which makes the harm milder: an approval that is never collected lapses. The gap is still there, because two separate systems each keep their own record, and no single record decides for both.
+
+Two later lessons deal with it. <LessonLink id="idempotency" /> makes a charge safe to ask for again when nobody knows whether it happened. <LessonLink id="workflows" /> gives "paid, but not yet ordered" a name and a deadline, so that someone always finishes or reverses it. For now Balcony keeps the charge out of the transaction and has an open problem.
+
+## When a transaction is the wrong tool
+
+**When the job is very large.** A change to a million rows holds its locks to the end, and one failure throws all of it away. In a database that changes rows in place, the old values must then be put back one by one. MySQL's manual warns that this can take [several times as long as the original change](https://dev.mysql.com/doc/refman/8.4/en/optimizing-innodb-transaction-management.html), and that killing the database does not help, because the rollback starts again when it restarts. Such work is better split into batches, each of which leaves the data correct.
+
+**When one write is enough.** A single statement is already all or nothing. In a database of <Term id="document">documents</Term>, the same is true of [a change to one document](https://www.mongodb.com/docs/manual/core/transactions/). An order that contains its own tickets is written whole without any `begin`. This is one more reason to store together what must change together. It does not cover the seats, which are shared with other buyers and live elsewhere.
+
+<Note kind="key">
+
+One small record can decide for any number of changes, so a halfway state never counts. Someone still has to say which changes belong together, keep the group short, and find another answer for anything the database cannot undo.
+
+</Note>
+
+Each of Balcony's purchases is now whole. Run alone, every one of them is correct from its first step to its commit. Now start again with 14C unsold. Ana and Ben open the page at the same moment, and both see it free. <LessonLink id="concurrency">The next lesson</LessonLink> runs their two purchases at once.
+
+<Sources items={[
+  { title: 'Transactions (tutorial)', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/tutorial-transactions.html', note: 'All or nothing, what others can see, and why a statement without begin is its own transaction.' },
+  { title: 'The Transaction Concept: Virtues and Limitations', by: 'Jim Gray', year: 1981, url: 'https://jimgray.azurewebsites.net/papers/theTransactionConcept.pdf', note: 'Compares a transaction to a contract, and is frank about real actions and work that lasts for days.' },
+  { title: 'Atomic Commit in SQLite', by: 'SQLite documentation', year: 2026, url: 'https://www.sqlite.org/atomiccommit.html', note: 'One commit followed step by step, down to the deleted file that decides it.' },
+  { title: 'Explicit Locking', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/explicit-locking.html', note: 'Which locks block whom, and how long they are held.' },
+  { title: 'Incident review INC-12449', by: 'GitLab', year: 2026, url: 'https://gitlab.com/gitlab-com/gl-infra/production/-/issues/22584', note: 'How updates to a few rows caused errors across a whole site, in an incident of 77 minutes.' },
+  { title: 'Transaction guidelines', by: 'GitLab', year: 2026, url: 'https://docs.gitlab.com/development/database/transaction_guidelines/', note: 'What a large team tells its programmers to keep out of a transaction.' },
+  { title: 'Feral Concurrency Control', by: 'Bailis et al.', year: 2015, url: 'http://www.bailis.org/papers/feral-sigmod2015.pdf', note: 'How 67 real applications protect their data, mostly with checks in the program and few explicit transactions.' },
+]} />

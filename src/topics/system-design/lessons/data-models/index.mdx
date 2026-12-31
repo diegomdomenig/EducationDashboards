@@ -1,0 +1,176 @@
+import { OneSale } from './figures/OneSale'
+import { TwoShapes } from './figures/TwoShapes'
+import { TwoPrices } from './figures/TwoPrices'
+import { BadRows } from './figures/BadRows'
+
+Varley Hall in Leeds moves its public entrance from Mill Lane to Station Road. Balcony, the ticketing site, is told, and the page for Friday's show gives the new address. The confirmation page of a ticket bought last week still gives the old one. On Friday evening part of the audience is standing at a locked door in Mill Lane.
+
+Each page showed exactly what was stored for it. The address had been written down in more than one place, and only some of those places were changed. Why was it in several places at all, and could anyone looking at the data have told which address was right?
+
+<LessonLink id="requirements" /> ended with a promise: a seat at a show has at most one valid ticket. That promise is about data, and so is the address of the door. Before a database can protect either, somebody has to decide what is written down and where. (Balcony is invented, and its figures are illustrative.)
+
+## Decide what the things are
+
+A <Term id="data-model">data model</Term> is that decision. It says which things are recorded, what identifies each one, and how they refer to each other.
+
+The most common form is a set of tables. Each kind of thing gets a table, and each single thing gets a <Term id="row">row</Term>. Every row has a <Term id="primary-key">primary key</Term>, a value, or a combination of values, that no other row in the table has. When one thing belongs to another, its row stores the other row's key. An order row holds the id of its buyer, and a ticket row holds the id of its order. A column that stores the key of another table's row is a <Term id="foreign-key">foreign key</Term>.
+
+Here is one purchase, written in Balcony's six tables.
+
+<OneSale />
+
+One order can have many tickets, so the reference goes on the ticket. Each ticket names its order, and the order row does not need to list its tickets.
+
+The table that takes some thought is `event_seats`. What is Balcony selling? The physical chair 14C stands in the hall every night. What Ana buys is that chair *at Friday's show*. So the thing on sale is identified by two values together, event 812 and seat 14C, and that pair is the primary key of `event_seats`. The number 812 appears in many rows and 14C in many others, but the two together appear once. If a row stood for the chair alone, selling 14C for Friday would make it unavailable on Saturday.
+
+Choices like this are cheap on the first day and expensive later. A function can be rewritten in an afternoon. A new shape for the data means converting every row already stored, and changing every program that reads them, while the site stays open. <LessonLink id="live-migration" /> is about how that is done.
+
+## A fact stored once cannot disagree with itself
+
+In the tables above, the address of the entrance is in one place: the row for Varley Hall in `venues`. Moving the entrance changes one row, and every page that looks it up is right from then on.
+
+Suppose instead that each event carries its own copy of the address, and so does each order, because both pages need to show it. Count the places for one year. Varley Hall puts on 250 shows. Balcony takes 1,000 orders a day across 20 venues, which makes about 18,250 a year for each. With the venue's own record, the address is now written in 1 + 250 + 18,250 = 18,501 places.
+
+The program that moves the entrance has to find them all. It also has to know a rule that is written nowhere in the data: copies for past shows can stay as they are, and copies for coming shows cannot. If it misses one, or stops halfway, the data contradicts itself.
+
+<Check q="The update of 18,501 copies stops halfway. According to the data, where is the entrance?">
+
+In both places. Some records say Mill Lane and others say Station Road. Each looks complete and correct on its own, and nothing in them says which was meant to be replaced.
+
+</Check>
+
+This is a problem for large systems too. GetYourGuide sells tours and tickets, about 90,000 to 100,000 bookings a day. In a [talk in October 2026](https://www.usenix.org/system/files/srecon26emea_slides_kumar.pdf) one of its engineers described a single fact, whether a customer can book this right now, that had come to be worked out by six separate checks in five services (separate programs that each do one part of the site's work). Each held its own copy and updated it at its own speed, so search could show a tour as available while checkout showed it as sold out.
+
+The repair was to let one service work the fact out and store it. Checkout now asks that service each time, which adds about 40 ms. Search still receives a copy, because a slightly old answer does little harm there. The copy that remains is one that somebody decided to have.
+
+Storing the address once makes reading more work. To show Ana her confirmation, the database starts at her order and follows the references: to her two tickets, to the event, to the venue. It reads five rows and puts them together. Combining rows by matching their keys is a <Term id="join">join</Term>. Had the order carried everything with it, one read would have been enough.
+
+## What is read together, and what changes together?
+
+That other shape has a name. A <Term id="document">document</Term> keeps a thing and its parts nested in one record. An order document contains its tickets, the title of the show and the address of the door. An event document contains all of its 500 seats. Some databases are built around documents, and MongoDB's manual states the principle behind them: ["data that's accessed together should be stored together"](https://www.mongodb.com/docs/manual/data-modeling/).
+
+The figure holds the same facts in both shapes. The small squares are the 500 seats, dark where sold, with 14C marked. It starts with the entrance half moved. Then try the other three actions and compare what each shape has to touch.
+
+<TwoShapes />
+
+Documents win both reads. The figure counts records, though, which is not the same as time. The 500 rows hold about as much data as the one document, and the database returns them all in answer to one request. The document's advantage is that everything already lies together. When only a few rows have to be joined, the difference is usually slight.
+
+Tables win both changes. Selling 14C changes one record in either shape, so look at what that record holds: one seat in the table, the whole show in the document. Moving the entrance is one change against 18,501.
+
+Neither shape is better in general, so the question has to be asked fact by fact. Is it read together with its surroundings, and does it change together with them?
+
+- **The contact details of a venue** belong to one venue, are shown with it and change with it. They can be nested in the venue without any trouble.
+- **The venue inside an order** is a poor fit. A venue is shared by thousands of orders, so nesting it means copying it.
+- **The seats inside an event** are a real trade. Opening the seat map needs all 500, and one read brings them. But each sale then changes the same record. Databases usually let only one change at a time into a record, so someone buying 14C and someone buying 20A have to take turns, although they want different seats. PostgreSQL's manual warns that [an update to a document stored in a row locks the whole row](https://www.postgresql.org/docs/current/datatype-json.html), which means that other changes to it wait, and it advises keeping documents small for that reason. In PostgreSQL, people who are only looking at the map [are not held up](https://www.postgresql.org/docs/current/explicit-locking.html).
+- **Parts that never stop growing** should stay outside. A venue document that contained every order ever placed there would be larger each day. In MongoDB [a document may not exceed 16 MB](https://www.mongodb.com/docs/manual/reference/limits/).
+
+As the PostgreSQL example shows, a table can hold a document in one of its columns. Document databases can store references as well. So this is a choice for each fact, and one system can use both.
+
+### Nesting makes one question easy and others awkward
+
+Nesting has another cost. Balcony's order document answers "show me this order" at once. "Which buyers have a ticket for Friday?" cuts across the orders. It wants one small piece from inside each of many documents, and the nesting that helped the first question is now in the way.
+
+This problem is older than tables. IBM's IMS, [built to keep track of rocket parts for the Apollo programme](https://www.ibm.com/history/information-management-system) and running by August 1968, stored data as trees: a thing, its parts under it, their parts under them.
+
+In 1970 Edgar Codd, also at IBM, [described what goes wrong](https://www.engineering.upenn.edu/~zives/03f/cis550/codd.pdf). Suppose projects are at the top, with the parts they use beneath. A program that lists the parts of one project finds the project and reads what is under it. If the data is rearranged with parts at the top, that program finds no project to start from, although every fact is still there. Codd drew five reasonable arrangements of the same facts, and showed that a program written for any one of them would fail on at least three of the other four.
+
+His proposal was to store plain tables and let relationships be matching values, to be combined in whatever way a question needs. That is the relational model, and the tables in this lesson are its descendants. In them a ticket is a row of its own that names both its order and its event. A question can start from either side, and nobody had to foresee the second one.
+
+Finding the right rows quickly is a separate matter. Both shapes need help with that, and document databases can [search inside nested records](https://www.mongodb.com/docs/manual/core/indexes/index-types/index-multikey/) too. The next lesson is about that help.
+
+## The price now and the price paid are two facts
+
+So far, copying looks like a mistake or at best a trade. There is a case where it is neither.
+
+Ana bought 14C on 5 June for £60. On 8 June the organizer raises the price of the seat to £65. If her ticket has no price of its own and refers to the seat's, her receipt now says £65. When she returns the ticket, Balcony pays back £5 more than it took.
+
+<TwoPrices />
+
+"The price of 14C now" and "the price Ana paid" were equal on the day of the sale. They are still two facts. One may be overwritten at any time, and the other must never change. So `price_paid` belongs on the ticket, and storing it there duplicates nothing.
+
+To tell which case you have, say precisely what the stored value means and ask whether it should follow a later change. The address of the entrance should, because people will walk to it. MongoDB's manual gives an [example that goes the other way](https://www.mongodb.com/docs/manual/data-modeling/concepts/embedding-vs-references/): the address to which an order was sent. If the customer moves house, that address must stay as it was. If Varley Hall is renamed, should last week's receipt show the old name? Only the business can answer that. If the answer is yes, the order needs its own `venue_name`, written on the day of the sale. If it is no, the name stays in `venues` alone.
+
+**Overwrite, or add.** For any value that changes, there is a choice between overwriting it and keeping what was there before. Overwriting is simple and small, and the past is gone. Adding a new record for each change keeps the past, and the data grows. The payment company Stripe goes far in the second direction. Once a price has been created there, its amount [cannot be changed through the API](https://docs.stripe.com/products-prices/manage-prices), the interface that programs use. To charge something else you create a new price and retire the old one, so whatever refers to the old price still means what it meant. Balcony's refunds are a small case of keeping the past. The ticket's row is not deleted and its price is not touched. A date is filled in under `refunded_at`, which was empty, so both the sale and the refund can still be seen.
+
+For money, keeping history is standard practice. Elsewhere it is a judgement: it takes space, and it conflicts with a customer's request to have personal data erased. <LessonLink id="event-logs" /> takes the idea to its end.
+
+**Copying for speed.** One of Balcony's columns really is a duplicate. Whether 14C is sold could be worked out from `tickets`: look for a ticket that has not been refunded. But the seat map asks this for 500 seats each time somebody opens it, so `event_seats` also has a `status`, free or sold. Storing a fact again on purpose, to make it cheaper to read, is called <Term id="denormalization">denormalization</Term>.
+
+Most real systems have some of this. It adds two duties: naming which copy is the truth when they differ, and making sure that every program that changes one also changes the other. Here `tickets` is the truth. Every sale and every refund must update `status` too, or the map becomes false.
+
+## Give the rules to the database
+
+A good shape makes some errors impossible. An address that is stored once cannot contradict itself. Other errors need a rule: a price is never negative, every ticket is for an event that exists.
+
+The obvious place for a rule is the program that writes the data, and many teams put it there. A 2015 [study of 67 open-source web applications](http://www.bailis.org/papers/feral-sigmod2015.pdf) built with the Rails framework found that they kept such rules mostly in their own code. It was partly a matter of principle. The authors quote the creator of Rails: "I don't want my database to be clever!"
+
+<Check q="Balcony's website refuses a negative price. Can the database still contain one?">
+
+Yes. The check is in the website's code, and other programs write to the same tables: an import script, a person making a correction by hand.
+
+</Check>
+
+A check in the website protects against the website's mistakes only. It also lasts only as long as the website. The program will be rewritten one day, and the tables will remain.
+
+The alternative is to state the rule in the database, as a <Term id="database-constraint">constraint</Term>. (The word also appears in requirements, for a limit such as a budget. Here it means a rule on the data.) The database checks it on every write, whichever program sends it, and refuses a write that would break it. PostgreSQL's [main kinds](https://www.postgresql.org/docs/current/ddl-constraints.html) are easiest to remember by the bad row each one stops:
+
+| Constraint | The row it refuses |
+|---|---|
+| Not null | An order with no buyer |
+| Check | A seat with a price of −£60 |
+| Foreign key | A ticket for an event that does not exist |
+| Primary key, unique | A second row for seat 14C at Friday's show |
+
+A foreign key was introduced above as a column that stores another row's key. The constraint of the same name is the database's check that the row it names exists. A column can hold such a key without the check.
+
+In the figure, six rows are on their way into Balcony's tables, from three writers. Five of them are wrong.
+
+<BadRows />
+
+With both switched on, one wrong row still gets in: the second ticket for 14C. None of the constraints Balcony has so far mentions that rule. The end of this section returns to it.
+
+Some checks have to look at the rows already stored: is there a ticket for this seat yet? In an application, such a check has another weakness, even if only one program writes. It looks first and writes afterwards. A second request can look in between, find nothing, and write as well.
+
+The authors of the Rails study measured this. They sent groups of 64 identical requests at once, 100 times over. Each group should have left one row, so 6,300 of the 6,400 requests should have been refused. With no check, all 6,300 duplicates were stored. With a check in the application, running as two processes that handled requests side by side, 70 still got through. With a uniqueness constraint in the database there were none. The test was built as a worst case. When the requests were spread at random over a million different values, the check let no duplicates through either. So such a check may work for years and then fail on the busiest night, while the constraint always holds.
+
+The application's checks are still worth having. They stop most bad writes early and give the user a clear message, which a refusal from the database does not. The usual arrangement is to have both, with the constraint as the one that is relied on.
+
+### What constraints cannot do
+
+A refused write is an error, and the program that sent it has to handle it. A constraint added later will normally [be checked against every row already there](https://www.postgresql.org/docs/current/sql-altertable.html), so the bad ones have to be repaired first.
+
+Some rules do not fit. PostgreSQL's check constraint sees only the row being written. "At most four tickets per buyer for one show" depends on how many other rows exist, so it cannot be written that way and needs another method.
+
+Some teams also decline constraints that would fit. An engineer at GitHub wrote in 2016: ["At GitHub we do not use foreign keys, ever, anywhere"](https://github.com/github/gh-ost/issues/331). Their tables still store each other's keys. What they leave out is the check. His reasons were that the checks slow down writes, and get in the way of splitting data over several machines and of altering large tables while they are in use. Those are real costs at that size. A company that accepts them has to find and repair broken references by its own means. For a site like Balcony the constraint is much the cheaper choice.
+
+**One gap remains.** Balcony's most important rule is that a seat has at most one valid ticket, and the second ticket for 14C in the figure broke it. A database is able to enforce this rule. The plain form, no two tickets for the same event and seat, would be too strict, because a refunded ticket stays in the table and the seat may be sold again. What is needed is uniqueness among the tickets that have not been refunded. Balcony has not added that, and relies on its application to check. <LessonLink id="concurrency" /> shows what comes of it.
+
+## Start with tables, unless the question is narrower
+
+For a system like Balcony, tables are a sound first choice. They store each fact once unless you decide otherwise, they accept constraints, and they leave open the questions nobody has thought of yet. Nest a record when it has one parent and is always read and changed with it.
+
+Two more shapes answer narrower questions.
+
+A **key-value** store keeps one value under each key and knows nothing about what is inside. It suits data that is always fetched whole by one name, such as the record that a visitor is logged in. It is fast because it does so little.
+
+A **graph** stores things and the links between them. It suits questions about paths whose length is not known beforehand, such as whether two accounts are connected through any chain of shared cards and addresses.
+
+Which product to use is a separate matter (<LessonLink id="choosing-database" />). Large files such as posters stay out of the rows. The table keeps the file's name, and <LessonLink id="stateless-servers" /> says where the file goes.
+
+<Note kind="key">
+
+Store each fact once. Copy it when the copy records a different fact, such as the price on the day of the sale, or when reading it is so frequent that you accept the duty of keeping the copies equal. State the rules that must always hold in the database, where every write passes.
+
+</Note>
+
+Balcony's facts now have a place each. A visitor asks a simple question: what is on in Leeds on Friday? The city is stored in `venues` and the date in `events`, once each. Nothing says where in the table Friday's events are, so the database reads every event there is. <LessonLink id="indexes">The next lesson</LessonLink> is about finding rows without reading them all.
+
+<Sources items={[
+  { title: 'A Relational Model of Data for Large Shared Data Banks', by: 'E. F. Codd', year: 1970, url: 'https://www.engineering.upenn.edu/~zives/03f/cis550/codd.pdf', note: 'Section 1.2.3 has the five arrangements of parts and projects. The paper also introduces the primary key.' },
+  { title: 'Information Management Systems', by: 'IBM', url: 'https://www.ibm.com/history/information-management-system', note: 'How the tree-shaped database began with the Apollo programme.' },
+  { title: 'Embedding vs. References', by: 'MongoDB manual', year: 2026, url: 'https://www.mongodb.com/docs/manual/data-modeling/concepts/embedding-vs-references/', note: 'When to nest, when to refer, and four kinds of duplicated data.' },
+  { title: 'Constraints', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/ddl-constraints.html', note: 'What each constraint refuses, and why a check cannot look at other rows.' },
+  { title: 'Feral Concurrency Control', by: 'Bailis et al.', year: 2015, url: 'http://www.bailis.org/papers/feral-sigmod2015.pdf', note: 'Rules kept in application code, in 67 applications, and how often they fail under simultaneous requests.' },
+  { title: 'When two services become one', by: 'Ayush Kumar, GetYourGuide', year: 2026, url: 'https://www.usenix.org/system/files/srecon26emea_slides_kumar.pdf', note: 'Slides on one fact with six checks in five services, and the repair.' },
+  { title: 'Designing Data-Intensive Applications, 2nd edition', by: 'Kleppmann and Riccomini', year: 2026, url: 'https://martin.kleppmann.com/2026/03/24/designing-data-intensive-applications-2e.html', note: 'For further reading: the standard book on the subject. The link is to its announcement.' },
+]} />

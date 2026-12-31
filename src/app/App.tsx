@@ -59,7 +59,7 @@ function Sidebar({ topic, close }: { topic: Topic; close: () => void }) {
           <button className="icon-btn" aria-label="Close sidebar" onClick={close}><PanelLeft size={17} /></button>
         </div>
         {topics.length > 1
-          ? <select className="topic-pick" aria-label="Topic" value={topic.id} onChange={e => nav(`/${e.target.value}`)}>{topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select>
+          ? <div className="topic-pick-wrap"><select className="topic-pick" aria-label="Topic" value={topic.id} onChange={e => nav(`/${e.target.value}`)}>{topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select><ChevronDown size={16} aria-hidden /></div>
           : <Link to={`/${topic.id}`} className="topic-pick" style={{ textDecoration: 'none' }}>{topic.title}</Link>}
         <label className="find"><Search size={15} /><input type="search" placeholder="Find a lesson" value={query} onChange={e => setQuery(e.target.value)} /></label>
       </div>

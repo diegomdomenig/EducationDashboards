@@ -1,7 +1,8 @@
 // The only way scripts here should start a browser: at most SLOTS run at once across all processes, to protect RAM.
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-const SLOTS = 2, dir = new URL('../.shots/slots/', import.meta.url).pathname
+import { fileURLToPath } from 'node:url'
+const SLOTS = 4, dir = fileURLToPath(new URL('../.shots/slots/', import.meta.url))
 const alive = pid => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 function claim() {
   mkdirSync(dir, { recursive: true })

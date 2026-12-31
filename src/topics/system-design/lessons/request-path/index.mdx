@@ -1,0 +1,159 @@
+import { OnePurchase } from './figures/OnePurchase'
+import { FiveScreens } from './figures/FiveScreens'
+import { FourEndings } from './figures/FourEndings'
+import { WhatSurvives } from './figures/WhatSurvives'
+import { PageTime } from './figures/PageTime'
+
+Ana wants seat 14C for Friday's show at Varley Hall. She presses "Buy". The page waits for half a minute and then says: "Something went wrong. We could not confirm your order." Does she have a ticket?
+
+Perhaps. The site is telling her the truth: it could not confirm the order, and that leaves open whether there is one. To see how a site can fail to know what it has sold, follow her click through every machine it touches, and break the path at each step. The same path also explains why a page can be slow when every step works.
+
+The site is Balcony, which sells tickets for local venues. It is invented, its figures are illustrative, and it stays with us for the whole course.
+
+## One purchase is a chain of messages
+
+Three programs take part, normally on separate machines.
+
+Ana's browser asks. A program that starts an exchange by asking is a <Term id="client">client</Term>. Balcony's own program waits for such questions and answers them, which makes it a <Term id="server">server</Term>. It decides what should happen, but it does not keep the record of what was sold. That belongs to a third program, the <Term id="database">database</Term>, which stores facts and finds them again when asked.
+
+None of them can look inside another. Each knows only what it has been told in a message, and every message has to cross a network.
+
+Before the purchase can be sent, the browser needs two things. It knows the name `balcony.example`, but a network delivers to numeric addresses. So it first asks a public directory for the address that belongs to the name. This is the <Term id="name-lookup">name lookup</Term>. Then the two programs agree to talk, by exchanging a short greeting that opens a <Term id="connection">connection</Term>.
+
+Now the browser can send its <Term id="request">request</Term>. Shortened, it is three lines of text:
+
+```
+POST /events/812/orders
+Host: balcony.example
+{"seat": "14C"}
+```
+
+`POST` says that the browser is submitting something. The rest of the first line says what: a new order for event 812, which is Friday's show. The server checks it, asks the database to record the sale, waits for the answer, and sends a response back to the browser. (Taking payment is left out for now.)
+
+Nothing in those lines depends on a browser. A partner's program could send the same text. The set of requests that Balcony accepts, with the answers it promises, is its <Term id="api">API</Term>. A program that others use over a network in this way, like the directory above, is called a <Term id="service">service</Term>.
+
+Ana's side of the purchase is handled by a small program inside Balcony's page, which is already loaded in her browser. That program sends the request and shows her the outcome. If the server reports an error, or if half a minute passes with no answer at all, it shows the words from the opening.
+
+<Check q="Everything works except the very last message: the server's reply to the browser is lost. What does Ana see, and who owns seat 14C?">
+
+She waits, sees the error from the opening, and owns the seat. The sale was recorded before the reply was sent. Balcony knows this and Ana does not.
+
+</Check>
+
+The figure shows the whole purchase, one lane for each program, with time running to the right. The colour of a lane is what that program knows about the seat.
+
+<OnePurchase />
+
+## Silence fits two opposite outcomes
+
+Small losses on a network are repaired without anyone noticing, because a connection [sends missing pieces again](https://www.rfc-editor.org/rfc/rfc9293.html). A message is lost for good when the connection itself breaks, a machine stops, or one side gives up waiting.
+
+If the request is lost on its way in, nothing was sold and Ana hears nothing. If the reply is lost on its way out, 14C is sold and Ana hears nothing. From where she sits the two cases are identical, so no cleverness in the browser can tell them apart.
+
+The same gap exists one step further in. When the server asks the database to record the sale and hears nothing back, it does not know whether the sale was recorded. It is still running and can still answer Ana. All it can honestly tell her is that something went wrong.
+
+Two early failures are different. If the name lookup or the connection fails, the purchase was never sent. The browser knows that nothing was sold, and trying again is safe. (Ana may not be told so clearly. The figure above shows the browser's own message here, but a program inside a page often learns only that the network failed.)
+
+Once the purchase has been sent, any of four messages can be lost: the request, the server's message to the database, the database's answer, and the reply. The server can also crash. The next figure takes the crash that does the most harm, after the database has saved and before the reply is sent. (A crash before the server has asked the database works out like a lost request.) In all five cases the page in Ana's browser ends up showing the same words.
+
+<FiveScreens />
+
+One moment separates the free seats from the sold ones: the database saving. If the break keeps the purchase from ever reaching that moment, there is no sale. If the break comes later, there is a sale that somebody has not heard about.
+
+What counts is whether the purchase gets there, and not when somebody stops waiting. A message can also be merely slow. The server gives up, Ana sees the error, and a second later the database saves. Her screen shows none of this.
+
+## Only the program that did the work can settle it
+
+It seems that a more reliable network should cure this. It would not. A perfect network still leaves the case in which the server crashes after the database has saved. More generally, a network can confirm that a message was *delivered*, and Ana needs to know that it was *acted on*.
+
+The ARPANET, the forerunner of the internet, confirmed every message it delivered, and programs found that confirmation of little use. A classic paper of 1984 explains why: ["all manner of disaster might have struck after message delivery but before completion of the action"](https://web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf). The confirmation that people want, the authors say, can come only from the program at the far end: "I did it", or "I didn't".
+
+This gives a way to read any reply. Ask whether it reports what the program did. Every web response starts with a three-digit status code, and here are three of them beside silence.
+
+<FourEndings />
+
+The rules that browsers and web servers follow are written down in a standard called HTTP. It says that after a lost connection a browser [should not repeat a request like Ana's purchase by itself](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2), unless it can tell that repeating is safe or that the first one was never applied. This is advice, and the standard notes that some programs take the risk and repeat such a request anyway. You may have met the rule on screen. Reload a page that came from submitting a form, and Chrome warns that this ["might cause any action you took to be repeated"](https://chromium.googlesource.com/chromium/src/+/main/components/dialog_strings.grdp). It leaves the decision to you, because it has no way to know.
+
+Ana can do something safer than pressing "Buy" again: open "My orders", a question that changes nothing. If order 1001 is there, the matter is settled. If it is not, the matter is still open, because her first request may be delayed or still being worked on. Looking can prove that the purchase happened. It cannot prove that it never will.
+
+There is a good answer to this, a way to make pressing the button twice harmless, and <LessonLink id="idempotency" /> builds it. Until then, treat a missing reply as "unknown", never as "failed".
+
+## What each machine still knows afterwards
+
+In three of the five failures the sale was stored in the database while Ana's browser knew nothing of it. That makes the database the place to look, provided it still has the record. Whether it does depends on where a machine keeps things.
+
+A running program keeps its working data in memory, which is fast and temporary. When the program stops, its memory is given up. When the power fails, the memory itself forgets. Each bit is a tiny electric charge that leaks away and [has to be topped up many times a second](https://www.usenix.org/legacy/event/sec08/tech/full_papers/halderman/halderman_html/). A disk needs no such upkeep. It is <Term id="durable-storage">durable storage</Term>: what was written there is still there after a restart.
+
+To handle one request, the server uses some processor time and some memory, and spends much of the rest waiting for the database. The notes it makes on the way ("Ana wants 14C, I have asked the database") live in memory. If it crashes in the middle, the notes are gone, and after the restart it does not even know that there was a purchase to ask about.
+
+So for every fact, somebody has to decide where it lives and what happens if that place is lost. Balcony's first version made three such decisions, not all of them deliberately. Who is logged in is kept in the server's memory. Posters uploaded by the venues are files on the server's disk. Everything else is in the database.
+
+<WhatSurvives />
+
+A restart erases memory and spares the disk. Losing the machine takes both. Order 1001 survives either accident to the server, because it was never kept there. Cutting the link erases nothing, although no page that needs data works until it is back. One accident takes the orders themselves: losing the database's machine and its disk.
+
+Two weak points are visible already. The logins and posters tie Balcony to one particular server, which starts to hurt when it needs a second one (<LessonLink id="stateless-servers" />). And the database has no copy, so losing its disk is final. Later sections repair that. There is also a promise to check: that when a database answers "saved", the data has really reached the disk. <LessonLink id="storage-engines" /> shows how it keeps that promise.
+
+## Every message also takes time
+
+Suppose nothing fails. A page still needs several messages in each direction, and each has to travel.
+
+The time for a message to reach another machine and for an answer to come back, leaving out the work done there, is a <Term id="round-trip">round trip</Term>. It has a floor that no engineering can lower. Light in a glass fibre covers about 200,000 km a second. New York to London is 5,585 km, so there and back is 11,170 km and takes [at least 56 ms](https://hpbn.co/primer-on-latency-and-bandwidth/). In 2015 a new Atlantic cable opened along the shortest possible route, at an estimated cost of more than $300 million. It brought the round trip to about 59 ms, some 5 ms better than the other cables, a gain that matters to firms whose computers trade against each other.
+
+Most routes are further from the floor, because cables bend around things and equipment along the way adds time. London to Sydney is about 17,000 km each way, so the floor is 170 ms. [Microsoft measures 261 ms](https://learn.microsoft.com/en-us/azure/networking/azure-network-latency) between its data centres there. London to Virginia takes 78 ms.
+
+One round trip of 78 ms is hard to notice. But after the name lookup, which usually goes to a directory nearby, a first visit usually needs three before anything appears:
+
+1. one to open the connection;
+2. one to agree on encryption, so that nobody on the way can read the messages;
+3. one for the request and its answer.
+
+From London to a server in Virginia, that is 3 × 78 = 234 ms of travel before counting any work. Clicks that follow soon after are quicker, because the browser keeps the connection open and needs only the third trip.
+
+The server makes trips of its own. A page might need the event, then its venue, then the seats, then Ana's account, each a separate question to the database. When the two machines are in one building, a round trip takes [about half a millisecond](https://colin-scott.github.io/personal_website/research/interactive_latency.html), and twenty questions in a row cost 10 ms. Few people would notice, including the programmer who wrote them.
+
+<Check q="A page makes 20 database calls, one after another. Server and database are both in Virginia, and the buyer is in London. You move only the server to London. Does the page get faster?">
+
+It gets much slower. Three trips across the ocean become short, and twenty short trips become ocean crossings.
+
+</Check>
+
+Balcony's machines are in London, close to its buyers, and will stay there. Suppose, though, that somebody offered cheaper machines elsewhere. The figure follows one page load for a buyer in London. The slanted lines are messages travelling. The flat pieces are time spent in one place: 50 ms of work on the server, and 2 ms in the database for each call. The name lookup is drawn flat too, as 20 ms, because it does not go to Balcony's machines.
+
+<PageTime />
+
+What counts is the number of trips multiplied by the length of each. With both machines in Virginia and 20 calls, the page takes 354 ms. Moving the server to London shortens three trips from 78 ms to 7 ms, which saves 213 ms. It also lengthens twenty database trips from 0.5 ms to 78 ms, which adds 1,550 ms. The page now takes 1,691 ms, almost five times as long.
+
+With a single call only one trip gets longer, and the same move helps: 307 ms becomes 171 ms. So before moving machines, or making the program faster, count the trips. Asking the database one larger question in place of twenty small ones is often a cheaper repair than moving a machine.
+
+<Note kind="caveat" title="what the figure leaves out">
+
+The trip times are medians between one company's data centres. A home or mobile connection adds its own delay, which varies widely. The page here is also a single document, while the median page on the web [makes more than 70 requests](https://almanac.httparchive.org/en/2025/page-weight) for images, scripts and other parts (2025). Many of them travel at the same time, so their trips do not all add up.
+
+</Note>
+
+<Deeper title="Why opening a connection takes the trips it does">
+
+The connection itself (TCP) takes one round trip: each side has to hear from the other before it can rely on the channel. Encryption (TLS) needs the two sides to agree on keys. In version 1.2 of the protocol that took two further trips, and [version 1.3 cut it to one](https://blog.cloudflare.com/introducing-tls-1-3/). HTTP/3, the newest version of the web's protocol, [does both jobs in a single trip](https://www.rfc-editor.org/rfc/rfc9001.html#section-1), so a first visit there needs two trips in all.
+
+A browser that has visited recently can go further and send its request along with the first encrypted message, with no trip in between. The price is that somebody on the network who copies that message [can send it to the server again](https://blog.cloudflare.com/introducing-0-rtt/). For reading a page this does no harm. For a purchase, the copy could buy a second time. When Cloudflare introduced the feature, it therefore accepted only requests that read a page and carry no extra parameters in the address.
+
+</Deeper>
+
+<Note kind="key">
+
+A request is a chain of messages between programs that cannot see into each other. Any message can be lost, and a missing reply does not say whether the work was done. Even when none is lost, each costs a trip.
+
+</Note>
+
+We have followed one click by one person, and its time could be added up piece by piece. Real visitors come many at once, and the same request does not take the same time twice. How fast is Balcony then, and for how many people? <LessonLink id="latency-throughput">The next lesson</LessonLink> starts from a dashboard that says everything is fine.
+
+<Sources items={[
+  { title: 'An overview of HTTP', by: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview', note: 'Clients, servers, requests and connections, one level deeper than here.' },
+  { title: 'End-to-End Arguments in System Design', by: 'Saltzer, Reed and Clark', year: 1984, url: 'https://web.mit.edu/Saltzer/www/publications/endtoend/endtoend.pdf', note: 'Why a delivered message is not a completed action. Short, and still the clearest statement of it.' },
+  { title: 'HTTP Semantics (RFC 9110), section 9.2.2', by: 'IETF', year: 2022, url: 'https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2', note: 'When a client may repeat a request by itself.' },
+  { title: 'Lest We Remember: Cold Boot Attacks on Encryption Keys', by: 'Halderman et al.', year: 2008, url: 'https://www.usenix.org/legacy/event/sec08/tech/full_papers/halderman/halderman_html/', note: 'How memory forgets. It takes a few seconds, long enough for the authors to steal keys from it.' },
+  { title: 'Primer on Latency and Bandwidth', by: 'Ilya Grigorik, High Performance Browser Networking', year: 2013, url: 'https://hpbn.co/primer-on-latency-and-bandwidth/', note: 'The speed of light in fibre, and the price of the Atlantic cable.' },
+  { title: 'Azure network round-trip latency statistics', by: 'Microsoft', year: 2026, url: 'https://learn.microsoft.com/en-us/azure/networking/azure-network-latency', note: 'Medians for the 30 days to 30 July 2026. The value used for London in the figure is London to Cardiff.' },
+  { title: 'Page Weight, Web Almanac 2025', by: 'HTTP Archive', year: 2025, url: 'https://almanac.httparchive.org/en/2025/page-weight', note: '77 requests for the median page on a desktop, 72 on a phone.' },
+]} />

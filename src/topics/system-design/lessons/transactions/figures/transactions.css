@@ -1,0 +1,62 @@
+/* WaysToEnd */
+.tx-ways { font-family: var(--sans); font-size: 14px; }
+.tx-ways .bad { color: var(--bad); }
+.tx-band + .tx-band { margin-top: 26px; }
+.tx-band-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; } .tx-band-head > b { font-size: 15.5px; font-weight: 650; }
+.tx-count { color: var(--ink-2); font-size: 14px; } .tx-count b { font-weight: 650; color: var(--ink); } .tx-count b.bad { color: var(--bad); }
+.tx-strip { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin-left: calc(50% / var(--n)); margin-right: calc(-50% / var(--n)); }
+.tx-cell { display: flex; align-items: stretch; height: 30px; margin: 0 5px; border-radius: 5px; overflow: hidden; background: color-mix(in oklab, var(--s1) 20%, var(--surface)); font-size: 13px; font-weight: 550; white-space: nowrap; }
+.tx-cell > span { flex: 1; display: grid; place-items: center; padding: 0 4px; } .tx-cell > i { width: 19px; display: grid; place-items: center; background: var(--ink); color: var(--surface); }
+.tx-cell.commit { background: var(--ink); color: var(--surface); } .tx-cell.charge { background: color-mix(in oklab, var(--s3) 30%, var(--surface)); border-radius: 15px; }
+.tx-cell.faded { background: none; box-shadow: inset 0 0 0 1.5px var(--line-2); color: var(--ink-2); }
+.tx-fan { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
+.tx-fan > div { position: relative; padding: 14px 3px 0; } .tx-fan > div::before { content: ''; position: absolute; left: calc(50% - 1px); top: -30px; height: 42px; width: 2px; background: var(--ink-3); }
+.tx-end { width: 100%; height: 100%; padding: 8px 4px 7px; display: flex; flex-direction: column; align-items: center; gap: 5px; border: 1.5px solid transparent; border-radius: 10px; background: var(--sunken); font-size: 13px; line-height: 1.2; font-weight: 550; color: var(--ink-2); }
+.tx-end.bad { background: color-mix(in oklab, var(--bad) var(--tint, 11%), var(--surface)); border-color: color-mix(in oklab, var(--bad) 50%, var(--surface)); color: var(--ink); } :root[data-theme='dark'] .tx-ways { --tint: 28%; } .tx-end:hover { border-color: var(--ink-3); } .tx-ways .tx-end[aria-pressed='true'] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.tx-end .tx-facts { width: 100%; max-width: 84px; } .tx-end > span { min-height: 2.4em; display: grid; place-items: center; }
+.tx-facts text { font: 600 11px var(--sans); text-anchor: middle; fill: var(--ink); }
+.tx-off :is(path, rect), :is(.tx-off):is(path, rect) { fill: none; stroke: var(--line-2); stroke-width: 1.25; stroke-dasharray: 3 3; } .tx-seat.tx-off path { stroke: var(--ink-3); stroke-dasharray: none; fill: var(--surface); }
+.tx-on path, .tx-on rect { fill: color-mix(in oklab, var(--s1) 34%, var(--surface)); stroke: var(--s1); stroke-width: 1.25; } .tx-seat.tx-on path { fill: color-mix(in oklab, var(--s1) 78%, var(--surface)); } .tx-money.tx-on rect { fill: color-mix(in oklab, var(--s3) 38%, var(--surface)); stroke: var(--s3); }
+.tx-join { stroke: var(--ink-2); stroke-width: 2; } .tx-snap { stroke: var(--bad); stroke-width: 2.25; fill: none; stroke-linecap: round; }
+.tx-close { display: grid; grid-template-columns: minmax(0, 322px) minmax(0, 1fr); gap: 26px; align-items: center; margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--line); min-height: 262px; } .tx-close.with-card { min-height: 326px; }
+.tx-under { margin: 2px 0 14px; padding: 12px 14px 13px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 14px; } .tx-under h5 { font-size: 17px; } .tx-under .tx-log { margin: 10px 0 6px; }
+.tx-facts .tx-fault { font: 620 7.4px var(--sans); fill: var(--bad); text-anchor: start; }
+.figure .tx-say p { margin: 0; color: var(--ink-2); line-height: 1.45; } .tx-say h5 { margin: 3px 0 8px; font-size: 21px; line-height: 1.22; letter-spacing: -.017em; font-weight: 650; text-wrap: balance; }
+.tx-log { margin: 14px 0 8px; } .tx-log > span { font-size: 13px; color: var(--ink-2); } .tx-log > div { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; margin-top: 4px; align-items: center; } .tx-log .tx-cell { margin: 0; } .tx-log .tx-cell > span { padding: 0 8px; } .tx-log em { font-style: normal; color: var(--ink-2); }
+.tx-tall-head, .tx-tall-row { display: grid; grid-template-columns: 82px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .tx-tall-head { align-items: end; margin-bottom: 10px; font-size: 13px; } .tx-tall-head b { font-weight: 650; } .tx-tall-head > div > b { display: block; font-size: 14px; line-height: 1.2; } .tx-tall .tx-count { font-size: 12.5px; line-height: 1.25; display: block; margin-top: 3px; } .tx-tall-head > span { color: var(--ink-2); }
+.tx-tall-row { align-items: center; margin-bottom: 6px; } .tx-tall-row .tx-cell { margin: 0; font-size: 12px; } .tx-tall-row em, .tx-none { font-style: normal; font-size: 13px; color: var(--ink-2); text-align: center; } .tx-tall .tx-end { padding: 7px 4px 5px; } .tx-tall .tx-end .tx-facts { max-width: 68px; } .tx-tall .tx-end > span { min-height: 0; }
+
+/* DrawTheBoundary */
+.tb { display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 14px 30px; font-family: var(--sans); --rh: 54px; }
+.tb-field { position: relative; padding: 14px 0; } .figure .tb ol { list-style: none; margin: 0; padding: 0; }
+.tb li { margin: 0; height: var(--rh); padding: 0 14px 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) 140px 50px; align-items: center; column-gap: 12px; font-size: 15px; line-height: 1.25; color: var(--ink-2); border-top: 1px solid var(--line); } .tb li:last-child { border-bottom: 1px solid var(--line); }
+.tb li b { font-weight: 600; } .tb li.in b, .tb li.in > span { color: var(--ink); } .tb li > span { white-space: nowrap; text-align: right; font-size: 14px; font-variant-numeric: tabular-nums; } .tb li b, .tb li em { display: block; } .tb li em { font-style: normal; font-size: 13.5px; } .tb li.warn em { color: var(--bad); font-weight: 550; }
+.tb li > i u { display: block; height: 14px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--ink-3); transition: background .18s; } .tb li > i.held u { background: var(--s1); }
+.figure .tb-key { grid-row: 2; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13.5px; color: var(--ink-2); } .figure .tb-key li { all: unset; display: flex; align-items: center; gap: 8px; } .tb-key i { width: 20px; height: 12px; border-radius: 3px; background: var(--ink-3); } .tb-key i.held { background: var(--s1); }
+.tb-box { position: absolute; left: 0; right: 0; margin-top: 14px; border: 2px solid var(--s1); border-radius: 12px; background: color-mix(in oklab, var(--s1) 13%, transparent); pointer-events: none; transition: top .18s, height .18s; }
+.tb-handle { pointer-events: auto; position: absolute; right: 12px; display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px 0 7px; border: 0; border-radius: 8px; background: var(--s1); color: #fff; font: 600 13.5px var(--sans); cursor: ns-resize; touch-action: none; user-select: none; } .tb-handle.a { top: -14px; } .tb-handle.b { bottom: -14px; } .tb-handle:focus-visible { outline: 2px solid var(--ink); }
+.figure .tb-out { margin: 0; display: flex; flex-direction: column; justify-content: center; gap: 20px; } .tb-out dt { font-size: 14px; line-height: 1.35; color: var(--ink-2); } .tb-out dd { margin: 1px 0 0; font-size: 25px; line-height: 1.2; font-weight: 680; letter-spacing: -.02em; } .tb-out .bad dd { color: var(--bad); } .tb-out .good dd { color: var(--good); }
+@media (max-width: 660px) { .tb { grid-template-columns: minmax(0, 1fr); gap: 14px; --rh: 74px; } .tb li { padding: 0 10px 0 12px; grid-template-columns: minmax(0, 1fr) 76px 50px; column-gap: 8px; font-size: 14px; } .figure .tb-key { grid-row: auto; } .tb li em { font-size: 13px; line-height: 1.2; } .figure .tb-out { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; } .tb-out dd { font-size: 20px; } .tb-out dt { font-size: 13px; } }
+
+/* OneRow */
+.to-scene { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(80px, .32fr); gap: 16px; align-items: center; margin-bottom: 18px; font-size: 14px; }
+.to-line { text-align: right; color: var(--ink-2); } .to-line > div { display: flex; flex-wrap: wrap; flex-direction: row-reverse; gap: 4px; height: 44px; align-content: center; } .to-line i { width: 12px; height: 12px; border-radius: 50%; background: var(--ink-3); }
+.to-row { width: 176px; padding: 9px 14px; border: 2px solid var(--line-2); border-radius: 10px; display: grid; } .to-row.held { border-color: var(--s1); background: color-mix(in oklab, var(--s1) 14%, var(--surface)); } .to-row > span { display: flex; justify-content: space-between; align-items: baseline; } .to-row code { font-size: 13px; } .to-row b { font-size: 19px; font-variant-numeric: tabular-nums; } .to-row em { font-style: normal; font-size: 13px; color: var(--ink-2); }
+.to-done b { display: block; font-size: 25px; line-height: 1.1; font-weight: 680; font-variant-numeric: tabular-nums; } .to-done span { font-size: 13px; color: var(--ink-2); }
+.to-plot { display: block; touch-action: pan-y; cursor: ew-resize; }
+.figure .to-note { margin: 12px 0 0; min-height: 3em; font-size: 14.5px; }
+@media (max-width: 600px) { .to-scene { grid-template-columns: 176px minmax(0, 1fr); gap: 12px 16px; } .to-line { grid-column: 1 / -1; text-align: left; } .to-line > div { flex-direction: row; } .to-line > div { height: 36px; gap: 3px; align-content: end; margin-bottom: 6px; } .to-line i { width: 10px; height: 10px; } .figure .to-note { min-height: 4.6em; } }
+
+/* WhereTheCharge */
+.tg { font-family: var(--sans); font-size: 14px; } .tg-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) 204px; gap: 20px; align-items: center; } .tg-row h5 { margin: 0; font-size: 15px; font-weight: 650; }
+.tg-time { position: relative; height: 112px; cursor: ew-resize; touch-action: pan-y; } .tg-row:nth-child(-n + 3) .tg-time { border-bottom: 1px solid var(--line); }
+.tg-gap, .tg-swatch { background: color-mix(in oklab, var(--bad) var(--gap, 18%), var(--surface)); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--bad) 50%, var(--surface)); }
+.tg-gap { position: absolute; top: 12px; bottom: 12px; border-radius: 6px; } :root[data-theme='dark'] .tg { --gap: 34%; }
+.tg-bars { position: absolute; inset: 0; mask-image: linear-gradient(to right, #000 var(--t), rgb(0 0 0 / .4) var(--t)); }
+.tg-head { cursor: ew-resize; } .tg-head > b { font-size: 14px; font-weight: 550; color: var(--ink-2); } .tg-head .slider { display: block; max-width: none; min-width: 0; margin: 0 -9px; } .tg-head .slider input { display: block; }
+.tg-tx, .tg-call { position: absolute; height: 30px; border-radius: 7px; display: flex; align-items: center; font-size: 13px; font-weight: 550; white-space: nowrap; } .tg-tx { top: 22px; background: color-mix(in oklab, var(--s1) 32%, var(--surface)); } .tg-call { top: 60px; background: color-mix(in oklab, var(--s3) 34%, var(--surface)); } .tg-tx span { padding: 0 9px; } .tg-call span { padding: 0 6px 0 14px; }
+.tg-mark { position: absolute; width: 14px; height: 14px; margin-left: -7px; } .tg-mark.commit { top: 30px; background: var(--ink); border-radius: 3px; } .tg-mark.paid { top: 68px; border-radius: 50%; background: var(--s3); box-shadow: 0 0 0 2px var(--ink); }
+.tg-stop { position: absolute; top: 0; bottom: -1px; width: 2px; margin-left: -1px; background: var(--ink); }
+.tg-end b { display: block; font-size: 17px; font-weight: 660; letter-spacing: -.01em; } .tg-end.bad b { color: var(--bad); } .tg-end.good b { color: var(--good); } .tg-end span { color: var(--ink-2); line-height: 1.35; display: block; }
+.figure .tg-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 16px 0 0; padding: 0; font-size: 13.5px; color: var(--ink-2); } .tg-key li { margin: 0; display: flex; align-items: center; gap: 8px; } .tg-key .tg-mark { position: static; margin: 0 2px; } .tg-swatch { width: 20px; height: 14px; border-radius: 3px; }
+@media (max-width: 660px) { .tg-row { grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 14px 0; border-bottom: 1px solid var(--line); } .tg-row .tg-time { border: 0 !important; height: 106px; } .tg-end { min-height: 46px; } .tg-tx span { padding: 0 5px; } }
