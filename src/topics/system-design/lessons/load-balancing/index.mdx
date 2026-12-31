@@ -1,0 +1,201 @@
+import { OneMoment } from './figures/OneMoment'
+import { ThreeRules } from './figures/ThreeRules'
+import { FastFailure } from './figures/FastFailure'
+import { SixVerdicts } from './figures/SixVerdicts'
+
+Balcony now has six servers with 16 cores each. At peak, requests are dealt out to them in turn, 192 a second to each, and every server is 60% busy. Then a fault in one machine halves its speed. It reports no errors and keeps answering. A minute later, one visitor in six waits about twelve seconds for a page.
+
+The site as a whole has capacity to spare. The traffic needs about 58 cores: 1,150 requests a second at 50 ms each. The five healthy servers have 80, and the slow one still does the work of 8. But the waiting requests cannot get to the free cores. Which server should each request go to, when neither the servers nor the requests are equal? (Balcony's figures are illustrative and calculated.)
+
+## Taking turns ignores how fast each server is
+
+Visitors do not choose a server. Their requests go to one address, where a <Term id="load-balancer">load balancer</Term> receives them and passes each one on. Everything in this lesson is about how it decides.
+
+The simplest rule is to take turns: first request to server 1, second to server 2, and so on round the circle. It needs no knowledge of the servers at all. It is [the default in nginx](https://nginx.org/en/docs/http/load_balancing.html), a widely used web server and balancer.
+
+The slow server shows what the rule leaves out. A request needs 50 ms on a healthy core and now takes 100 ms on this machine, so its 16 cores finish 160 requests a second. It still receives 192. That is more than it can do, so its line grows by 32 every second (<LessonLink id="queueing" />). After a minute about 1,900 requests are waiting there, which is twelve seconds of work. The other five servers stay at 60%.
+
+It does not take a fault this large. A server that is 60% busy is full once each request takes 1.67 times as long, because 0.6 × 1.67 is 1. With turns, the site breaks when its slowest server does.
+
+Requests differ as well as servers. At Google, in many services, the most expensive requests need [a thousand times the processor time](https://sre.google/sre-book/load-balancing-datacenter/) of the cheapest, or more. Dealing out equal numbers of those does not deal out equal work. Google used turns for years as its most common method, and found that the busiest copy of a program could use up to twice as much processor time as the least busy. Capacity has to be bought for the busiest copy, so much of the rest stands unused.
+
+Turns are a reasonable choice when servers are alike, requests are alike and there is plenty of headroom. The rule fails when one of those stops being true, and it has no way to notice.
+
+## Separate lines waste capacity that one line would use
+
+What would a perfect balancer achieve? <LessonLink id="queueing" /> gives the target. When many workers take requests from one shared line, nobody waits while a worker is free. Splitting the workers into groups, each with its own line, loses that: a worker can stand idle in one group while a request waits in another.
+
+Balcony's 96 cores can be arranged in either way. In the figure, the same cores receive the same amount of traffic in three arrangements. To keep the calculation simple, each request goes to a group at random. Like taking turns, that uses no knowledge of the servers.
+
+<OneMoment />
+
+At 90% busy, one line for all averages 51 ms. Six lines of 16 average 68 ms, and 96 separate lines average 500 ms.
+
+At Balcony's peak of 60%, six lines cost less than a millisecond. For equal, healthy servers with room to spare, the choice of rule hardly matters. It matters when load is high, when each line has few workers behind it, or when one server is ill.
+
+One shared line in front of all the servers is possible, and some systems work that way. The balancer must then hold every waiting request and know at each moment which server has a free worker. Most balancers do something lighter: they send each request on at once, and choose the server well. A good choice imitates the shared line, using whatever the balancer happens to know.
+
+## Counting what is in progress reveals a slow server
+
+One thing a balancer knows for free is how many requests it has sent to each server and not yet had back. That is the number of requests in progress. The next rule sends each request to the server where this number is lowest.
+
+This count reflects speed without anybody measuring speed. A slow server finishes less, so its count rises, so it is chosen less often. The reason for the slowness does not matter: a failing disk, a heavy request or a neighbour on the same machine all show up in the same way.
+
+In the opening case, traffic moves away from the slow server until its count roughly matches the others. The number in progress is the arrival rate times the time each request takes (<LessonLink id="latency-throughput" />). A request takes twice as long on the slow server, so equal counts mean that it receives half as many requests as a healthy one. That is one part in eleven, about 9%, where turns gave it 17%. The healthy five take the rest, and the average returns to about 55 ms, although the fault is still there.
+
+### When the counts are old, everyone picks the same server
+
+The rule depends on fresh counts. A single balancer sees its own requests leave and return, so its counts are exact. A large site runs several balancers. Then each sees only the requests it sent itself, or they share totals that are refreshed every so often.
+
+Suppose the totals are refreshed once a second and server 5 has the lowest. For the next second, every request goes to server 5: 1,150 requests, to a machine whose 16 cores can finish 320. At the next refresh server 5 has the longest line of all, and the whole crowd moves to another server. The balancer causes the overload it was meant to prevent.
+
+A small change weakens the rush. Pick two servers at random, and send the request to whichever of the two has fewer in progress. This is the <Term id="two-choices">better of two choices</Term>. Each request looks at two of the six servers, so the one that looks best is in the pair for only a third of them. The other two thirds cannot go there.
+
+The next figure runs all three rules on identical traffic, with server 3 at half speed. It starts 21 seconds after the fault. The large number in each lane is the average time of the requests finished in the last ten seconds.
+
+<ThreeRules />
+
+Under turns, the line at server 3 grows for as long as the figure runs. With fresh counts, both counting rules hold the average near 55 ms, and there is nothing to choose between them.
+
+With counts up to one second old, they come apart. Under fewest in progress, the average moves between about 270 and 920 ms as the crowd goes from server to server. Under the better of two it stays between about 120 and 170 ms. Old counts hurt it as well, but much less.
+
+Marc Brooker, an engineer at Amazon Web Services (AWS), [simulated the same question in 2012](https://brooker.co.za/blog/2012/01/17/two-random/) with ten servers. With perfect information, picking the best of all won. As the information aged, the better of two took the lead, and in the end picking the best of all was worse than choosing at random. So the freshness of the counts should decide between the two rules. With one balancer, or few, fewest in progress is a good default. With many balancers or shared, delayed counts, two choices is safer.
+
+### Why a second choice helps so much
+
+To end up in a long line, a request must draw two servers that both have long lines. If one server in ten has a long line, a single random choice lands there 10% of the time and two choices about 1%.
+
+The effect then feeds itself: because long lines rarely receive a request, few of them form. Michael Mitzenmacher [analysed this in 2001](https://eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf) for a large number of servers with one worker each. Going from one choice to two improves the average time exponentially. A third choice adds only a constant factor. With 50 ms requests, his formula gives these averages:
+
+| How busy | One random choice | Better of two |
+|---|---|---|
+| 90% | 500 ms | 131 ms |
+| 99% | 5 seconds | 272 ms |
+
+<Deeper title="How two choices shorten the lines">
+
+Let $\rho$ be the utilization. With one random choice, the share of servers that have at least $k$ requests is $\rho^k$. With two choices and very many servers it is $\rho^{2^k-1}$. The exponent roughly doubles with each step, where before it grew by one.
+
+At 90% busy, the share of servers with at least five requests is $0.9^5$, or 59%, with one choice. With two it is $0.9^{31}$, or under 4%. Lines of ten are common in the first case and practically absent in the second.
+
+The step behind the formula is the one in the text. For a server's line to grow from $k-1$ to $k$, a request must find that both of its picks already have at least $k-1$. The chance of that is the square of the share of such servers. Requests arrive at $\rho$ times the rate at which the servers can finish them, so each share is $\rho$ times the square of the one before: $\rho$, then $\rho \cdot \rho^2 = \rho^3$, then $\rho \cdot (\rho^3)^2 = \rho^7$.
+
+</Deeper>
+
+### What the count does not show
+
+A count of requests is still an indirect measure of work. A request that is waiting for the database counts the same as one that is using a core. At Google, large services that chose the least loaded copy by requests in progress still saw the busiest one use twice as much processor time as the least busy, about as poor as taking turns. Two causes are given in [the company's account](https://sre.google/sre-book/load-balancing-datacenter/): requests spent much of their time waiting for other systems, and each sender could count only its own requests. Google's answer was to have every server report how busy it is along with its replies. The senders still take turns, but a server that reports less load gets more of the turns. The gap between the busiest and the least busy shrank sharply. This takes more machinery, and Balcony does not need it.
+
+## The server that fails fastest looks the least busy
+
+<Check q="One of the six servers breaks. It answers every request with an error, in 1 ms. Under fewest in progress, what happens to its share of the traffic?">
+
+It rises from one request in six to about four in five. Its requests are over almost as soon as they arrive, so it nearly always has the lowest count.
+
+</Check>
+
+A count of requests in progress shows that a server is getting rid of its requests. It does not show whether they succeeded. Building a page takes 50 ms and returning an error takes one. The broken server is empty again a millisecond after each request, while its healthy neighbours nearly always have a few in progress. By this measure it is the best server on the site.
+
+<FastFailure />
+
+The smarter rules do worse here than taking turns. Under turns, one broken server in six costs 17% of requests. The better of two sends it 33%, because it wins almost every pair it appears in, and it appears in a third of them. Fewest in progress compares all six every time and sends it almost 80%.
+
+David Yanacek of AWS [describes a bug of his own](https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks) from his early days at Amazon. It occasionally put one of the web servers behind Amazon.com into a state where every page came out blank. The affected servers produced blank pages much faster than healthy ones produced real pages, and the balancer favoured fast servers, so it sent them more than their share of customers. Google reports the same pattern, learned "the hard way", and calls it sinkholing.
+
+Google's remedy is a small one: count a recent error as if it were a request still in progress. A server that fails a lot then looks busy, and traffic turns away from it. Switch this on in the figure: with each error counted for one more second, both counting rules send the broken server only about 1% of requests.
+
+## Health checks decide who may receive requests
+
+Counting errors works only while real visitors are receiving them. Balancers therefore also ask each server directly. Every few seconds they send a small test request, called a <Term id="health-check">health check</Term>. A server that fails it several times in a row gets no more traffic until it passes again.
+
+The hard part is what the test should ask. Take three versions for a Balcony server:
+
+- **Is the process answering?** The check opens a connection, or asks at an address made only for the check. This catches a server that has crashed or lost its network. It misses the one that returns an error for every page, because that server still answers the check.
+- **Can this server do its own work?** It writes a small file to its disk, checks that the other programs it relies on are running on the same machine, and renders a test page that needs nothing from outside. This catches the broken server.
+- **Can it reach the database as well?** This is the most thorough, and it seems the safest.
+
+<Check q="Every server's health check runs a database query. The database becomes slow for a minute. Which servers does the balancer remove?">
+
+All six. The query gets no answer within the time the check allows. Each check fails for the same reason, and the reason is not in any of the servers.
+
+</Check>
+
+So the third version makes things worse. While the database was slow, pages that need it were slow, and pages that do not, such as the help pages, worked. Now there is no site.
+
+Removing a server is useful when the others can do what it cannot. If the fault is in something they all share, removal cannot help, and it takes away what still worked. So the question for each condition in a check is: **would the visitors be better off without this one server?** A full disk on server 2, yes. A slow database, no.
+
+<SixVerdicts />
+
+Leaving the database out of the check has a cost too. Suppose that only server 2 cannot reach it, because its password for the database is wrong. Then removing server 2 does help, and a check of its own work will not notice. The server stays in service and fails its visitors, perhaps fast enough to attract more of them. From inside one server the two cases look the same: the database does not answer. They can be told apart only by looking at all six together.
+
+So a failed connection to the database should alert people, or feed a slower system that sees every server and acts carefully. Yanacek reports that teams at Amazon tend to do this. The fast checks in the balancer test only what is local to the server, and a central system reacts to deeper failures, with limits on how much it may remove.
+
+### When every server fails, ignore the checks
+
+If all servers fail their checks at once, it is more likely that the check is wrong than that every server broke in the same second. And if they are all broken, there is nothing to lose by trying them. Many balancers then send traffic to all of them as if none had failed. This is called <Term id="fail-open">failing open</Term>.
+
+Slack relied on this on 4 January 2021. An overloaded network link inside its cloud provider had cut its web servers off from the systems behind them, and its balancers saw an "extremely high rate" of failed health checks. Repairs first brought enough web servers back into operation, but checks kept failing because of the network. Slack's balancers have a mode that spreads requests over all servers when many are failing. Its engineers [say that this mode](https://slack.engineering/slacks-outage-on-january-4th-2021/), together with two other protections in the programs that send the requests, got the site serving again.
+
+Failing open has a gap. It applies only when every server fails, or in some balancers when a large share does. If a shared fault makes checks fail now and then, servers drop out and return in turn, and there may never be a moment when all are out. Choose "Checks fail at random" in the figure to see it. Amazon's engineers say that they have no general proof that failing open will start when it should. This is the reason they give for keeping the balancer's own checks local, and not counting on failing open to make deeper ones safe.
+
+### Removing servers also removes capacity
+
+At peak Balcony needs 57.5 cores. Each server that is taken out leaves more for the others.
+
+| Servers removed | Cores left | How busy |
+|---|---|---|
+| 0 | 96 | 60% |
+| 1 | 80 | 72% |
+| 2 | 64 | 90% |
+| 3 | 48 | More work than they can do |
+
+A check that wrongly removes three healthy servers causes an overload where there was none. An overloaded server answers its health check late as well, so the next one is removed, and each removal makes the following one more likely.
+
+AWS saw what wrong removals cost on 20 October 2025. In its network load balancers, some checks failed although the servers behind them were healthy. The machines at fault were the ones doing the checking: new ones had been put to work before their network settings reached them. Results switched back and forth between failing and healthy, which overloaded the checking system and delayed its checks. The delays set off an automatic response that moved traffic away from whole zones, AWS's name for groups of data centres, and good capacity went out of service with them. [At 9:36 AM engineers switched that response off](https://aws.amazon.com/message/101925/), and the healthy capacity came back. AWS said it would limit how much capacity one balancer can remove in this way. (<LessonLink id="retry-storms" /> tells the rest of that day.)
+
+The same limit is worth having anywhere: a check may remove one or two servers by itself, and beyond that a person decides.
+
+## Servers need time to leave and to join
+
+Servers also come and go on purpose. Balcony replaces its program several times a week, one server at a time.
+
+**Leaving.** At 192 requests a second and 50 ms each, a server has about ten requests in progress at any moment. Stopping it at once fails all ten. The balancer should first stop sending it new requests, let it finish those it has, up to a time limit, and only then stop it. This is called <Term id="draining">draining</Term>.
+
+**Joining.** A new server is not at full speed in its first moments. It has connections to open and data to load, and in some languages the program is slow until it has run for a while. It also has no requests in progress, so fewest in progress sends it a burst straight away. Google keeps some of its servers out of the rotation after a restart and gives them practice work until they are up to speed.
+
+### Automatic scaling arrives late for a sudden peak
+
+If servers are interchangeable, their number can follow the traffic. <Term id="autoscaling">Automatic scaling</Term> watches how busy they are, adds some when a limit is passed and removes some when it is quiet. This fits the daily rhythm well: evening traffic builds up over hours, and a few minutes of delay do no harm.
+
+It does not fit a sudden peak. The load must first be measured, then a machine started, the program loaded and warmed up. AWS advises those who do not know how long [the last stage](https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-default-instance-warmup.html) takes to start with a guess of 300 seconds.
+
+Suppose a famous artist is announced and Balcony's traffic jumps to 2,400 requests a second. Six servers can finish 1,920. Two more are ordered at once and arrive after four minutes. By then 480 requests a second have been left over for 240 seconds, and 115,200 are waiting. Eight servers can finish 2,560 a second, only 160 more than arrive, so clearing the line takes another twelve minutes. The scaling worked as designed, and for about a quarter of an hour every visitor had to wait.
+
+For such peaks the capacity has to be there beforehand: as headroom, or as servers started an hour before a sale whose date is known. What cannot be served has to be turned away (<LessonLink id="overload" />).
+
+Automatic scaling also acts on a measurement, and like a health check it can misread it. In the Slack outage, web servers spent their time waiting for a slow network, so their processors had little to do. The scaling system read this as a quiet period and began to remove servers. Very soon afterwards it read a second signal, the number of occupied workers, and tried to add 1,200. The service that prepares new machines could not handle so many at once, and most of them stayed out of use until it was repaired.
+
+## One balancer in front of everything
+
+All traffic now passes through the balancer, so the site stops if it does. The usual answer is to run at least two, with the address moving to the second when the first fails. Most teams buy this as a service from their cloud provider. How spare parts of this kind can still fail together is the subject of <LessonLink id="redundancy" />.
+
+Two numbers show whether the balancer is doing its job. One is the gap between the busiest and the least busy server: if it grows, work is badly shared. The other is how many servers currently count as healthy: if it falls suddenly, look for a shared cause before believing that several machines broke together.
+
+<Note kind="key">
+
+A balancer imitates one shared line using what it knows about its servers. Requests in progress is a good measure when it is fresh, and two random choices protect against old counts. No count can tell a fast answer from a fast failure, so health must be checked too, and a check should remove a server only when visitors are better off without it.
+
+</Note>
+
+Servers can now be added, replaced and lost, and visitors hardly notice. Behind them there is still one database. Every server asks it the same things all day: who is logged in, what is this event, how many seats are left. <LessonLink id="caching">The next lesson</LessonLink> asks how many of those questions need to reach it.
+
+<Sources items={[
+  { title: 'Load Balancing in the Datacenter', by: 'Alejandro Forero Cuervo, in Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/load-balancing-datacenter/', note: 'From turns to least loaded to weighted turns, with what went wrong at each stage.' },
+  { title: 'Implementing health checks', by: 'David Yanacek, AWS', url: 'https://builder.aws.com/content/3Ev53O39izHCtWLzp4XU6t8PC1O/implementing-health-checks', note: 'The blank pages, the kinds of check, and why Amazon is careful with failing open.' },
+  { title: 'Load Balancing', by: 'Sam Rose', year: 2023, url: 'https://samwho.dev/load-balancing/', note: 'Animated comparison of the rules, including one that also weighs recent response times.' },
+  { title: 'The power of two random choices', by: 'Marc Brooker', year: 2012, url: 'https://brooker.co.za/blog/2012/01/17/two-random/', note: 'The effect of old information, in one page.' },
+  { title: 'The Power of Two Choices in Randomized Load Balancing', by: 'Michael Mitzenmacher, IEEE TPDS', year: 2001, url: 'https://eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf', note: 'The theorem. The averages in the table were calculated from its formula for very many servers.' },
+  { title: 'Slack’s Outage on January 4th 2021', by: 'Slack Engineering', year: 2021, url: 'https://slack.engineering/slacks-outage-on-january-4th-2021/', note: 'Health checks, automatic scaling and failing open in one morning.' },
+  { title: 'Summary of the Amazon DynamoDB Service Disruption in the Northern Virginia (US-EAST-1) Region', by: 'AWS', year: 2025, url: 'https://aws.amazon.com/message/101925/', note: 'See the part on the Network Load Balancer.' },
+  { title: 'Set the default instance warmup', by: 'AWS documentation', url: 'https://docs.aws.amazon.com/autoscaling/ec2/userguide/ec2-auto-scaling-default-instance-warmup.html', note: 'Why new servers are not counted at once.' },
+]} />
