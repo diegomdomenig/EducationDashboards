@@ -1,0 +1,46 @@
+/* WhatACacheSaves */
+.ca-wide { flex: 1 1 260px; max-width: 360px; } .ca-wide > * { width: 100%; }
+.ca-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 22px; margin-bottom: 16px; }
+.ca-nums b { display: block; font-size: 27px; line-height: 1.1; font-weight: 650; letter-spacing: -.025em; color: var(--ink); font-variant-numeric: tabular-nums; } .ca-nums small { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.ca-nums span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
+.ca-nums i, .ca-key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; } .ca-nums i.none { background: var(--sunken); box-shadow: inset 0 0 0 1px var(--line-2); }
+.ca-field { display: block; width: 100%; border-radius: 6px; }
+.ca-under { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 14px; font-size: 13.5px; color: var(--ink-2); } .ca-under > span { flex: 1 1 260px; min-height: 42px; align-content: center; font-variant-numeric: tabular-nums; } .ca-under b { color: var(--ink); font-weight: 650; }
+
+.ca-nums em { display: block; font-style: normal; font-size: 12.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ca-how { margin: 0 0 9px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); } .ca-how b { display: block; font-weight: 600; color: var(--ink); }
+.ca-under i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--ink-2); }
+
+/* shared by the drawings */
+.ca-time, .ca-scene { display: block; overflow: visible; }
+.ca-name { font: 620 14.5px var(--sans); fill: var(--ink); } .ca-in { font: 550 13.5px var(--sans); fill: var(--ink); } .ca-on, .ca-slip { font: 600 13.5px var(--sans); fill: var(--surface); }
+.ca-key { display: flex; flex-wrap: wrap; gap: 5px 20px; margin-top: 10px; font-size: 13.5px; color: var(--ink-2); } .ca-key i.dots { width: 20px; height: 0; border-radius: 0; border-top: 2px dotted var(--ink-3); vertical-align: 4px; } .ca-key i.line { width: 20px; height: 3px; border-radius: 2px; vertical-align: 3px; } .ca-key i.thin { height: 2px; }
+.ca-key i.round { border-radius: 50%; width: 9px; height: 9px; vertical-align: 0; }
+
+/* OneSeatTwoAnswers */
+.ca-proposal { margin-bottom: 22px; } .ca-proposal .who { font-size: 13.5px; color: var(--ink-2); } .ca-proposal p { margin: 5px 0 0; font-size: 16px; line-height: 1.75; }
+.ca-proposal button { display: inline; border: 0; padding: 1px 0; margin-right: .35em; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
+.ca-proposal button:hover { text-decoration-color: var(--ink-3); } .ca-proposal button[aria-pressed='true'] { background: color-mix(in oklab, var(--warn) 24%, var(--surface)); text-decoration-color: transparent; box-shadow: 0 0 0 3px color-mix(in oklab, var(--warn) 24%, var(--surface)); border-radius: 2px; }
+.ca-note { margin-top: 12px; min-height: 44px; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); }
+.ca-ring { fill: none; stroke: var(--warn); stroke-width: 2.5; transition: x .25s, y .25s, width .25s, height .25s; }
+.ca-asks line { stroke: var(--ink); stroke-width: 2; } .ca-asks circle { fill: var(--ink); stroke: var(--surface); stroke-width: 2; } .ca-ticket rect { fill: var(--surface); stroke: var(--ink-2); stroke-width: 1.5; } .ca-ticket text { font: 600 12.5px var(--sans); fill: var(--ink); } .ca-ticket.off rect { stroke: var(--ink-3); stroke-dasharray: 4 3; } .ca-ticket.off .no { fill: var(--ink-3); text-decoration: line-through; } .ca-ticket.two rect { fill: var(--bad); stroke: var(--bad); } .ca-ticket.two text { fill: var(--surface); }
+.ca-asks circle.not { fill: none; stroke: var(--surface); stroke-dasharray: 3 3; }
+.ca-end { display: grid; grid-template-columns: 128px minmax(0, 1fr); margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 90px; } .ca-end > span { font-size: 13.5px; color: var(--ink-2); padding-top: 4px; }
+.ca-end b { font-size: 19px; font-weight: 650; letter-spacing: -.01em; } .ca-end.bad b { color: var(--bad); } .ca-end p { margin: 2px 0 0; font-size: 14.5px; color: var(--ink-2); }
+
+/* TooLate */
+.ca-card { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.5; transition: stroke .25s; } .ca-card.on { stroke: var(--ink-2); stroke-width: 2; }
+.ca-line { stroke: var(--line-2); stroke-width: 1.5; } .ca-line.on { stroke: var(--ink); stroke-width: 2.5; }
+.ca-day { font-family: var(--sans); font-weight: 650; letter-spacing: -.02em; fill: var(--ink); } .ca-none { font: 15px var(--sans); fill: var(--ink-3); }
+
+.figure .ca-order { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 22px 0 4px; padding: 0; } .ca-order li { margin: 0; padding: 7px 0 0; border-top: 3px solid var(--line); min-height: 48px; font-size: 13.5px; line-height: 1.35; color: var(--ink); } .ca-order li::before { display: none; }
+.ca-order span { visibility: hidden; } .ca-order .past { border-color: var(--ink-2); } .ca-order .past span { visibility: visible; } .ca-order .past.bad { border-color: var(--bad); font-weight: 600; }
+
+/* SameQuestion */
+.ca-count { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; font-size: 14.5px; color: var(--ink-2); } .ca-count b { font-size: 34px; line-height: 1; font-weight: 650; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ca-time text { paint-order: stroke; } .ca-time .tick, .ca-time .ca-name { stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+.ca-nums.three span { min-height: 37px; } .ca-nums.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) {
+  .ca-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ca-nums b { font-size: 23px; } .ca-nums.three b { font-size: 20px; } .ca-nums.three small { display: block; }
+  .ca-wide { flex: 1 1 100%; } .ca-end { grid-template-columns: minmax(0, 1fr); gap: 4px; min-height: 140px; } .ca-key.three { min-height: 72px; align-content: flex-start; } .ca-note { min-height: 66px; }
+}

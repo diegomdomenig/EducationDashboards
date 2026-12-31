@@ -1,0 +1,192 @@
+import { WhatACacheSaves } from './figures/WhatACacheSaves'
+import { OneSeatTwoAnswers } from './figures/OneSeatTwoAnswers'
+import { TooLate } from './figures/TooLate'
+import { SameQuestion } from './figures/SameQuestion'
+import { EmptyCache } from './figures/EmptyCache'
+
+In one busy hour, Balcony's servers ask the database about Friday's show at Varley Hall 150,000 times. Each time they want the same four things: the name, the date, the venue and how many seats are left. The first three were typed in once, in March. In that hour the fourth changes about 160 times.
+
+So nearly every one of those questions has been answered before, usually a fraction of a second earlier. Keeping the answer close at hand and giving it out again would spare the database almost all of this work. The answer kept is a copy, though, and the database will not tell the copy when a seat is sold.
+
+This lesson is about both halves of that bargain: how much a copy can save, and what you take on by keeping one. (Balcony's figures are illustrative. At peak it handles 1,150 requests a second, and to keep the arithmetic simple each request looks up one event.)
+
+## First ask whether the query needs an index
+
+A slow query is a common reason for wanting to keep its answer. Look at the query first. If it is slow because it reads a whole table to find one row, an index makes every run of it fast (<LessonLink id="indexes" />). An index is a copy too, but the database updates it together with the row, so it is never wrong.
+
+Keeping answers leaves the slow query as it was. It still runs whenever the answer is missing, and somebody waits for it each time.
+
+Kept answers earn their place in two cases. In the first, the query is already quick and is repeated far more often than its answer changes, as with Friday's show. In the second, the answer is expensive to work out however well the query is written, such as a list of the week's most popular events.
+
+## A few events receive most of the questions
+
+A <Term id="cache">cache</Term> is a store of copies, kept so that an answer need not be fetched or worked out again. The usual way to fill one is on demand. The server looks in the cache first. If the answer is there, that is a hit. If it is not, that is a miss: the server asks the database, stores the answer in the cache and uses it. The share of lookups that are hits is the <Term id="hit-rate">hit rate</Term>.
+
+Memory is limited, so it matters how much has to be stored before the hit rate is worth having. Balcony lists 10,000 events. If all were equally popular, storing 1,000 of them would answer 10% of lookups.
+
+They are not equally popular. Suppose that the event in 10th place gets about a sixth of the lookups of the first, and the one in 100th place a fortieth (a fall of $1/\text{rank}^{0.8}$). Then the 100 most popular events receive 30% of all lookups, and the 1,000 most popular receive 57%. **Uneven popularity is what makes a small cache useful.** With a somewhat steeper fall, $1/\text{rank}$, the top 1,000 receive 76%.
+
+The shape is an assumption for Balcony, but not an arbitrary one. In 1999 Lee Breslau and colleagues studied the pages requested by several groups of web users and [found falling curves of this kind](https://pages.cs.wisc.edu/~cao/papers/zipf-implications.html) in each, with a steepness that differed from group to group. Yours has to be measured.
+
+The cache does not know in advance which events will be popular. When it is full it has to throw something out, which is called <Term id="eviction">eviction</Term>, and a common rule is to discard whatever has gone unused for longest. The rule guesses from the recent past, so it does worse than perfect knowledge. In the model behind the next figure, a cache with room for 1,000 events that works this way reaches 44%, against the ideal 57%.
+
+Answers that never repeat gain nothing from being stored, such as a page made for one person and seen once. The opposite case is easy to overlook. "No such event" is an answer too, and it can repeat. Unless it is stored, every request for an event that does not exist goes through to the database.
+
+## An older answer can be reused more often
+
+A stored answer needs a limit on how long it may be used. The simplest rule gives each one an <Term id="ttl">expiry</Term>, a length of time after which it has to be fetched again.
+
+Friday's show is looked up about 42 times a second. With an expiry of 10 seconds it is fetched once and then reused some 420 times, so 99.8% of its lookups are hits. An event that is looked up once a minute gains little from the same rule. Its copy has usually expired by the time anyone asks again, and only about 14% of its lookups are hits. A longer expiry helps these less popular events most.
+
+The price is age. In the figure each rectangle is one event, and its area is its share of all lookups. The filled area is therefore the hit rate, and the red area is the share of answers that give the wrong number of seats.
+
+<WhatACacheSaves />
+
+With room for every event, the long-run averages are these.
+
+| Expiry | Hit rate | Reach the database, per second | Wrong, all events | Wrong, Friday's show |
+|---|---|---|---|---|
+| 10 seconds | 67% | 377 | 2% | 19% |
+| 1 minute | 89% | 126 | 7% | 65% |
+| 5 minutes | 97% | 31 | 18% | 92% |
+| 1 hour | 99.8% | 3 | 46% | 99% |
+
+Down the table the database gets less work and the visitors get older answers. A copy goes wrong at the first sale after it was fetched. Friday's show sells a ticket about every 22 seconds, so a one-minute copy is wrong for much of its life. The event in 1,000th place sells one about every hour and a half, so its one-minute copy is almost always right. That is why the red in the figure begins at the top left, with the most popular events. **The events that make the cache useful are the ones it gets wrong first.**
+
+This depends on what is stored. Breslau's study found only a weak link between how popular a web page was and how often it changed. If Balcony stored only names, dates and venues, an expiry of an hour would do little harm.
+
+<Deeper title="Where these hit rates come from">
+
+Take one event that is looked up at random moments, $r$ times a second on average, with an expiry of $T$ seconds. Each fetch puts a copy in the cache for $T$ seconds, during which $rT$ further lookups arrive on average and are hits. So out of every $1 + rT$ lookups one is a miss, and the hit rate is
+
+$$
+\frac{rT}{1 + rT}
+$$
+
+In words: *what counts is how many times the question is repeated before the answer expires.* An event looked up once in the life of its copy has a hit rate of 50%. The table averages this over all events, weighted by their popularity.
+
+</Deeper>
+
+## Deleting the copy when the original changes
+
+Expiry is blind. It discards good copies on schedule and keeps bad ones until their time is up. The alternative is <Term id="invalidation">invalidation</Term>: whatever changes the original also deletes the copy. The next lookup misses and fetches the new value. Turn on "Delete the copy on each sale" in the figure. The red disappears, and the hit rate hardly moves, because 1.2 sales a second are few beside 1,150 lookups.
+
+The order matters: first commit the change, then delete the copy. If the delete comes first, a visitor who arrives in between reads the old value from the database and puts it straight back.
+
+With deletion in place, expiry can be long. In exchange there is a duty: every piece of code that changes the number of seats, including the refund page and the script that imports a venue's own sales, has to delete the copy too. One that forgets leaves a wrong answer that nothing corrects. Facebook attached the names of the affected copies to the database change itself. A small program beside each database [reads what has been committed](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) and sends out the deletes, so no other piece of code has to remember them.
+
+Where each program sends its own deletes, one can also be lost on the way, for example when the program stops between changing the database and deleting the copy. So the two rules are used together: deletion to keep copies fresh, and expiry to limit how long a missed one can do harm.
+
+### Where to keep the copies
+
+The quickest place is the memory of the server that needs the answer. With six servers that makes six separate caches. Each sees only a sixth of the lookups. In one minute it meets as many repeats as a single cache meets in 10 seconds, so with a one-minute expiry the hit rate falls from 89% to the 67% in the first row of the table. A sale must be announced to all six, and two visitors who reach different servers may see different numbers.
+
+The other place is a <Term id="shared-memory-store">shared in-memory store</Term>: one separate service that holds values in memory under a name, such as `event:812`, and that every server can ask. Memcached and Redis are widely used ones. There is one copy to delete and one hit rate. Each lookup now costs a trip across the network, usually well under a millisecond within one building, and there is one more thing to keep running. Such a store can grow very large: in 2013 Facebook described one that [handled over a billion requests a second](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf). Balcony needs only a small one, and chooses this.
+
+The store can also take over the session reads. Since <LessonLink id="stateless-servers" />, every request has read the visitor's session from the database, to find out who is logged in. With a copy in the store, nearly all of those reads end in memory. Logging out must delete the row and the copy. Some sites go further and keep sessions only in the store. It is then no longer a cache, because there is no original behind it: when it empties, everybody is logged out.
+
+## The seat map may be old, the purchase may not
+
+Whether a wrong answer is acceptable depends on what is done with it. The same piece of data can be safe to show and unsafe to act on.
+
+<Check q="The cache says that seat 14C is free, and the copy is 20 seconds old. What may the site do with that?">
+
+Show it on the seat map. If it is wrong, somebody clicks on a seat that has gone and is told so. The site must not promise the seat to anyone on the strength of it.
+
+</Check>
+
+Balcony stores each event's seat map with an expiry of 30 seconds. An agent is then asked to make checkout faster. It proposes (a constructed example) to read availability from the cached map, save the order in a new table that the map will read as well, answer the buyer at once, and let a job issue the tickets every minute. What it says about the present system is accurate, and the plan reads like a simplification. Nowhere does it say that a protection has been removed.
+
+Follow seat 14C. At 12:00:00 the cache stores the map with 14C free. At 12:00:05 Ana buys the seat. At 12:00:20 Ben's checkout reads the cached map, finds 14C free, saves his order and tells him that the seat is his.
+
+<OneSeatTwoAnswers />
+
+<LessonLink id="concurrency" /> left two protections in place. The first was the conditional update, which marks the seat sold only if it is still free, and so tells the second buyer at once that it has gone. The proposal drops it, because that is the wait it set out to avoid. The second was the database's own rule of one valid ticket for each seat. It is still there, and it works: when the job runs at 12:01:00, it refuses to issue Ben's ticket. By then he has had a confirmation for 40 seconds. If the job wrote its tickets somewhere without that rule (switch off "Database allows one ticket per seat" in the figure), both buyers would arrive on Friday with a ticket for 14C.
+
+The race in that lesson needed two purchases within a few milliseconds of each other. Here the check may be 30 seconds out of date, so a busy show would produce such cases all evening. A shorter expiry makes them rarer and never rules them out. Deleting the map on every sale would make them rarer still, but there is always a moment between the sale and the delete, and the next section shows that a copy can be wrong even after the delete.
+
+The repair keeps the cache. Checkout may read the cached map to turn away a hopeless attempt early, provided that the conditional update still decides before the buyer hears "yes". An old map then costs somebody a "sorry, just taken".
+
+The other reads are settled in the same way, by what is done with the answer. A description may be some minutes old. A displayed price may be a minute old if checkout reads the current price and shows it before the buyer pays. The seat map may be 30 seconds old, and the seat being bought may not be old at all.
+
+## An old value can arrive after the delete
+
+Suppose that every program that changes an event deletes its copy, and no delete is ever lost. The cache can still end up wrong.
+
+The organizer moves Friday's show to Saturday. At about the same moment a visitor opens the page, and the event happens not to be in the cache.
+
+<TooLate />
+
+Server A read the date before the change and stored it after the delete. Every step was reasonable, and the result is a wrong date with no further delete on its way. This is a race like the ones in <LessonLink id="concurrency" />, but a database transaction cannot close it. A transaction covers only what happens inside the database, and here the late step is a store into the cache.
+
+Expiry limits how long the error lasts. To prevent it, the cache has to recognise a value that comes too late. On a miss it hands the server a one-time permit for that name. A delete cancels any permit that is outstanding. When server A returns with "Friday" and a cancelled permit, the cache refuses to store it. Facebook published this method in 2013. Switch the figure to "Permit checked" to see it.
+
+Deleting the copy is also safer than writing the new value into it. Two changes made close together could reach the cache in the wrong order and leave the older one in place. Two deletes give the same result in either order, and repeating one does no harm.
+
+## When a popular answer expires, everyone asks at once
+
+So far each miss has cost one query. For a popular event it can cost many. Friday's show is looked up 42 times a second, rounded to 40 here. When its copy expires, the first visitor misses and a query starts. If the query takes 200 ms, about 8 lookups arrive before the answer is stored. All of them miss, and each starts the same query.
+
+If the database is having a bad moment and the query takes 2 seconds, 80 lookups arrive in that time. Now 80 identical queries run at once on a database that was already slow. Deleting the copy has the same effect as its expiry, so a show that is selling fast can set this off with every sale.
+
+<SameQuestion />
+
+On 25 June 2009 news spread that Michael Jackson had been taken to hospital, and then that he had died. His Wikipedia article received [over a million requests in one hour](https://meta.wikimedia.org/wiki/Wikimedia_Foundation_Report,_June_2009). Wikipedia keeps finished pages in a cache, because turning an article's source text into a page takes a lot of processor time. That evening the servers were overloaded, and one of its engineers [put much of it down to "cache swarming"](https://web.archive.org/web/2010/http://techblog.wikimedia.org/2009/06/current-events/): many visitors at once setting off the same rebuilding of an expired page. His emergency fix let some people see out-of-date copies. Wikipedia's software later gained a component, made for what its documentation calls [the "Michael Jackson problem"](https://www.mediawiki.org/wiki/PoolCounter), that limits how many servers may rebuild the same page together.
+
+The general remedy is <Term id="request-coalescing">request merging</Term>, also called coalescing: one request fetches the answer, and the others that asked meanwhile wait for its result. If an old answer is acceptable, they can be given that and need not wait. Discord does this in front of its message database, where [several users asking for the same row cause one query](https://discord.com/blog/how-discord-stores-trillions-of-messages). Facebook used its permits for this as well. Only a server holding a permit may fetch the value, and the cache gives out one for each name at most every 10 seconds. The others are told to wait a moment and look again, and by then the value is usually there. For a set of items prone to this problem, the peak rate at the database [fell from 17,000 queries a second to 1,300](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf).
+
+A related case is a cache filled all at once, for example after a restart. Copies stored in the same second with the same expiry also expire in the same second. Varying each expiry a little spreads them out.
+
+## The better the cache, the harder the fall
+
+A hit rate of 99% sounds slightly better than 95%. The database sees only the misses, and for it the difference is fivefold: 12 lookups a second in place of 58. So the number to watch is misses a second, with the hit rate beside it.
+
+<Check q="A cache answers 99% of lookups. It loses everything it held. By what factor does the number of lookups at the database grow?">
+
+A hundredfold, at first. One lookup in a hundred reached the database before, and now all of them do.
+
+</Check>
+
+Balcony's database once answered all 1,150 lookups a second itself. The cache freed that capacity, and over the following months other work moved in: reports for organizers, more seat checks, new features. Each addition was reasonable, since the database looked idle. Suppose that there is now room for about 300 event lookups a second. Nobody decided that Balcony could no longer run without its cache, but that is now the case. An article by an AWS engineer calls such a service [addicted to its cache](https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies).
+
+Then the shared store restarts, empty, at peak.
+
+<EmptyCache />
+
+In the first setting the trouble is over in 14 seconds. The popular events are asked for first, so about 4,000 successful lookups bring back three quarters of the hits. This assumes that a database asked for 1,150 lookups a second still completes 300 of them in time.
+
+A database under too much load may do much worse. Everything in it slows down (<LessonLink id="queueing" />), the servers give up waiting, and an answer that arrives too late is never stored. Set "Lookups completed each second when overloaded" to 20. The cache refills so slowly that the overload lasts four minutes. Lower the hit rate to 90%, where copies expire sooner, and it does not end at all: copies expire as fast as they are replaced.
+
+This happened to Slack on 22 February 2022. During a routine upgrade, servers of its cache were taken out of service and replaced by empty ones, one after another, as the day's traffic peaked. Two earlier steps of the same upgrade had caused no trouble. This time the hit rate dropped too far. The missing answers came from an expensive query, the database was overwhelmed, and most of those queries timed out, "[which meant that the cache could not be filled](https://slack.engineering/slacks-incident-on-2-22-22/)". Pausing the upgrade did not end it. Slack recovered by limiting how many people could connect, making the query cheaper, and then letting people back in slowly.
+
+The limit works because an overloaded database gets less done than one that is asked for only what it can handle. Turn on the limit of 200 in the figure. More than 900 lookups a second are refused at first, and the overload never starts.
+
+In practice, then:
+
+- Know how many lookups a second the database can take without the cache, and test it with the cache switched off before an accident does.
+- Limit how many misses may go through at once.
+- Spread the cache over several machines, so that losing one empties only a part of it.
+- Fill a new cache before it takes traffic. At Facebook, bringing a group of servers with an empty cache up to full capacity took days. Letting it copy from a group whose cache was already full [cut that to a few hours](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf).
+
+Why a system can stay down after its original fault is gone is the subject of <LessonLink id="retry-storms" />.
+
+## When to leave it out
+
+Leave the cache out when questions rarely repeat, when an old answer would break a promise, or when the database is comfortable without it. Databases already keep recently used data in memory, so for a simple lookup by key a cache may save less than expected. Each cache brings copies that can be wrong and a failure that did not exist before.
+
+<Note kind="key">
+
+A cache trades freshness for work saved. Decide for each use how old an answer may be, and let the original decide wherever a promise depends on it. Then find out what happens on the day the cache is empty, because by then the database may have no room for the work it used to do.
+
+</Note>
+
+Balcony's copies now sit in the same building as its servers, less than a millisecond away. A visitor in Sydney is 17,000 km from both and still waits more than half a second for the page to begin. <LessonLink id="cdn">The next lesson</LessonLink> moves the copies closer to her.
+
+<Sources items={[
+  { title: 'Scaling Memcache at Facebook', by: 'Nishtala et al.', year: 2013, url: 'https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf', note: 'Deleting and not updating, permits (which the paper calls leases), deletes driven by the database, and warming up an empty cache.' },
+  { title: 'Slack’s Incident on 2-22-22', by: 'Laura Nolan, Slack', year: 2022, url: 'https://slack.engineering/slacks-incident-on-2-22-22/', note: 'How a falling hit rate overwhelmed a database, and how it was brought back.' },
+  { title: 'Caching challenges and strategies', by: 'Jas Chhabra, AWS', url: 'https://builder.aws.com/content/3K9TeXp6strMiJ4vhakpRD7BQWO/caching-challenges-and-strategies', note: 'When a cache is worth having, local and shared caches, and becoming addicted to one.' },
+  { title: 'Current events and traffic spikes', by: 'Brion Vibber, Wikimedia', year: 2009, url: 'https://web.archive.org/web/2010/http://techblog.wikimedia.org/2009/06/current-events/', note: 'The evening of 25 June 2009, written as it happened.' },
+  { title: 'How Discord Stores Trillions of Messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'Request merging in front of a database.' },
+  { title: 'Web Caching and Zipf-like Distributions: Evidence and Implications', by: 'Breslau et al.', year: 1999, url: 'https://pages.cs.wisc.edu/~cao/papers/zipf-implications.html', note: 'Abstract. How uneven the popularity of web pages is, and what follows for caches.' },
+]} />
