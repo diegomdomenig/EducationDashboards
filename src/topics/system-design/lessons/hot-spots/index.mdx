@@ -1,0 +1,172 @@
+import { OnSaleOpens } from './figures/OnSaleOpens'
+import { TenToEleven } from './figures/TenToEleven'
+import { SameSymptom } from './figures/SameSymptom'
+import { NextRecord } from './figures/NextRecord'
+import { ThreeRemedies } from './figures/ThreeRemedies'
+import { CounterInPieces } from './figures/CounterInPieces'
+
+Tickets for a very famous artist go on sale, and Balcony's monitoring shows two numbers for its activity store. Work done across all 100 shards: 5% of what they can do. Records turned away: more than 230,000 a second.
+
+Both numbers are correct. Shard 37 is being sent about 250,000 records a second and can store 20,000. The other 99 are being sent fewer than 900 each. Records are placed by event and day (<LessonLink id="sharding" />), and half a million people are looking at the same event on the same day. That is one key, so all of it goes to shard 37.
+
+Somebody has already ordered another machine. This lesson is about why it will not help, and what does. (Balcony's numbers are illustrative. The 20,000 is an assumed limit, and the argument does not depend on its exact value.)
+
+## The average describes no shard at all
+
+A sharded store fails at its busiest shard, and an average over a hundred of them hides exactly that one.
+
+<OnSaleOpens />
+
+The 5% in the opening counts work that gets done, and shard 37 cannot do more than its 20,000. Count what is sent instead, and the average shard gets 3,370 records a second, 17% of what one can take. No shard is in either condition. Ninety-nine are nearly idle, and one receives twelve times its limit.
+
+The cause is that popularity is uneven. A few events, accounts or channels get much of the attention at any moment, which is called <Term id="skew">skew</Term>. Hashing the key does not remove it. A good hash spreads the *keys* evenly over the shards. It cannot spread the traffic *within* a key, because this store keeps everything with the same key in the same place.
+
+A shard that gets more work than it can do while others have room is a <Term id="hot-shard">hot shard</Term>. The damage spreads beyond whoever caused the heat. A small jazz club whose records also live on shard 37 finds them turned away with the rest, and its organizer's screen waits behind the crowd's work.
+
+So two things belong on the monitoring page. One is the load of the busiest shard divided by the average, which is about 74 here and near 1 on an even day. The other is a list of the few busiest keys on that shard. The first says that something is wrong. The second says which remedy can work.
+
+In Balcony's real plan this burst would be softened before it reached the store: records can wait in a buffer, and <LessonLink id="overload" /> limits how many people are let in at once. Here we leave both out and ask what the placement of data can do by itself.
+
+## Adding a machine can move nearly everything
+
+Before asking whether another shard helps, look at what it costs. Data has to move to the new machine, and how much depends on the rule that turns a key into a shard.
+
+The simplest rule hashes the key to a large number, divides by the number of shards and uses the remainder. With 10 shards, a key whose hash is 7,243 has remainder 3 and lives on shard 3.
+
+<Check q="Keys are placed by the remainder after dividing by 10. You add an eleventh shard, so now you divide by 11. Roughly how much of the data has to move?">
+
+About 91%. A key stays only if both divisions leave the same remainder, which happens for about 1 key in 11. The key with hash 7,243 goes from shard 3 to shard 5.
+
+</Check>
+
+Only 9% *needs* to move, since the new shard should end up with one eleventh of the data. The rest travels between old shards for no benefit, and it does so while the store is short of capacity, which is why somebody was adding a machine. Moving data between shards when machines are added, removed or overloaded is called <Term id="rebalancing">rebalancing</Term>.
+
+**Many small pieces.** The usual remedy is to separate two questions that the remainder rule answers together: how the keys are divided, and where the parts live. Divide the keys once, into many more pieces than there are machines, and never change that division. Then keep a small table that says which machine holds which piece. Each piece is a <Term id="partition">partition</Term>. A shard is then the set of partitions that one machine currently leads: a key never changes its partition, but a partition can change its shard. A new machine takes over some whole partitions, about one eleventh of them, and nothing else moves.
+
+The number of partitions is hard to change later, so it is chosen with room to grow. Redis Cluster has [16,384](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/), whatever the number of machines. Notion [chose 480](https://www.notion.com/blog/sharding-postgres-at-notion) for its 32 databases, 15 on each, because 480 can be divided evenly in many ways. When some of those databases passed 90% processor use at peak, Notion [went to 96 machines with 5 pieces each](https://www.notion.com/blog/the-great-re-shard). The pieces were the same 480 as before.
+
+**A ring.** The other method keeps no list of which piece is where. Picture the possible hash values arranged in a circle. Each machine is placed at some points on it, and a key belongs to the first machine found going round from the key's own position. A new machine added to the circle takes over the stretch just before each of its points, and every other key stays where it was. This way of placing keys, by position on a circle of hash values, is called <Term id="consistent-hashing">consistent hashing</Term>. With one point per machine the stretches would be very uneven, so each machine gets many. Everyone who looks for a key has to know all the points, and can then calculate its owner. The method was published in 1997 under a title that names our problem: [protocols "for relieving hot spots on the World Wide Web"](https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf).
+
+<TenToEleven />
+
+Both good rules move about as little as possible. They differ in what they let you control. A table can send one chosen partition to one chosen machine. On a ring, the owner follows from the points, and nobody chooses it.
+
+Amazon has tried both in the same system. Its Dynamo store, described in 2007, [began with a ring of random points](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf). The stretch that a new machine took over did not match any file on the old machines, so each of them had to read through its own data to find the keys to hand over. That reading was given low priority so that customers would not notice it, and in the busy shopping season a new machine needed almost a day to join. Amazon changed to fixed pieces of equal size, each of which could be stored as a file of its own and copied whole.
+
+## Doubling the number of machines
+
+Balcony now knows how to add machines cheaply. It doubles them.
+
+<Check q="The famous event's shard receives 12 times what it can take. You go from 100 shards to 200. What does that shard receive now?">
+
+Still 12 times what it can take. The event and day together are one key, and one key lives in one place.
+
+</Check>
+
+The other shards go from 870 records a second to about 435, which none of them needed. The average halves, and shard 37 turns away as many records as before.
+
+Suppose instead that a shard is overloaded because ten fairly popular events happen to live there. More shards, or a different home for five of them, would cure it completely. The two cases show the same symptom and need different treatment. In the second case the shard is hot. In the first the *key* is hot: a <Term id="hot-key">hot key</Term> has more traffic by itself than one shard can serve.
+
+<SameSymptom />
+
+To tell them apart, compare the busiest key's own traffic with what one shard can take. If it is well below the limit, moving some of the keys away cures the shard. If that key alone exceeds the limit, moving the others rescues them and leaves it as overloaded as before.
+
+This limit is built into the method. The Dynamo paper states it as an assumption: even when popularity is very uneven, there are [enough popular keys](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) that they can be spread over the machines. An on-sale breaks that assumption, because it has one popular key.
+
+DynamoDB, the service Amazon sells today, watches its traffic and splits a busy partition in two by itself (its partitions are stretches of hash values, and it may redraw them). Its engineers write that a partition with heavy traffic to a single item (its word for one record) [will not benefit](https://www.usenix.org/conference/atc22/presentation/elhemali), so the system recognises this case and does not split. The most it can do is give the item a partition of its own. That partition [serves at most 3,000 units of reading and 1,000 of writing a second](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html) (a unit of writing covers [up to 1 KB, and a unit of reading up to 4 KB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/provisioned-capacity-mode.html)), however large the table around it.
+
+A famous event's day is many records under one key, and for that case some stores have one more move. DynamoDB can tell the records under a key apart by a second value, and [divide the group](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html) by that value over several partitions. Balcony's store places records by the key alone and cannot do this. It would not help much here either. The natural second value for activity is the time, and then every new record still lands in the last piece. The same trap can catch a whole store.
+
+## Some hot spots can be seen coming
+
+Two kinds of heat can be predicted before any traffic arrives, because they come from what the key begins with. Both can be cured by placing data differently.
+
+**A key that begins with the time.** Suppose shards hold keys in order, each with its own stretch, and the key starts with the date and time. Every new record is later than all the old ones, so every new record belongs to the last stretch. The old data is spread perfectly, and all the writing happens in one place.
+
+<NextRecord />
+
+Google's guide for its Spanner database [warns against this](https://docs.cloud.google.com/spanner/docs/schema-design) and lists the ways out: put another column first, begin the key with a hash, or use random ids. The ids that begin with the time, praised in the last lesson for keeping one machine's index tidy, are a poor way to begin a key here. Placing by the hash of the whole key also spreads the writes, and gives up cheap reading by time.
+
+**One very large customer.** Many business systems begin the key with the customer, so that everything about one customer lies together. Suppose Balcony did this, with keys in order of organizer, event and day, and a chain of venues ran a third of all events. No single event of theirs is too large. But they lie side by side on a few shards, and on a busy evening they slow down every small organizer who shares one. The cure is to cut the chain's stretch into smaller partitions, between one event and the next, and use the table to put these on machines that hold nothing else. A bad day for the chain is then its own.
+
+Balcony's hash of event and day avoids this heat by scattering the chain's events among everyone else's. For the same reason it cannot keep the chain apart from the others. Keeping one customer's trouble away from the others returns in <LessonLink id="redundancy" />.
+
+What remains is the key that is hot by itself. The remedy depends on whether the crowd is reading or writing.
+
+## Many readers can share one answer
+
+Discord stores chat messages by channel and time window, so a busy channel's recent messages form one partition. A big announcement in a large community brings everyone to that channel at once, and they all ask for the same messages. Discord reports that such a hot partition [frequently slowed its entire database cluster](https://discord.com/blog/how-discord-stores-trillions-of-messages). The machines that held it fell behind, and every other question to those machines waited too.
+
+Requests for the same thing at the same time want the same answer. Discord put a layer in front of the database that merges them, so that one query serves everyone who is waiting (<LessonLink id="caching" />). Requests can only be merged if they meet, so all requests for one channel are sent to the same machine of that layer, chosen by consistent hashing of the channel. Here it is useful that the whole crowd arrives in one place: the more requests meet, the more of them one query can answer. The machine can cope, because handing out an answer it already has is far cheaper than looking it up. With this layer in place, Discord saw hot partitions less often, though they did not disappear.
+
+At Balcony, the event's page shows how many people are looking at it now. The shard works this out from the event's latest activity records, so the question goes to the same key as the writes. Counting takes a shard much longer than storing one record: say that it can answer 500 such questions a second, and that 2,000 pages a second ask. They all want the same answer, so one query a second is enough if its result is handed to everyone. A cached copy or more followers would also work. The price of each is a number that is slightly old.
+
+## Writers cannot, so divide the place they write to
+
+Two writes cannot be merged in the same way, because each brings something new. What can be divided is the place, provided that the writes do not need to know about each other.
+
+**Records.** Activity records are independent. So give the famous event 25 keys for that day in place of one: event, day and a part number from 1 to 25. Each batch of records picks a part at random. Every part receives about 10,000 a second. Left to the hash, at least two of the 25 parts would land on the same one of 100 machines in 96 cases out of 100, and that machine would be overloaded again. So Balcony uses the table to put the parts on 25 different machines. Each then carries 10,870 with its ordinary load, about 54% of what it can take.
+
+The bill comes when somebody reads. The organizer's live screen used to ask one shard, and now it asks 25 and waits for the slowest. If a shard is slow 1 time in 100, that happens on 22% of refreshes, up from 1%. For an event that needs it the exchange is a good one. For the jazz evening it would be pure cost, so parts are given only to events known to be huge. An on-sale has the advantage of being announced weeks ahead. AWS describes [the same technique](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/bp-partition-key-sharding.html) for DynamoDB, with 200 parts for one day's records.
+
+<ThreeRemedies />
+
+A remedy chosen for the wrong crowd can do harm: dividing the key for readers overloads 25 machines where one was. In practice the two are used together: divide the key for the writers, then merge the readers, so that the 25 parts are added up once a second and not once per visitor.
+
+**A counter.** Balcony also counts how often the event's page has been opened. The count is one row. Half a million people arriving within a minute is 8,300 a second, each adding 1. If an update holds the row for 5 ms on average, the row can take 200 updates a second. When many requests want to change the same row, so that they have to take turns, that is <Term id="contention">contention</Term>.
+
+Addition does not care about order, so the count can live in many rows. Each update adds 1 to a row chosen at random, and the total is their sum. This is a <Term id="split-counter">split counter</Term>. At 200 per row, 8,300 updates need 42 rows, and then each is 99% busy and updates would queue for a long time (<LessonLink id="queueing" />). With 64 rows each is 65% busy.
+
+Reading pays for it. If 50 organizers' screens each ask for the total once a second, 64 rows mean 3,200 row reads a second. Adding the rows up once a second and storing the result brings that down to 114, and the total is then up to a second old.
+
+<CounterInPieces />
+
+Google's guide for its Firestore database [recommends this pattern](https://firebase.google.com/docs/firestore/solutions/counters) and states both sides of it: the writing it can take grows in proportion to the number of parts, and so does the cost of reading the total.
+
+More rows end the waiting for a single row. They do not reduce the writing: the store still has to commit 8,300 small transactions a second, which is a large part of what one strong server can do (<LessonLink id="sharding" />). If one machine cannot carry them, the rows have to be spread over several.
+
+For this counter there is a cheaper way, which cuts the writes themselves. Each of Balcony's 56 servers can count the openings it sees in memory and add its subtotal to the row once a second. The row then gets 56 updates a second in place of 8,300, and needs no dividing. If a server crashes, up to a second of its counting is lost. For page openings nobody minds. For anything that must not be lost, each write has to be stored before it is confirmed, and dividing is the tool that remains.
+
+Both methods rest on the same condition: **the parts can be combined later, and nobody needs the exact total at the moment of writing.** Where the order of the writes matters, they have to form one line, and the line's speed is the limit.
+
+## Seat 14C cannot be divided
+
+Now apply this to the row that Ana and Ben fought over. On Friday thousands of people want seat 14C at Varley Hall. That is contention too, so consider the remedies in turn.
+
+Put the row on a machine of its own. It is still one row, and it still makes one decision at a time. Divide it into 25 parts, and each part can be sold once, which is 25 tickets for one seat. Collect the attempts and add them up later, and everyone has been told yes before anyone knows who was first. Each attempt depends on the result of the one before, and that dependence is the reason the row exists.
+
+Balcony's orders were never divided, and dividing them would change nothing here: 14C is one contested row in one database or in a hundred. The remedies that remain act on the attempts and leave the row where it is:
+
+- **Make the decision short.** The row is held only while the purchase transaction runs, so nothing slow, such as a call to the card company, belongs inside it (<LessonLink id="transactions" />).
+- **Make refusal cheap.** Only one of the attempts can succeed. A seat map that is a few seconds old turns most of the others away before they reach the row. Those that do reach it use a conditional update. Once the sale is committed, it finds the seat taken and changes nothing. Attempts that arrive during the sale [wait for it to finish](https://www.postgresql.org/docs/current/transaction-iso.html) first, which is one more reason to keep it short.
+- **Let fewer people arrive.** This is the strongest of the three, and it is the subject of <LessonLink id="overload" />.
+
+Between the counter and the seat lies a middle case. A standing show has 500 places, and buyers do not care which one they get. The 500 can be divided into ten allotments of 50, and purchases choose one at random. That works while there is plenty left. Near the end some allotments are empty while others still have places, so a buyer is told "sold out" too early, or the program has to look through the other allotments. The rule "never more than 500" can be divided only as long as nobody is near the limit.
+
+## Four kinds of heat
+
+| What is hot | How to tell | What helps | What it costs |
+|---|---|---|---|
+| A shard with many busy keys | No single key exceeds what a shard can take | Move some partitions, or add shards | Copying data while busy |
+| One key, many readers | One key alone exceeds it, and the requests are identical | Merge requests, cache, add followers | Answers a little late |
+| One key, writes that can be combined | One key alone exceeds it, and order does not matter | Divide it into parts, or collect writes and store them together | Dearer reading, or a little lost in a crash |
+| One key, one decision | Many requests for one row, and each depends on the result of the one before | No layout. Shorten the decision, refuse cheaply, admit fewer | People have to be refused |
+
+<Note kind="key">
+
+Shards divide keys, not traffic. First find out whether one key makes the heat. If it does, more machines will not help: let readers share an answer, let writers use several places if their writes can be combined later, and where each write is a decision about one thing, reduce the number of attempts.
+
+</Note>
+
+Each of these remedies fitted one pattern of use. Some databases merge, split or move busy partitions by themselves, and others leave all of it to you. Balcony now has orders that must stay whole, a stream of records that had to be divided, and posters in a store of their own. <LessonLink id="choosing-database">The next lesson</LessonLink> asks which facts about a piece of data should decide where it lives.
+
+<Sources items={[
+  { title: 'How Discord Stores Trillions of Messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'Hot partitions in a real store, and the layer that merges requests in front of it.' },
+  { title: 'Dynamo: Amazon’s Highly Available Key-value Store', by: 'DeCandia et al., Amazon', year: 2007, url: 'https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf', note: 'Section 4.2 explains the ring, and section 6.2 why Amazon moved to fixed pieces.' },
+  { title: 'Amazon DynamoDB: A Scalable, Predictably Performant, and Fully Managed NoSQL Database Service', by: 'Elhemali et al.', year: 2022, url: 'https://www.usenix.org/conference/atc22/presentation/elhemali', note: 'Splitting partitions by traffic, and the cases in which it does not help.' },
+  { title: 'Consistent Hashing and Random Trees', by: 'Karger et al., MIT', year: 1997, url: 'https://www.cs.princeton.edu/courses/archive/fall09/cos518/papers/chash.pdf', note: 'The original paper, written about web pages that suddenly became popular.' },
+  { title: 'The Great Re-shard', by: 'Notion', year: 2023, url: 'https://www.notion.com/blog/the-great-re-shard', note: 'From 32 to 96 machines without changing how the data is divided.' },
+  { title: 'Burst and adaptive capacity', by: 'Amazon DynamoDB documentation', url: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html', note: 'The limits of one partition and of one item.' },
+  { title: 'Schema design best practices', by: 'Google Spanner documentation', url: 'https://docs.cloud.google.com/spanner/docs/schema-design', note: 'Keys that rise with time, and four ways to avoid them.' },
+  { title: 'Distributed counters', by: 'Google Firestore documentation', url: 'https://firebase.google.com/docs/firestore/solutions/counters', note: 'The split counter with code.' },
+]} />
