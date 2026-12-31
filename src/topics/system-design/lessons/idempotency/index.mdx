@@ -1,0 +1,201 @@
+import { RunItAgain } from './figures/RunItAgain'
+import { WhatTheKeyNames } from './figures/WhatTheKeyNames'
+import { LostReply } from './figures/LostReply'
+import { KeyMemory } from './figures/KeyMemory'
+import { TwoLists } from './figures/TwoLists'
+
+A worker at Balcony has picked up a job: charge £60 for Ana's seat, 14C. The job's row in the jobs table says that another worker claimed it a minute ago. That claim has run out without a report, so the job is open again. The row does not say how far the first worker got.
+
+If the first worker stopped before it reached the payment provider, no money has moved, and leaving the job alone gives a seat away for nothing. If it stopped after the provider had taken the money, doing the job costs Ana £120. One message would settle it, the provider's reply to the first worker. That reply is gone.
+
+It does not have to happen often to matter. If one charge in a thousand loses its reply, Balcony's 200,000 orders a day produce 200 such jobs every day. (Balcony's figures are illustrative throughout.) The second worker can safely neither charge nor walk away. This lesson gives it a third choice: a way to ask again that does no harm if the first request got through.
+
+## Yes, no, unknown
+
+A call inside one program either returns or fails. A call to another machine has a third outcome, in which the caller never finds out. [Stripe, a payment provider, lists three ways](https://stripe.com/blog/idempotency) for a call to break off:
+
+- the connection fails before the request arrives, so nothing has happened;
+- the receiver stops midway, "leaving the work in limbo";
+- the work succeeds and the connection breaks before the reply gets back.
+
+Sometimes the caller can recognize the first. If no connection was ever opened, nothing was sent. Otherwise all three arrive as the same silence.
+
+An error reply can be just as empty. "Card declined" is a definite no. "Internal error", status 500, says only that something broke on the other side, perhaps after the money had moved. Stripe's documentation tells callers to [treat a 500 as indeterminate](https://docs.stripe.com/error-low-level), because the operation may have had effects.
+
+The problem is older than online payments. In 1988 Craig Partridge traced why people on the internet were receiving the same email twice. The receiving machine had accepted a message, and the sending machine gave up waiting for the confirmation and sent it again. He suspected that this was [the second leading cause of duplicate mail](https://www.rfc-editor.org/rfc/rfc1047.txt). His advice was to confirm sooner and to wait longer, which makes the unknown rarer. It cannot remove it, since a confirmation can always be the message that gets lost.
+
+<LessonLink id="failover" /> drew the first conclusion: silence means "unknown". Here the caller also has to do something about it. The way out is to make a second request harmless.
+
+## Some work can be repeated as it is
+
+Suppose the job had been "mark order P-7731 as paid". If the second worker does it straight after the first, no harm is done. The order is paid after the first time and still paid after the second.
+
+"Add £60 to what we owe the venue" is different. Done twice, it adds £120. The first instruction names a result, and the second names a change.
+
+An operation that has the same effect whether it runs once or several times is called <Term id="idempotent">idempotent</Term>. The word comes from algebra. Benjamin Peirce coined it in 1870 for [elements that multiplication by themselves leaves unchanged](https://plato.stanford.edu/archives/win2009/entries/peirce-benjamin/), as 1 × 1 is still 1.
+
+Where an operation is not idempotent, rewording it is often the cheapest repair. Balcony can stop adding to a balance, and instead insert a row that says "payment P-7731, £60". A uniqueness constraint on the payment's number refuses the second insert (<LessonLink id="concurrency" />), and the balance is the sum of the rows.
+
+The figure runs six operations twice. First compare the rows as they stand. Then let something else happen before the second run, as it does when a repeat arrives late.
+
+<RunItAgain />
+
+Naming a result protects against a repeat that follows at once. A repeat that comes later can overwrite what has happened since. "Set 14C to free" is harmless twice in a row, and it takes the seat away from Ben if he has bought it in the meantime. "Mark as paid" has the same weakness: arriving after a refund, it wipes the refund out. A late write also needs a condition on the present state: free the seat *if* it is still held for P-7731.
+
+The last row resists rewording. No instruction to an email service says "let there be one email in Ana's inbox". A card charge is of the same kind: it is an act, carried out by somebody else's machine. The receiver has to notice that it has been asked before, and for that the caller must help.
+
+## The caller has to name what it wants
+
+Look at it from the provider's side. Two requests arrive, a minute apart: £60, same card, same shop. They may be one purchase asked for twice. They may be Ana buying a second place for a friend. Nothing in the requests tells the two apart.
+
+The provider could treat requests with identical contents as repeats. Amazon Web Services, which rents out servers on request, [explains why it does not](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/): a customer who sends two identical requests may want two identical servers. Only the caller knows whether it means "again" or "another".
+
+So the caller says it. With each request it sends an <Term id="idempotency-key">idempotency key</Term>, a name for the thing it wants done. A request with a new key is a new wish. A request with a known key is the old wish repeated, and the receiver answers it without doing the work again.
+
+What should the name stand for? The next figure follows Ana through one evening. She buys a place at a show without numbered seats. Her first card is declined, so she tries another. That charge succeeds, but the reply is slow, she presses "Pay" again, and later a worker retries as well. Ten minutes later she buys a second place for a friend. She wants two places and expects to pay £120.
+
+<WhatTheKeyNames />
+
+A new key for each request protects nothing. A key made from the contents confuses the friend's place with a repeat. One key for the whole purchase fails in a quieter way. The provider remembers what it answered to that key, which was "declined", and says so again when Ana offers a working card. (Stripe [stores errors as well as successes](https://docs.stripe.com/api/idempotent_requests) in this way.)
+
+The rule that fits is **one key for each payment that the buyer has approved**. Balcony builds it from the purchase and a counter, so the key for seat 14C is `P-7731-charge-1`. Three things follow.
+
+**The key is saved before the first call.** Balcony writes it in the transaction that creates the order and the job (<LessonLink id="queues" />). The second worker then finds it in the job and sends the same one. Payment libraries can create keys by themselves and repeat a failed call with the same key, but such a key lives in the memory of one program. If that program dies, its replacement makes a new one. Stripe therefore advises callers to [save the key themselves](https://docs.stripe.com/error-low-level) if a retry may come after a restart.
+
+**The counter rises only after a definite no.** If a card is declined, the next attempt is a new wish and gets `charge-2`. After silence it does not rise, however long the silence lasts, because the first charge may exist and a new key could take the money again. (The old key does not work for ever either. A later section says when to stop sending it.)
+
+**The browser needs a name too.** Balcony gives the purchase its number when the checkout page opens. A double click on "Pay" then sends the same number twice, and the orders table accepts it once. The second request finds the order already "charging" and starts nothing. If the order says "declined", a new press of "Pay" is a new attempt on the same order, and Balcony raises the counter.
+
+A key that arrives with different contents, say £60 the first time and £80 the second, is a mistake in the caller's program. AWS and Stripe both answer it with an error. Neither guesses which amount was meant.
+
+## The name and the effect are saved together
+
+The provider must now remember which keys it has seen. Suppose that its own books are one database, in which a charge is a row. (A real provider also has to deal with banks and card networks. The simplification leaves the main point intact.) Handling a request then takes two writes: save the key, save the charge. Which comes first?
+
+<Check q="The provider saves the key and crashes before it saves the charge. Balcony hears nothing and asks again with the same key. What happens?">
+
+The provider finds the key and answers that this has already been done. No money has moved. Ana gets a ticket and never pays.
+
+</Check>
+
+The other order fails in the opposite direction. The provider saves the charge and crashes before it saves the key. When Balcony asks again, the key is unknown, and Ana pays twice. A crash can fall between any two separate writes, so neither order is safe.
+
+The remedy is the one from <LessonLink id="transactions" />: put both writes in one transaction. After a crash there is either a key with its charge, or neither. In the first case the retry gets the stored answer, and in the second it does the work. AWS states the same requirement for its own services: recording the key and making the change must be ["all or nothing"](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/).
+
+The figure opens where this lesson did. The provider keeps no keys, the reply was lost, and Ana has paid £60 without Balcony knowing. Press "Ask again". Then try the other cells. The amount in each is what Ana has paid in the end.
+
+<LostReply />
+
+Read the table by rows. If only the reply is lost, all three ways of keeping keys give the right amount. A test that drops the reply and asks again would pass every one of them. A crash between the writes exposes both wrong orders. One of them then charges too little, and a buyer who has paid nothing is unlikely to report it.
+
+Now switch on "The worker makes a new key for each attempt". The first row turns to £120 in every column, including the last. The provider's careful transaction cannot help if the second worker does not send the first worker's key, which is why Balcony saves the key with the job.
+
+### Two copies in the same instant
+
+The last row of the table has no crash in it. The same request arrives twice at nearly the same time, perhaps from a double click, or because a worker's claim ran out while it was still working. If the provider looks for the key, finds nothing and then charges, both copies can look before either has charged. This is the race from <LessonLink id="concurrency" />. In the figure it charges Ana twice when the charge is saved first. When the key is saved first, the second copy happens to find it in time, but a crash still breaks that order.
+
+The key itself decides it. Its column has a uniqueness constraint, and writing the key is the *first* step of the transaction. The second copy tries to write the same key and has to wait. When the first commits, the second is refused, reads the stored answer, and returns it. If the first fails instead, its key [disappears with it](https://www.postgresql.org/docs/current/index-unique-checks.html), and the second copy goes ahead and makes the charge. The last cell of the row shows the wait.
+
+The second caller should receive the same answer as the first. "This already exists" would be true and unhelpful, because the caller then has to work out whether its own earlier request or somebody else's created it. With the same reply for everyone, the worker needs no special path for repeats: it asks, it is told "paid", and it marks the order.
+
+<Deeper title="What if the first attempt is still running?">
+
+A receiver that finds a key without a result yet has three choices.
+
+It can make the second request wait, as in the figure. The caller needs no extra code, but if the first attempt takes a minute, a second connection stays open for a minute.
+
+It can answer "still working, come back later". Stripe does this, with [status 409](https://docs.stripe.com/error-low-level), and asks the caller to repeat the same key after a pause.
+
+If the work is too long for one transaction, the key has to be committed first with the note "in progress", and a crash then leaves that note behind for ever. The receiver needs a rule for taking over an abandoned attempt, such as a time limit. That is a lease (<LessonLink id="failover" />), with the same danger: the first attempt may only have been slow, and then two are running.
+
+</Deeper>
+
+## When the effect happens on someone else's machine
+
+The provider can put its key and its charge in one transaction. Balcony cannot include the provider's charge in a transaction of its own. All it can do is write down what it is about to do, do it, and write down what came of it:
+
+1. Commit: order P-7731 is *charging*, with key `P-7731-charge-1`. (This is the transaction that creates the order and the job.)
+2. Ask the provider for £60, with that key.
+3. Commit the answer: order P-7731 is *paid*, or *declined*.
+
+A worker can die at any point here, and its successor finds one of two things. If the order has an answer, there is nothing to do. If it says "charging", the call may or may not have been made, and the successor makes it again with the key it finds. It does not need to know what happened, because the provider does.
+
+Brandur Leach described this pattern in 2017 for any program that calls others: [a transaction on each side of every outside call](https://brandur.org/idempotency-keys), and a saved note of the point reached. What he is careful to add is that the outside call must itself be safe to repeat. The chain from Ana's click to her card has several links, from browser to Balcony, from job to worker, from worker to provider. The name has to be passed along at every one. A single link that drops it makes duplicates possible again.
+
+**Some receivers take no keys.** Email services differ here. [Resend accepts them](https://resend.com/docs/dashboard/emails/idempotency-keys), for example. With a service that does not, no design removes the uncertainty, and Balcony has to choose the cheaper mistake. A second confirmation is a nuisance, and a missing one leaves Ana wondering, so an email that may not have gone out is sent again. For money there is no cheap mistake. A payment provider that offers neither keys nor a way to look up past requests should not be used.
+
+**Sometimes asking again brings no news.** Stripe's interface has two parts with different rules, and [card payments](https://docs.stripe.com/api/payment_intents/create) go through version 1. If version 1 answered with a 500, it stores that 500 and [returns it to every retry with the same key](https://docs.stripe.com/error-low-level). A new key might charge twice. What remains is to look: Balcony attaches its purchase number to every charge, so it can search the provider's records for P-7731.
+
+If the charge is there, the order is paid. If the records show that it failed, that is the definite no that allows `charge-2`. Finding nothing proves less. The first request may still be running, and the search may lag behind: at Stripe a new charge normally becomes searchable [within a minute, and later than that during an outage](https://docs.stripe.com/search). So Balcony looks again later. Providers also send a message of their own when a charge goes through, and Balcony can match it by the purchase number. Until something definite arrives, the order stays "charging" and no new key is made. What is still open after that is a question for the provider's support staff.
+
+Version 2, which serves other parts of Stripe's business, behaves differently. It [tries to complete the failed work](https://docs.stripe.com/api-v2-overview.md) and returns an updated answer. Both rules can be defended, and a caller has to know which one it is dealing with.
+
+### What "exactly once" can mean
+
+Products that carry messages are sometimes sold with the promise of "exactly once". For delivery across a network, that cannot be had. The sender of an unconfirmed message has two choices: send it again, and perhaps deliver it twice, or leave it, and perhaps never deliver it. In 2015 Tyler Treat put it bluntly: exactly-once delivery is achieved in practice ["by faking it"](https://bravenewgeek.com/you-cannot-have-exactly-once-delivery/), by receivers that recognize or tolerate repeats.
+
+What the worker, the key and the provider produce together is an <Term id="exactly-once">exactly-once effect</Term>. The request may arrive five times, and Ana is charged once.
+
+So when a product promises "exactly once", ask where the promise ends. It can hold wherever the note "I have handled this" and the effect are saved in one transaction. Kafka, a widely used system for passing messages, makes the promise for data that is read from Kafka and written back to Kafka. For any other destination, its documentation says, it [generally requires that system's cooperation](https://kafka.apache.org/42/design/design/). A card charge is always such a destination.
+
+## How long the name is remembered
+
+A receiver cannot keep every key for ever, and once it has forgotten a key, a retry with that key is a new request. So the memory must outlast the last retry that could possibly arrive.
+
+<Check q="Ana's payment job fails on Friday at nine in the evening and lands in the dead-letter queue. On Monday at nine somebody fixes the fault and restarts the job, with its original key. Is that safe?">
+
+It depends on how long the provider remembers. Sixty hours have passed. Stripe's version 1 promises to keep a key for 24 hours. After that, the same key can charge Ana again.
+
+</Check>
+
+The bars in the figure start at the first attempt. A program's own retries all fall within the first hour, at the far left. The restart by a person is the one you can move.
+
+<KeyMemory />
+
+The second bar is not a product. It is Leach's advice to anyone who builds such a system, and he gives the reason: a fault released on a Friday should still be repairable on Monday. Adyen, in the third bar, is another payment provider.
+
+On the caller's side the consequence is a time limit. Within the provider's window Balcony asks again with the same key. After it, Balcony stops asking and looks the payment up, as described above. Stripe [gives the same instruction](https://docs.stripe.com/error-low-level) for its own 24 hours, and adds that a new key is no better than the old one.
+
+For the keys that Balcony itself receives, from browsers, the memory can be generous. Keeping 200,000 a day for 90 days makes 18 million rows. At about 200 bytes each, that is 3.6 GB, a small table.
+
+## Comparing the two lists
+
+Keys stop repeats that carry the same name. They do nothing about a bug that invents a new name, a name that has been forgotten, or a mistake at the provider.
+
+Nor does every repeat begin with a lost reply. In July 2012 Nationwide, a British building society, put [debit card payments from one day through its systems a second time](https://www.theregister.com/on-prem/2012/07/26/nationwide-doubles-card-payments-in-fresh-banking-gaffe/433044). It blamed human error. [704,426 accounts](https://www.itpro.com/641950/updated-nationwide-blames-duplicate-payments-glitch-on-human-error) were affected.
+
+What finds such errors is a comparison. Each night Balcony takes its own list of the day's payments and the provider's list, and matches them line by line. This is <Term id="reconciliation">reconciliation</Term>. It needs no theory about what went wrong. The line that differs says where to look.
+
+There are three kinds of difference. Choose each one in the figure.
+
+<TwoLists />
+
+One of them is the opening of this lesson, found a day later: the provider has Ana's £60, and Balcony's order still says "charging". If both workers had died and every retry had failed, this would be where it came to light.
+
+The comparison has to be made payment by payment. The day's totals in the figure are only £60 apart, although three payments are wrong, because the £60 that Balcony missed and the £60 that it only imagined cancel out.
+
+Some differences have an ordinary cause. A payment made just before midnight may stand on one list today and on the other tomorrow. Balcony sets those aside and counts the ones that nobody can explain. A sudden rise usually means that a new version of some program has begun to lose its keys.
+
+<Note kind="key">
+
+When you cannot know whether something was done, make it safe to ask again. The caller names what it wants once, before the first attempt. The receiver saves that name in the same transaction as the effect. A regular comparison of records catches what the names miss.
+
+</Note>
+
+## One effect, one worker
+
+The second worker can now do its job without knowing what happened to the first. It sends `P-7731-charge-1`. The provider either takes £60 or says that it already has. Ana pays once.
+
+That covers a single effect in a single place. But the sale of 14C also concerns others. The search page should stop offering the show when it sells out, the venue wants to hear of each order, and accounting must add the order to what the venue is owed. Each keeps records of its own, and each can miss the news or hear it twice. <LessonLink id="event-logs">The next lesson</LessonLink> asks how they can all learn of one order and still agree.
+
+<Sources items={[
+  { title: 'Designing robust and predictable APIs with idempotency', by: 'Brandur Leach, Stripe', year: 2017, url: 'https://stripe.com/blog/idempotency', note: 'The three ways a call breaks off, and the key.' },
+  { title: 'Advanced error handling', by: 'Stripe documentation', year: 2026, url: 'https://docs.stripe.com/error-low-level', note: 'Why a 500 settles nothing, how long to retry, and what to do afterwards.' },
+  { title: 'Search', by: 'Stripe documentation', year: 2026, url: 'https://docs.stripe.com/search', note: 'How soon a new charge can be found.' },
+  { title: 'Idempotent requests', by: 'Stripe API reference', year: 2026, url: 'https://docs.stripe.com/api/idempotent_requests', note: 'What is stored under a key in version 1, and how version 2 differs.' },
+  { title: 'Making retries safe with idempotent APIs', by: 'Malcolm Featonby, AWS', url: 'https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/', note: 'Why the caller must state its intent, and why a repeat should get the same answer.' },
+  { title: 'Implementing Stripe-like Idempotency Keys in Postgres', by: 'Brandur Leach', year: 2017, url: 'https://brandur.org/idempotency-keys', note: 'The receiving side in detail, including calls to others and how long to keep keys.' },
+  { title: 'You Cannot Have Exactly-Once Delivery', by: 'Tyler Treat', year: 2015, url: 'https://bravenewgeek.com/you-cannot-have-exactly-once-delivery/', note: 'Delivery against effect.' },
+  { title: 'Message Delivery Semantics', by: 'Apache Kafka 4.2 documentation', year: 2026, url: 'https://kafka.apache.org/42/design/design/', note: 'A careful statement of where one product’s “exactly once” ends.' },
+  { title: 'RFC 1047, Duplicate Messages and SMTP', by: 'Craig Partridge', year: 1988, url: 'https://www.rfc-editor.org/rfc/rfc1047.txt', note: 'The lost confirmation, in email.' },
+]} />
