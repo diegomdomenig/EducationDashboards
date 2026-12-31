@@ -9,6 +9,9 @@ A personal learning site: many topics, one app. Vite, React, TypeScript, MDX. No
 ## Commands
 `npm run dev` (develop), `npm start` (build and open), `npm run check [-- lesson]` (types, references, structure, phrasing), `npm run dev:agents` then `npm run shot -- <lesson> [--dark] [--mobile]` (screenshots on port 5199), `npm run typecheck`.
 
+## Hosting
+Live at https://study.diegodomenig.com (Cloudflare Workers static assets, `wrangler.jsonc`). Pushing to `main` builds and deploys it within about a minute, so push only finished work. The site is public.
+
 ## Adding a topic
 1. Draft `docs/topics/<topic>/curriculum.md`: thread, sections, lessons, boundaries, dependencies. Have it critiqued (learner, expert, structure) and revise.
 2. Create `src/topics/<topic>/curriculum.ts` and `topic.ts` (own accent color) and register it in `src/topics/index.ts`. The topic switcher appears once there are two topics.

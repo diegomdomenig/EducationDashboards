@@ -1,0 +1,11 @@
+// Cloudflare Workers config: serves the static Vite build (dist/) at study.diegodomenig.com.
+// Every unknown path returns index.html, so a refreshed or shared lesson link still opens.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "education-dashboards",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
