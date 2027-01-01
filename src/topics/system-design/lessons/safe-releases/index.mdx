@@ -1,0 +1,242 @@
+import { EveryoneHarmed } from './figures/EveryoneHarmed'
+import { UntilItShows } from './figures/UntilItShows'
+import { SixHoursBehind } from './figures/SixHoursBehind'
+import { OneRowOfData } from './figures/OneRowOfData'
+import { EndOfSectionSix } from './figures/EndOfSectionSix'
+
+One line separates the two versions of Balcony that were running that afternoon. The old one failed almost none of its purchases. The new one, on a tenth of the servers, failed 15% of them. Anyone who had put the two numbers side by side would have seen it within minutes. Nobody had, and it went on for 35 (<LessonLink id="reliability-targets" />).
+
+The new version had passed every test. It could not read the discount rules of one organizer, Northlight, because these were stored in an older form, and the test data contained no rule in that form. About 73 purchases failed. On all the servers it would have been about 730.
+
+Starting with a small group had kept the harm small. The comparison that would have ended it was missing.
+
+The next version may also contain something that no test shows. How do you release it anyway? A small group and a comparison are most of the answer. The rest concerns changes that nobody thinks of as releases, such as a setting or a row of data. They have caused some of the largest outages of recent years.
+
+(Balcony's figures are illustrative. Facts about real companies were last checked on 31 December 2026.)
+
+## Production contains cases that no test does
+
+A test checks a case that somebody thought of. Balcony's engineers can add a discount rule in the old form to their test data, and they should. That covers this fault and leaves the next one, which will come from some other thing nobody thought of: a name with an unusual character, two requests in an unlucky order, the load of a Friday evening, a program that runs well for five hours and badly in the sixth.
+
+More tests make the list of unknown cases shorter and never empty. What remains can only be found by running the new version where those cases are, with real users. A release is therefore always partly an experiment, and it makes sense to run it like one: on few people first, next to an unchanged group, with a rule for stopping decided beforehand.
+
+Changes are also the most common way for a working system to stop working. Google looked through thousands of its own incident reports from 2010 to 2017 and sorted them by what had set the outage off. [A new program version came first with 37%, and a changed configuration second with 31%](https://sre.google/workbook/postmortem-analysis/). Failing hardware accounted for 2%.
+
+Coding agents add to the number of changes, and each may be read less closely. DORA, a research group at Google that surveys software teams every year, had answers from nearly 5,000 people in 2025. More use of AI went together with [more software delivered, and also with more instability](https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf), meaning releases that had to be repaired or taken back. This is a pattern in survey answers and does not show the cause. It is a reason not to rely on careful reading alone.
+
+## Harm is people multiplied by minutes
+
+Take a fault that is easy to see. A new version breaks one visit in five. Balcony has 10 million visits a day, about 6,900 a minute, and it takes three minutes to notice the fault and go back to the old version.
+
+If the new version went to everyone, 6,900 × 3 × 20% makes about 4,170 people harmed. If it went to 1% of the visits, it is about 42. In the figure every one of them is a dot.
+
+<EveryoneHarmed />
+
+The number of people is an area, with the size of the group as one side and the time as the other. The fault itself is the same in every case. Both sides can be made smaller without knowing anything about it, which is what makes the method useful against faults that nobody has foreseen.
+
+Giving a change to a small part of production first, and comparing that part with the rest, is called a <Term id="canary">canary release</Term>, after [the birds that miners took underground](https://sre.google/workbook/canarying-releases/), because gas affected them before it affected people.
+
+### Compare with the same minute
+
+The new version has to be compared with something. Yesterday's numbers are a poor choice. A Friday evening differs from a Thursday evening, and from Friday noon, by more than most faults do. The fair comparison is with the unchanged servers in the same minutes. They get the same kind of visitors, the same slow payment provider and the same crowd, so a difference between the groups most likely comes from the version.
+
+Compare what users experience, such as failed purchases and slow pages, and keep the list short. Each measure can look bad by chance, so with fifty of them good releases would often be stopped.
+
+Each measure must also be split by version. Balcony's total failure rate that afternoon was 1.5%, which looks like a modest problem somewhere. Split by version, it was 15% against almost nothing.
+
+### Let a program decide
+
+At three in the morning nobody is looking at a chart, and in the daytime people tend to wait a little longer to be sure. So the rule is given to a program: if the new group does worse than the old one by more than a set amount, stop the release and put the old version back. At Amazon most releases are [not watched by anyone](https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments), and the return is often under way before the engineer on duty has been reached.
+
+### Grow along the lines of failure
+
+If the first group looks good, a larger one follows. Balcony's stages are 1% of the visits, then 10%, then one whole building, then all three. The building is a natural stage, because Balcony already keeps enough spare servers to lose one (<LessonLink id="redundancy" />). A bad version in building A can be treated as a lost building A.
+
+## A small group is nearly blind
+
+The fault above showed at once. Most are rarer than one visit in five, and then the small group has a weakness: too little happens in it. Balcony has 6,900 visits a minute but only about 139 purchases (200,000 a day), and many faults show only in a purchase.
+
+<Check q="A fault breaks 1 purchase in 500. The new version gets 1% of the purchases and is watched for an hour. Will anyone see the fault?">
+
+Almost certainly not. About 83 purchases pass through the group in that hour. The fault is expected to break 0.17 of them, so the likely result is no failure at all.
+
+</Check>
+
+Waiting for the first failure is not enough either, because some purchases always fail. Say that this ordinary rate at Balcony is 1 in 1,000. Then 2,500 purchases contain about 2.5 failures without any fault. The new version adds 5. Is that a signal? An ordinary count of 2.5 varies by chance by roughly its square root, about 1.6, and 5 is three times that. This is about the smallest difference on which a program should act. A looser rule would stop good releases all the time, especially if the program looks every minute and so gives chance many opportunities.
+
+So the fault shows after about 2,500 purchases. At 139 a minute that is 18 minutes of Balcony's whole traffic. A 10% group needs 3 hours to see as many, and a 1% group 30.
+
+Now make the fault ten times rarer, 1 purchase in 5,000. After 25,000 purchases it has added 5 failures to an ordinary 25, and 25 varies by about 5 anyway. After 225,000 there are 225 ordinary failures, which vary by about 15, and the fault has added 45. That is three times the variation, as before. With a 10% group it takes 11 days.
+
+The wait grew 90 times for a fault ten times rarer. The extra failures grow with the number of purchases, and the chance variation only with its square root. So once a fault is rarer than the ordinary failures, **one that is ten times rarer takes a hundred times as long to see**.
+
+The figure starts with a 10% group. Find the two cases above, 1 in 500 at 3 hours and 1 in 5,000 at 11 days. Then make the group smaller and see which faults a stage of one hour can still show. (The calculation takes the ordinary rate as known. It has to be measured on the unchanged servers, and when these are only half of all, a rare fault can take up to twice as long as shown.)
+
+<UntilItShows />
+
+Three things follow.
+
+**Comparing by version is worth a great deal.** With the new version on a tenth of the servers, a fault of 1 in 500 appears in the total as 1 in 5,000, which takes 225,000 purchases to see. The total does include every purchase, so it reaches that number in 27 hours and not in 11 days. The comparison needs 3 hours.
+
+**Ordinary failures hide new ones.** If Balcony's ordinary rate rises from 1 in 1,000 to 1 in 100, the fault of 1 in 500 takes nine times as long to see. Repairing small everyday errors makes every later release safer.
+
+**Some faults pass every stage.** Nobody watches a release for eleven days to catch 1 in 5,000. Such a fault is found later, by a customer's complaint or by splitting the failures by organizer, as with Northlight. Gradual release catches what is frequent and quick.
+
+A small group does not save the first victims. For the fault of 1 in 500, about five buyers fail before the difference can be seen, whatever the size of the group. What the small group saves is everything after that: the minutes of doubt, and the decision, during which a full release would go on harming. The price is waiting a few hours instead of 18 minutes.
+
+### Some faults need time, whatever the traffic
+
+A fault can also be slow. Suppose the new version forgets to give back a little memory after each request. Under its usual load a server works for six hours, then runs out of memory and stops. A larger group does not bring that moment closer, because each server in it fills at the same pace. At hour two no purchase has failed, in a group of any size.
+
+<SixHoursBehind />
+
+Ten-minute stages look careful, and in this case they do nothing. By the time the first server stops, all 84 have the new version, and the others follow in the order in which they received it. Here the <Term id="bake-time">watching time</Term>, which engineers call bake time, decides the outcome, and the size of the group hardly matters.
+
+A leak does give an early sign, if somebody looks for it. On the new servers the memory in use climbs steadily, and on the old ones it stays level. So one or two measures of the machines belong in the comparison, beside those of the users.
+
+Other faults give no sign at all, because they wait for a condition: midnight, the daily peak, the first buyer from Northlight. A stage can find them only if the condition occurs while it lasts and inside its group.
+
+### How long is long enough?
+
+Long enough for the slowest kind of fault that is worth catching, and no formula gives that. Amazon has [published its usual practice](https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments), as of 2020. A new version goes first to a single machine, or at most a tenth of the requests, for at least an hour. After the first group of regions it waits at least 12 hours, and after each later one 2 to 4. Some stages also require a minimum number of requests, for the reason we have seen. Reaching the whole world takes four or five working days.
+
+That is the practice of a very large company. When Balcony was small, with 1,000 orders a day, a 1% group would have made about ten purchases a day, too few to show anything. At that size one stage with a good share of the visitors, and an hour of attention, are plenty.
+
+Slowness has a cost of its own, since a repair waits in the same line as everything else. So there has to be a faster path for emergencies. It should be rare, and the change on it small and read by more people than usual, because it gets less of the protection that other changes have.
+
+## Installing a change without switching it on
+
+So far, installing a version and giving it to users were the same event. They can be separated. The new behaviour is put behind a switch in the program, a <Term id="feature-flag">feature flag</Term>, which is off. The program can then be installed everywhere, slowly, while nothing changes for anyone. Later the switch is turned on for Balcony's staff, then for one venue, then for 1% of visitors.
+
+A flag can do two things that stages of servers cannot. The group can be chosen by customer, so a cautious organizer can come last. And going back takes seconds, because nothing has to be installed.
+
+Flags pile up, though. Ten independent ones make 1,024 possible combinations, and nobody tests them all. Each should be removed once its change is complete.
+
+A flag is also a setting. Turning it on for everyone changes what the program does on every server within seconds, and no new version has been released.
+
+## Code in stages, data everywhere at once
+
+On 29 May 2025 Google began to release a new version of the program that checks every request to its cloud services: is the caller allowed to do this, and within its limits? The new code handled an additional kind of limit. It was released region by region, as it should be, and no region reported a problem.
+
+None could. The new code ran only if a rule of the new kind existed, and nobody had written one yet. The code contained an error in the handling of missing values, and it sat in every region, unused.
+
+On 12 June such a rule was added, with some fields left blank by mistake. Rules are data. They were copied to all regions within seconds, because limits apply worldwide. In every region the program read the blank fields and crashed, started again, read them again and crashed again.
+
+<OneRowOfData />
+
+[Google's report](https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW) is open about what was missing. The new code had no flag, so it could not be turned on in one region at a time. It did have an emergency switch that turned it off. The cause was found within 10 minutes, and the switch had been thrown everywhere within 40. In the largest regions all the restarting programs then overloaded the database that they read from, the kind of loop described in <LessonLink id="retry-storms" />, and one region took up to 2 hours and 40 minutes.
+
+The stages had tested the code without the data that made it fail. The code went through them, and the data did not.
+
+### Three more changes that were not programs
+
+Other companies have met the same problem with other kinds of change.
+
+| | What was changed, and where it went | What happened |
+|---|---|---|
+| [CrowdStrike](https://www.crowdstrike.com/en-us/blog/falcon-content-update-preliminary-post-incident-report/), July 2024 | A file of patterns for its security program, sent to all its customers' Windows machines that were online during 78 minutes | They crashed: [about 8.5 million](https://blogs.microsoft.com/blog/2024/07/20/helping-our-customers-through-the-crowdstrike-outage/), Microsoft estimates |
+| [Cloudflare](https://blog.cloudflare.com/18-november-2025-outage/), November 2025 | A database permission. It doubled a file that was generated every five minutes and sent to the whole network | The file passed a limit of 200 entries and the program stopped. The main impact lasted about three hours |
+| [Discord](https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage), March 2026 | Fewer, larger servers, in one zone of three first | Half the servers there stopped before handing over their work: 17% of all users' sessions ended |
+
+CrowdStrike tested its program in stages and wrote that this file "is not code". So the file skipped the stages.
+
+At Cloudflare the permission was even introduced gradually, one part of the database at a time. But the file was faulty whenever an updated part produced it, and each file went everywhere. Good and bad files alternated, the network recovered and failed again, and the engineers at first suspected an attack. A stage limits the harm only if the effects of the change stay inside it.
+
+At Discord the change was routine, and it too began with one zone. That limited the loss to a sixth of the sessions, which was still enough to overload other parts (<LessonLink id="design-chat" /> tells the rest). One step was too large, although it was the first.
+
+**Whatever can change the behaviour of the system is a release**, whether it is a program, a setting, a file of rules, a row in a table or the number of servers.
+
+<Check q="Balcony releases its program in four stages. A list of blocked card numbers is rebuilt every five minutes and sent to all servers at once. What is the first stage of a mistake in that list?">
+
+Everyone. If a faulty rebuild blocked all cards, every purchase would fail within five minutes, and the four stages for the program would play no part in it.
+
+</Check>
+
+### The same care for data
+
+So data and settings get the same treatment: a small group first, a comparison, time to watch and a way back. Amazon sends settings and flags through the same kind of staged process as its programs. CrowdStrike and Google both announced, after their outages, that such data would in future spread in steps.
+
+Two more habits help, because data is often produced by a program with nobody looking. Check a file that your own system has generated as strictly as one that a stranger has sent. And when a new file is unusable, keep working with the last good one. A server at Cloudflare that had refused the oversized file and kept the previous one would have continued with slightly old information.
+
+Some data cannot wait. A stolen key must stop working everywhere now, and an attack has to be blocked while it is going on. Here speed and caution conflict. What helps is to make the fast road narrow. A list that can only say "this key is no longer valid" can do less damage than a general file of rules, and the program can refuse a list that would suddenly block half of all keys.
+
+## Undo first, explain later
+
+When harm begins shortly after a change, take the change back before looking for the reason. The old version is known to have worked an hour ago. About the fault nothing is known yet, and finding the cause may take minutes or days. Google's engineers needed 10 minutes to find theirs, and Cloudflare's more than two hours.
+
+Returning to the previous version is called a <Term id="roll-back-release">rollback</Term>. (A database uses the same word for cancelling a transaction that has not been committed. That leaves no trace, and taking back a release can.) With a flag it takes seconds, and with the old version still installed a few minutes. Keep one of the faulty servers aside, without visitors, to study it.
+
+If it turns out that the change was innocent, a good release has been delayed by a day. That is cheap compared with the other mistake.
+
+This works only if the old version can still run in the world that the new one has left behind.
+
+### Old and new read each other's data
+
+During a gradual release both versions run at the same time, for hours or days, on one database. After a rollback the old version reads whatever the new one has written. So each has to understand the other's data.
+
+Suppose a version starts to store discount rules in a new form. It works, and a day later it has to be taken back for some unrelated reason. The old version now finds rules it cannot read. Amazon's engineers report that a change of format like this is [the most common reason why a release cannot be taken back](https://builder.aws.com/content/3F04j2yRAAMBuPSPs50xwXZqg01/ensuring-rollback-safety-during-deployments). Their remedy is to make the change in two releases: first teach every server to read the new form, and only then begin to write it.
+
+| Version | Reads | Writes | Can it be taken back? |
+|---|---|---|---|
+| Release one | both | old form | Yes. Nothing is written in the new form yet |
+| Release two | both | new form | Yes, to release one, which reads both |
+| Clean-up, later | new form | new form | Yes, to release two. Safe to send out only when no old rule is left |
+
+Between one and two there is a pause of some days, because after release two there is no return to a version that reads only the old form.
+
+The version that failed Northlight was the clean-up, sent out too early. Every other organizer's rules had been rewritten, and Northlight's had not. Taking it back worked, because the version before it still read both forms. <LessonLink id="api-design" /> covers which changes of form are harmless, and <LessonLink id="live-migration" /> how to move a large amount of data.
+
+Old code can also read new data and misunderstand it. On 1 August 2012 this ruined a morning at Knight Capital, a large American stock trader. It had installed a new program on seven of its eight order servers. The eighth was forgotten. The new program used a mark on incoming orders that had once had another meaning. The eighth server still held the old code, understood the mark in its old sense, and began to send orders to the exchanges without stopping. While looking for the cause, the staff took the new program off the seven good servers. [That made it worse](https://www.sec.gov/files/litigation/admin/2013/34-70694.pdf), because the old code was now active on those as well. In about 45 minutes the company took on positions that cost it more than 460 million dollars.
+
+Undoing first is right when the way back has been prepared. At Knight the meaning of the data had changed in the meantime, so the old version was no longer safe.
+
+### What no rollback reaches
+
+Some effects are outside the program. An email has been sent, a card has been charged, a row has been deleted. Taking the version back stops further harm and repairs none of this. It needs another action: a second email, a refund (<LessonLink id="workflows" />), a restore from backup (<LessonLink id="backups-recovery" />).
+
+CrowdStrike withdrew its file after 78 minutes, and machines that came online later were safe. Those that had already crashed could not be reached that way, and Microsoft published instructions for repairing them by hand. Ten days after the release [about 99% of its Windows customers' machines were online again](https://www.crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf).
+
+So the less a change can be undone, the smaller its first group should be. A new page layout can start with 10% of visitors. A program that sends emails or refunds money should begin with a handful, and with somebody checking each one.
+
+<Deeper title="Two complete copies instead of stages">
+
+Another method keeps two complete sets of servers. The new version is installed on the idle set, and then all visitors are moved to it at once. This is often called a blue-green deployment. Going back is very quick, because the old set is still running.
+
+It answers a different question. Return is easy, but every visitor meets the fault at the same moment, there is no unchanged group to compare with, and twice the servers are needed for a while. It can be combined with stages by moving visitors over a few percent at a time.
+
+</Deeper>
+
+## Ask why it looked safe
+
+An engineer released the version that failed Northlight, and the easiest conclusion is that this engineer should have been more careful. But the full test set had been run and had passed. The next careful person with the same test data would do the same.
+
+A <Term id="blameless-review">blameless review</Term> starts from that. It asks what people could see at the time, what made the step look safe, and which stage could have caught it. Google's handbook describes the aim as finding the causes ["without indicting any individual or team"](https://sre.google/sre-book/postmortem-culture/). The reason is practical: people who expect to be blamed report less, and then the next review knows less.
+
+For Balcony it yields three changes, each with a person responsible and a date. Old-form rules go into the test data. Failures are compared by version, and a program acts on the difference. And the code that reads the old form is removed only after a count shows that no old rule is left.
+
+<Note kind="key">
+
+Treat every change as possibly wrong, whether it is code, settings or data. Give it to few people first, compare them with the others in the same minutes, and watch for as long as the slowest fault worth catching would take. Keep a way back that still works after the new version has written its data.
+
+</Note>
+
+## What a fault can still reach
+
+This completes the section on failure. The map shows its additions. Hardly any of them prevents a fault. They decide how far one gets, which shows when one of them is taken away.
+
+<EndOfSectionSix />
+
+Balcony can now live with a slow provider, a crowd, a lost building, deleted orders and a bad release. Fifteen people built it. A year later there are eighty engineers, with agents writing much of the code. Each of their releases goes through the stages safely, and they queue for the same stages, because every change touches the same program. <LessonLink id="boundaries-services">The next lesson</LessonLink> asks where that program should be divided.
+
+<Sources items={[
+  { title: 'Canarying Releases', by: 'The Site Reliability Workbook, Google', year: 2018, url: 'https://sre.google/workbook/canarying-releases/', note: 'Why a comparison with the past is risky, how to choose the group and the measures, and the same sum of people and time.' },
+  { title: 'Automating safe, hands-off deployments', by: 'Clare Liguori, Amazon', year: 2020, url: 'https://builder.aws.com/content/3ErTKQOTKc5NIw031UePBPxTQ6I/automating-safe-hands-off-deployments', note: 'The stages and waiting times of a very large company, with reasons.' },
+  { title: 'Ensuring rollback safety during deployments', by: 'Sandeep Pokkunuri, Amazon', year: 2019, url: 'https://builder.aws.com/content/3F04j2yRAAMBuPSPs50xwXZqg01/ensuring-rollback-safety-during-deployments', note: 'Changing a format in two releases.' },
+  { title: 'Incident report for 12 June 2025', by: 'Google Cloud', year: 2025, url: 'https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW', note: 'Short, and frank about the missing flag.' },
+  { title: 'Cloudflare outage on November 18, 2025', by: 'Cloudflare', year: 2025, url: 'https://blog.cloudflare.com/18-november-2025-outage/', note: 'From a permission to a file to a limit, with the code that stopped.' },
+  { title: 'Preliminary Post Incident Review', by: 'CrowdStrike', year: 2024, url: 'https://www.crowdstrike.com/en-us/blog/falcon-content-update-preliminary-post-incident-report/', note: 'How a file that is not code was released, and what was to change.' },
+  { title: 'Order in the matter of Knight Capital Americas LLC', by: 'US Securities and Exchange Commission', year: 2013, url: 'https://www.sec.gov/files/litigation/admin/2013/34-70694.pdf', note: 'Paragraphs 13 to 19 and 27 tell the morning of 1 August 2012.' },
+  { title: 'Results of Postmortem Analysis', by: 'The Site Reliability Workbook, Google', year: 2018, url: 'https://sre.google/workbook/postmortem-analysis/', note: 'What set off outages at one company, 2010 to 2017.' },
+  { title: 'State of AI-assisted Software Development', by: 'DORA', year: 2025, url: 'https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf', note: 'Survey results. The estimated effects are on page 4.' },
+  { title: 'Postmortem Culture: Learning from Failure', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/postmortem-culture/', note: 'How to write such a review, with an example.' },
+]} />

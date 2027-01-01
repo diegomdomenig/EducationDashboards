@@ -1,0 +1,26 @@
+.sr-wide { flex: 0 1 290px; } .sr-wide > * { width: 100%; }
+.sr-svg, .sr-area svg { display: block; overflow: visible; } .sr-note { font: 450 13px var(--sans); fill: var(--ink-2); } .sr-note.bad { fill: var(--bad); font-weight: 620; }
+.sr-count { display: flex; flex-wrap: wrap; gap: 10px 52px; margin-bottom: 18px; } .sr-count > div { display: grid; } .sr-count b { font-size: 36px; line-height: 1.12; font-weight: 650; letter-spacing: -.028em; font-variant-numeric: tabular-nums; } .sr-count b.bad { color: var(--bad); } .sr-count span { font-size: 14px; color: var(--ink-2); }
+
+/* EveryoneHarmed */
+.sr-fleet { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } .sr-fleet span { display: block; font-size: 13px; color: var(--ink-2); margin-bottom: 5px; }
+.sr-fleet > div > div { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; } .sr-fleet i { height: 11px; border-radius: 2.5px; background: color-mix(in oklab, var(--ink-3) 30%, var(--surface)); } .sr-fleet i.new, .sr-fleetkey i { background: var(--s1); }
+.sr-fleetkey { margin: 9px 0 16px !important; font-size: 13.5px; color: var(--ink-2); } .sr-fleetkey i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.sr-area { position: relative; } .sr-area canvas, .sr-area svg { position: absolute; inset: 0; } .sr-axis { stroke: var(--line-2); stroke-width: 1.5; } .sr-end { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.sr-under { margin: 4px 0 0 !important; font-size: 13.5px; color: var(--ink-2); }
+
+/* UntilItShows */
+.sr-rows { margin-top: 14px; border-top: 1px solid var(--line); font-size: 14.5px; color: var(--ink-2); } .sr-rows > div { display: grid; grid-template-columns: 1.2fr 1.2fr 1fr; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; } .sr-rows .head { font-size: 13px; } .sr-rows b { color: var(--ink); font-weight: 640; } .sr-rows i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 9px; vertical-align: -1px; }
+
+/* SixHoursBehind */
+.sr-grid { stroke: var(--line); } .sr-new { fill: var(--s1); } .sr-still { fill: color-mix(in oklab, var(--s1) 24%, var(--surface)); } .sr-level { stroke: var(--s1); stroke-width: 2; } .sr-bracket { fill: none; stroke: var(--ink-2); stroke-width: 1.5; } .sr-halo { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; } .sr-noplan li:last-child { visibility: hidden; } .sr-dead { fill: color-mix(in oklab, var(--bad) 30%, var(--surface)); stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; } .sr-plan { fill: none; stroke: var(--ink-3); stroke-width: 1.75; stroke-dasharray: 5 5; } .sr-first { stroke: var(--ink); stroke-width: 2; }
+
+/* OneRowOfData */
+.sr-regions .slot { fill: none; stroke: var(--line-2); } .sr-regions .slot.never { stroke-dasharray: 3 3; } .sr-regions .halt { stroke: var(--ink); stroke-width: 3; } .sr-regions .code, .sr-regions .rule { opacity: 0; transition: opacity .2s; } .sr-regions .code.on:not(.off) { transition-delay: var(--d); } .sr-regions .on { opacity: 1; } .sr-regions .code { fill: var(--s1); } .sr-regions .code.off { opacity: .22; } .sr-regions .rule { fill: var(--s4); }
+.sr-regions .serve { fill: color-mix(in oklab, var(--ink-3) 24%, var(--surface)); transition: fill .2s; } .sr-regions .serve.down { fill: var(--bad); } .sr-regions .serve.late { fill: color-mix(in oklab, var(--bad) 38%, var(--surface)); } .sr-regions .cross { stroke: var(--surface); stroke-width: 2; stroke-linecap: round; }
+@media (prefers-reduced-motion: reduce) { .sr-regions * { transition: none !important; } }
+
+/* EndOfSectionSix */
+.sr-says { display: grid; margin-bottom: 14px; } .sr-says p { grid-area: 1 / 1; margin: 0 !important; font-size: 15px; line-height: 1.45; color: var(--ink); } .sr-says .ghost { visibility: hidden; }
+
+@media (max-width: 760px) { .sr-steps .step-text { min-height: 118px !important; } .sr-wide { flex: 1 1 100%; } .sr-count { gap: 10px 30px; } .sr-count b { font-size: 29px; } .sr-fleet { gap: 9px; } .sr-fleet > div > div { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; } .sr-rows > div { grid-template-columns: 1.15fr 1fr .8fr; gap: 8px; } }
