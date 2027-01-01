@@ -5,6 +5,6 @@ export default {
   },
   "decision-record": {
     "term": "Decision record",
-    "def": "A page or less that keeps one decision with its context, consequences and status."
+    "def": "A page or two that records one important decision, with its context, its consequences and whether it still holds."
   }
 }

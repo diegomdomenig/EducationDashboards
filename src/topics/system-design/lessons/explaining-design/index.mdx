@@ -1,0 +1,206 @@
+import { SevenBoxes } from './figures/SevenBoxes'
+import { OnSaleDocument } from './figures/OnSaleDocument'
+import { RoomToBeWrong } from './figures/RoomToBeWrong'
+import { LateAnswer } from './figures/LateAnswer'
+import { ThreeDrawings } from './figures/ThreeDrawings'
+import { SaidAloud } from './figures/SaidAloud'
+
+Two engineers at Balcony are asked to look over the design for the biggest on-sale the site has ever had: 20,000 seats for one very famous artist, and about 500,000 people arriving in the first minute. They are given a drawing. (Balcony is invented, and its numbers are illustrative.)
+
+<SevenBoxes />
+
+Every box and every arrow is right. The first engineer asks: can a buyer lose the seat while paying for it? The second asks: why are orders not split over several machines? The drawing answers neither. Worse, it does not show whether its author has thought about either question, so the two engineers cannot tell a decision from an oversight.
+
+They were asked to find the flaws, and a flaw is a difference between what a design does and what it was meant to do. The drawing shows only the first. This lesson adds the second. It writes the whole on-sale down so that a stranger can check the reasoning, including the parts its author got wrong.
+
+## State what it must do before what it is
+
+Both questions can be answered once two sentences are on paper.
+
+The first engineer needs a promise to measure the design against, such as: *no buyer's money is kept, or left reserved, without a ticket.* Now the question has a precise form. If a buyer loses a £60 seat while paying for it, what happens to the money?
+
+The second engineer needs a number: *orders add about 250 row writes a second during the sale.* One database machine takes many times that, so splitting orders would solve a problem that Balcony does not have. If the number is wrong, the second engineer can say so, and the conclusion can be looked at again.
+
+A text that puts such sentences in order is a <Term id="design-document">design document</Term>. In an article on how Google uses them, Malte Ubl [describes the usual parts](https://www.industrialempathy.com/posts/design-docs-at-google/): the context, the goals and non-goals, the design, and the alternatives that were considered. The trade-offs are what he would have the writer concentrate on. The document has to show why this solution fits these goals best.
+
+Two kinds of sentence come before the design. **Goals** say what must be true when it works. **Non-goals** say what was left out on purpose, although somebody could reasonably have wanted it (<LessonLink id="requirements" />). "People are not served in the order they arrived" is a non-goal. Without that line, a reviewer has to guess whether the random order in the design is a choice or a bug.
+
+## The on-sale, written down
+
+Here is the document. Nothing in it is new: each mechanism was built in an earlier lesson, and this is the first time they stand together. Every underlined sentence makes a claim. The color shows what the claim rests on, and choosing one shows its reason.
+
+<OnSaleDocument />
+
+Three of the four goals have a label, because the next lessons use them by name. **P1**, a seat is sold at most once, and **P2**, no money without a ticket, are promises with no exceptions. **C3** is a target. It says that the site stays usable, and it allows one admitted request in a hundred to take longer than a second.
+
+Turn on "Show only what nobody has checked". Most of the page goes pale. Five assumptions and four open questions stay, and the design stands on them. A reviewer with half an hour should spend it there.
+
+### How each part follows from what stands before it
+
+Read from top to bottom, the document is one argument.
+
+**The estimate shows that the site as it is will fail.** If all 500,000 people are let in and move at a normal pace, they need about 1,700 processor cores. Balcony keeps 575 busy on an ordinary evening and has 896 to count on, which is what remains if one of its three buildings is lost (<LessonLink id="redundancy" />). Most of the crowd has to wait outside. So the design needs a **waiting page** that costs Balcony's servers nothing, and a **door**: a check in front of the servers that lets people in at a set rate. Even the places in the line have to be handed out by the CDN. If each person sent Balcony's servers one ordinary request for a place within the first minute, that alone would keep about 415 cores busy, and only 321 are free.
+
+**The slowest step sets the speed of the door.** The payment provider accepts 50 charges a second. If half of the people admitted buy, 100 people a second keep it exactly busy. A wider door would only move the line from the waiting page to the checkout (<LessonLink id="overload" />).
+
+At 50 charges a second, 20,000 seats take 400 seconds, a little under seven minutes. The first buyers need about five minutes inside before they pay. So if every hold ends in a payment, the last seat is paid for about 12 minutes after the sale opens. Seats from abandoned holds follow about ten minutes later.
+
+**Somebody has to go first, and that is a decision about people.** The document chooses a **draw** among everyone who is there when sales open. Within that minute, order of arrival mostly measures connection speed and automation. Whether a draw is fairer than a line is a question of values, which no estimate can settle. So the document has to say which was chosen, and the site has to tell its visitors.
+
+When the rule is not stated, people guess. Many Ticketmaster customers believed that places in its queue were drawn at random. In May 2026 the company's president wrote that he did not know [where that notion came from](https://www.ticketnews.com/2026/05/ticketmaster-presidents-queue-comments-open-new-transparency-questions-over-ticket-sales-process/). The news site that reported it says that earlier statements by Ticketmaster had pointed the same way, without quoting one.
+
+**Inside the door, three things can still go wrong,** and each has its part. Two buyers want the same seat, so the **hold** is a conditional update, with a rule in the database beneath it (<LessonLink id="concurrency" />). The reply to a payment request is lost, so every request carries a **key** (<LessonLink id="idempotency" />). A purchase stops halfway, so its progress is **recorded**, and the money is reserved first and taken last (<LessonLink id="workflows" />).
+
+**Something may still run slow.** Then purchases are served before browsing, and the records of what visitors looked at are dropped first, since no sale depends on them.
+
+No part stands in the list because big systems usually have one. Each answers a line under "What breaks" or serves a goal. The key answers (c), serving purchases first protects C3, and the draw settles who goes first once most people have to wait. That gives a reader a quick check: point at a part and ask which line it is there for. A part without an answer can go.
+
+## How wrong may the estimate be?
+
+Four conclusions in the document come from calculation, and every calculation has a guess inside. A careful reader will not ask whether the guesses are exact. They are not. The better question is how far off a guess can be before the conclusion changes.
+
+The figure puts all four on one scale. Each estimate is divided by the limit it is compared with, so the line marked "the limit" is where the conclusion turns over. Each step along the axis is a factor of ten. At the start every guess may be wrong by a factor of two, in either direction.
+
+<RoomToBeWrong />
+
+Three of the four have room. The crowd could be half as demanding as assumed and would still be far too much for the servers. The people admitted could each need three times the work, and the 896 cores would still carry them. Orders could write ten times as many rows and one machine would still do. Here a better estimate would be wasted work.
+
+The fourth has none. The number of people who want to pay depends on the guess that half of those admitted buy, and the door was set so that this guess exactly fills the checkout. If it is wrong at all, either the checkout has idle moments or a line forms there. So the design must work whatever the true share is.
+
+It does, because a wrong share costs only time. If a quarter of the people buy, 80,000 have to be admitted instead of 40,000. At 100 a second the door is open for twice as long, and the last payment comes after about 18 minutes instead of 12. Widening the door during the sale would win most of that back. If everybody buys, the door closes sooner and the last buyer waits about three minutes to pay, well within a hold of ten. Either way, every seat is sold once.
+
+The figure holds the limits still, and one of them is a guess as well. Nobody has seen the provider accept 50 charges a second. If it manages 25, half of all buyers are in line by the time the last one reaches the checkout. That one waits nearly seven minutes, on top of the time the hold has already used. Then holds begin to run out at the checkout. So the speed of the door has to follow the payments that really arrive, and the 100 is only where it starts.
+
+<Check q="A reviewer finds that an order changes 10 rows, not 5. What should happen to the document?">
+
+The number is corrected, to about 500 row writes a second, and the conclusion stays. Both are less than a thirtieth of what one machine can take, so orders still do not need splitting. The correction would matter only if it came near the limit.
+
+</Check>
+
+## Follow one purchase, then one failure
+
+A list of parts can look complete while the parts do not fit together. The way to find out is to take one purchase and follow it from start to end, asking at each step which sentence of the document says what happens.
+
+First, a purchase that goes well. Ana is drawn to place 12,300 and admitted after about two minutes. She picks seat 14C and the hold is hers. She pays, £60 is reserved, the seat is marked sold, the money is taken and the ticket is sent. Every step has a part responsible for it.
+
+Then the first engineer's question. Ana pays late, 9 minutes and 50 seconds into her hold. Paying extends it to 12 minutes. The payment provider is having a bad evening and gives no answer. After a few seconds the page tells Ana that her payment is pending, and behind the page Balcony keeps asking, always with the same key.
+
+<Check q="The extended hold ends at minute 12 and the provider has still not answered. May the seat go back on sale?">
+
+Yes. At most, the money has been reserved, and nothing has been taken. Before the seat is marked sold, the last step checks that the hold is still Ana's. If it is not, Balcony cancels the reservation, and she pays nothing.
+
+</Check>
+
+<LateAnswer />
+
+So the answer to the first engineer is yes: a buyer can lose the seat while paying, and is then not charged. Another team might have decided to keep the seat for Ana, however long the provider takes. Either choice disappoints somebody. Since the choice is about how people are treated, it should be made by a person and written down.
+
+Now remove the sentence, with the switch in the figure. P2 still says that no money may be kept without a ticket, but no line says what to do when the answer arrives. Whoever writes the code, a programmer or an agent, reaches that moment and has to do something. Both of the likely inventions can break P2. The first can leave Ben paying for a seat that Ana now owns, and the second leaves Ana's £60 reserved for nothing.
+
+The drawing of seven boxes shows neither of them. And as long as the provider is quick, nobody finds out that the sentence is missing.
+
+## Each drawing answers its own questions
+
+The drawing at the start was asked questions it could not answer. That is no reason to do without drawings. A drawing is good at showing what is connected to what, and needs somebody to say which question it is for.
+
+The same system can be drawn in at least three ways. One shows who uses it and which outside companies it depends on. One shows the programs, the stores of data, and what passes between them. One shows the steps of a single purchase in order of time. Simon Brown's C4 model is built on the first two and two closer views of the code. In his words, different levels of zoom let you ["tell different stories to different audiences"](https://c4model.com/diagrams), and the first two are enough for most teams. He treats a drawing of steps in time as a supplement.
+
+Choose a question in the figure, and compare the three columns.
+
+<ThreeDrawings />
+
+Two rows stay empty. No drawing says how much load there is, or how old the seat map may be. The opening drawing looked complete because nothing in it marks what is missing. Those two answers have to be written in words and numbers.
+
+In practice this gives two small rules. Put the question a drawing answers in its title. And when a design depends on things happening in a certain order, draw that order, because boxes and arrows will not show it.
+
+## Write down what was turned down
+
+The second engineer asked why orders are not split. The document has an answer under "What was rejected", and that section does more than defend the author.
+
+A rejected option with a reason can be challenged. "We did not split orders, because 250 row writes a second fit on one machine" invites a reader to test the number, or to object that the database grows every year, and that replacing a failed machine means copying all of it. An option that is missing looks like one nobody thought of, and the reader has to ask.
+
+The best entry in that section is the one that nearly won. Balcony could charge everyone first and assign seats afterwards. Nobody would race for 14C, and no hold could run out. It was turned down because these seats differ in price and view, and buyers want to choose. For a standing show that reason disappears. Somebody planning one next year can take the idea from this page and knows why it is now allowed.
+
+Communities that build software in public have made this a rule. The guide for proposals to change the Python language wants [rejected ideas recorded with the reasons](https://peps.python.org/pep-0001/), partly to keep people from bringing up the same idea again. The form for proposals to the Rust language opens its section on drawbacks with the question ["Why should we *not* do this?"](https://github.com/rust-lang/rfcs/blob/master/0000-template.md), and has a section for unresolved questions.
+
+**Open questions** work in the same way. They tell a reader where the author is least sure, and that is where help is worth most. Balcony's document admits that nobody has tried the provider at 50 charges a second for ten minutes. Somebody reading it may have tried, or may ask what exactly is being counted. Stripe, for example, [counts requests](https://docs.stripe.com/rate-limits): by default 100 a second for a whole account, and 25 for most single operations. Each purchase here sends at least two, one to reserve the money and one to take it. If Balcony's 50 turned out to be requests, the checkout would finish 25 purchases a second, and the door would be twice too wide.
+
+### One decision on one page
+
+A design document describes a moment, and after the sale hardly anybody opens it. Some of its decisions live for years. In 2011 Michael Nygard described what happens to a newcomer who meets an old decision without its reason. They can [blindly accept it or blindly change it](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions), and both can do harm.
+
+He proposed a <Term id="decision-record">decision record</Term>: one or two pages for each important decision, kept beside the code, with a title, the context, the decision, its status and its consequences. If a decision is reversed, its record is kept and marked as superseded. Here is one for Balcony (illustrative):
+
+> **Orders are not split over several machines**
+>
+> *Status:* accepted.
+>
+> *Context:* On an ordinary evening orders make about 60 row writes a second at the peak. The big on-sale adds about 250 for a few minutes. One machine takes thousands. Many buyers of one seat want the same row, and splitting does not divide a row.
+>
+> *Decision:* All orders and seats stay in one database with one leader.
+>
+> *Consequences:* A purchase can be one transaction. Buyers of the same seat wait for each other at its row, and the door limits how many there are.
+>
+> *Look at this again if* the daily peak passes a tenth of what this machine is measured to take, or if replacing it takes longer than we can accept.
+
+The last line comes from <LessonLink id="comparing-options" />. It turns "we decided this once" into something a stranger can test.
+
+### When to leave it out
+
+Writing takes time. Jeff Bezos, whose company starts its meetings with everyone silently reading a six-page memo, wrote that a great one ["probably should take a week or more"](https://www.aboutamazon.com/news/company-news/2017-letter-to-shareholders). Ubl suggests 10 to 20 pages for a larger project and one to three for a small one, and says plainly that the work is overhead.
+
+So ask whether there is a real choice to explain. If a document says only "this is how we will build it", with no alternative that was seriously possible, Ubl's advice is to write the program instead. The same holds when a wrong choice can be undone in an afternoon. The on-sale is the opposite case: several designs were possible, it happens once, and half a million people are watching.
+
+How much good such documents do has hardly been measured. The case for them rests on the practice of companies that use them, and on the argument made here.
+
+## The same reasoning, said aloud
+
+A system design interview asks for this kind of design in conversation, in less than an hour. This lesson assumes 45 minutes. The reasoning is the same. It is said in a different order, and most of it is left out.
+
+This course divides such a conversation into five stages: *clarify* what is wanted, *estimate*, *sketch* the whole, *deepen* one or two parts, and *stress* the result by asking what happens when something fails. In the figure, each claim of the document that would come up moves to its moment in the conversation.
+
+<SaidAloud />
+
+Two things change. First, **much of the document is never said unless somebody asks.** Most rejected options wait for a question like "why not split the orders?" An answer that was worked out beforehand is ready in one sentence. Second, **risks move.** In the document they stand together at the end, where a reader can find them. In conversation each comes up beside the part it concerns: bots with the draw, the guess about buyers with the door.
+
+The five stages and their minutes are a simplification. Hello Interview, a company that sells preparation, [publishes a different division](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery): about 5 minutes for requirements, 2 for the main kinds of data, 5 for the interface, 10 to 15 for the overall design and 10 for going deeper, with an optional 5 for the flow of data. It calls early estimates "often unnecessary" and recommends calculating only what will directly influence the design. This lesson agrees with the test. In the on-sale, the estimate removes one part and sets the size of another. Most published descriptions of these interviews come from companies that sell preparation, and practice differs between employers.
+
+Common subjects of such conversations lead back to ideas from this course:
+
+| Subject | The idea it turns on | Lessons |
+|---|---|---|
+| Selling tickets | One contested row, holds, a door | <LessonLink id="concurrency">Two buyers, one seat</LessonLink>, <LessonLink id="workflows">workflows</LessonLink>, <LessonLink id="overload">overload</LessonLink> |
+| Taking payments | Unknown outcomes, one effect | <LessonLink id="idempotency">Retrying safely</LessonLink>, <LessonLink id="workflows">workflows</LessonLink> |
+| Limiting requests per client | Where the count is kept | <LessonLink id="overload">Overload</LessonLink> |
+| Short links | Far more reads than writes, ids without one shared counter | <LessonLink id="caching">Caching</LessonLink>, <LessonLink id="sharding">sharding</LessonLink> |
+| Notifications | Accepted is not done, duplicates | <LessonLink id="queues">Queues</LessonLink>, <LessonLink id="idempotency">retrying safely</LessonLink> |
+| News feed | Work when writing or when reading | <LessonLink id="design-feed">News feed</LessonLink> |
+| Chat | Open connections, order within a conversation | <LessonLink id="design-chat">Chat</LessonLink> |
+| File storage | Names apart from bytes, edits made offline | <LessonLink id="design-file-storage">File storage</LessonLink> |
+| Video | Large files near viewers, slow processing | <LessonLink id="cdn">CDN</LessonLink>, <LessonLink id="queues">queues</LessonLink> |
+| Matching riders and drivers | Searching by place, data that soon goes stale | <LessonLink id="indexes">Indexes</LessonLink>, <LessonLink id="consistency">consistency</LessonLink> |
+| Counting clicks | Late events, one hot counter | <LessonLink id="batch-stream">Batch and stream</LessonLink>, <LessonLink id="hot-spots">hot spots</LessonLink> |
+| A store spread over many machines | Placement, copies, majorities that overlap | <LessonLink id="replication">Replication</LessonLink>, <LessonLink id="consensus">consensus</LessonLink>, <LessonLink id="sharding">sharding</LessonLink> |
+| An assistant that answers from documents | Work measured in tokens, quality of answers | <LessonLink id="design-llm-assistant">LLM assistant</LessonLink> |
+
+<Note kind="key">
+
+To let others find the flaws in a design, give them something to compare it with. State what must be true before describing what will be built. Say which failure or goal each part is there for, what was turned down and why, and which numbers nobody has checked. Then follow one purchase and one failure through it, and write down every decision that no drawing shows.
+
+</Note>
+
+The two engineers now have their answers, and a particular line to point at when they disagree. But so far the document only says that no seat is sold twice, that no money is kept without a ticket and that the site stays usable. The system that will be built from it does not exist yet. Once it does, it may differ from the document in a way that nobody notices. <LessonLink id="verifying-designs">The next lesson</LessonLink> asks how anyone would know.
+
+(Statements about companies and their documents were last checked on 31 December 2026.)
+
+<Sources items={[
+  { title: 'Design Docs at Google', by: 'Malte Ubl', year: 2020, url: 'https://www.industrialempathy.com/posts/design-docs-at-google/', note: 'The usual parts, what a non-goal is, why alternatives matter, length, and when not to write one.' },
+  { title: 'Documenting Architecture Decisions', by: 'Michael Nygard', year: 2011, url: 'https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions', note: 'The decision record, written as one.' },
+  { title: 'Diagrams', by: 'Simon Brown, the C4 model', url: 'https://c4model.com/diagrams', note: 'Levels of zoom, and supporting drawings such as steps in time.' },
+  { title: 'PEP 1: PEP Purpose and Guidelines', by: 'Python Enhancement Proposals', url: 'https://peps.python.org/pep-0001/', note: 'What a proposal must contain, with sections for rejected ideas and open issues.' },
+  { title: 'RFC template', by: 'The Rust project', url: 'https://github.com/rust-lang/rfcs/blob/master/0000-template.md', note: 'A form whose questions make a proposer argue against the proposal.' },
+  { title: '2017 Letter to Shareholders', by: 'Jeff Bezos, Amazon', year: 2018, url: 'https://www.aboutamazon.com/news/company-news/2017-letter-to-shareholders', note: 'The six-page memo, and how long a good one takes.' },
+  { title: 'Ticketmaster President’s Queue Comments Open New Transparency Questions', by: 'TicketNews', year: 2026, url: 'https://www.ticketnews.com/2026/05/ticketmaster-presidents-queue-comments-open-new-transparency-questions-over-ticket-sales-process/', note: 'An unstated rule for who goes first, and what people assumed.' },
+  { title: 'Rate limits', by: 'Stripe documentation', url: 'https://docs.stripe.com/rate-limits', note: 'Default limits, counted in requests. Larger ones can be requested.' },
+  { title: 'Delivery Framework', by: 'Hello Interview', url: 'https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery', note: 'One publisher’s stages and minutes for an interview. The company sells preparation.' },
+]} />

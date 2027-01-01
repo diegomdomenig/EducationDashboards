@@ -18,6 +18,13 @@ Open on a drawing. It shows the finished on-sale design as seven boxes and arrow
 
 ## Shared sheet for 8.2, 8.3 and 8.4 (use these numbers and names unchanged)
 
+**Corrections from the written lessons (these override the numbers below and elsewhere in this outline; 8.3 and 8.4 should use them).** They follow `overload` as written.
+- Everyone let in at once: about 33,000 requests/s and about 1,700 busy cores (500,000 / 300 s × 1 core-second), on top of 575. That is about 2,240 against 896, and about 3,450 cores would be needed at 65% busy. The older 28,000, 1,390, 1,965 and 3,020 were an average over six minutes.
+- The 50 charges/s are the payment provider's agreed limit, never tried at that rate. The open question is whether the provider really manages it.
+- The last seat is paid for about 12 minutes after sales open: the first visits take 5 minutes, then 400 s of payments. At 100/s the door has let in 40,000 after 400 s, and it stays open until holds and payments cover every seat.
+- Names as printed in the lesson: promises P1 and P2, target C3. Also in the document: a uniqueness rule in the database beneath the hold, and "the seat is sold only if the hold is still this buyer's; if not, the buyer loses the seat and is not charged".
+- Figure 2 was replaced: `overload` already lets the reader widen the door. The new one shows how wrong each guess may be before its conclusion changes.
+
 All Balcony numbers are **illustrative**. They agree with `overload` sections 2 and 4 (load, admission) and `workflows` sections 3 and 5 (order of steps, hold). If those outlines change, change this sheet.
 
 | Quantity | Value | Basis |
