@@ -68,15 +68,24 @@ Almost certainly not. About 83 purchases pass through the group in that hour. Th
 
 </Check>
 
-Waiting for the first failure is not enough either, because some purchases always fail. Take the worst ordinary rate that Balcony's target still allows, 1 in 1,000. (On the afternoon of the last lesson it was far lower.) Then 2,500 purchases contain about 2.5 failures without any fault. The new version adds 5. Is that a signal? An ordinary count of 2.5 varies by chance by roughly its square root, about 1.6, and 5 is three times that. This is about the smallest difference on which a program should act. A looser rule would stop good releases all the time, especially if the program looks every minute and so gives chance many opportunities.
+Waiting for the first failure is not enough either, because some purchases always fail. Take the worst ordinary rate that Balcony's target still allows, 1 in 1,000. (On the afternoon of the last lesson it was far lower.) The number of these ordinary failures varies by chance, by roughly its square root. A program should act only when the new version has added about three times that variation. A looser rule would stop good releases all the time, especially if the program looks every minute and so gives chance many opportunities.
 
-So the fault shows after about 2,500 purchases. At 139 a minute that is 18 minutes of Balcony's whole traffic. A 10% group needs 3 hours to see as many, and a 1% group 30.
+The table applies the rule to the fault of 1 purchase in 500 and to one that is ten times rarer. The program may act in the second row and in the fourth.
 
-Now make the fault ten times rarer, 1 purchase in 5,000. After 25,000 purchases it has added 5 failures to an ordinary 25, and 25 varies by about 5 anyway. After 225,000 there are 225 ordinary failures, which vary by about 15, and the fault has added 45. That is three times the variation, as before. With a 10% group it takes 11 days.
+| Fault | Purchases | Ordinary failures | Their chance variation | Added by the fault |
+|---|---|---|---|---|
+| 1 in 500 | 1,000 | 1 | 1 | 2 |
+| 1 in 500 | 2,500 | 2.5 | 1.6 | 5 |
+| 1 in 5,000 | 25,000 | 25 | 5 | 5 |
+| 1 in 5,000 | 225,000 | 225 | 15 | 45 |
+
+So the fault of 1 in 500 shows after about 2,500 purchases. At 139 a minute that is 18 minutes of Balcony's whole traffic. A 10% group needs 3 hours to see as many, and a 1% group 30.
+
+The fault of 1 in 5,000 has also added 5 failures after 25,000 purchases, but there the ordinary count varies by as much. It shows only after 225,000. With a 10% group that takes 11 days.
 
 The wait grew 90 times for a fault ten times rarer. The extra failures grow with the number of purchases, and the chance variation only with its square root. So once a fault is rarer than the ordinary failures, **one that is ten times rarer takes a hundred times as long to see**.
 
-The figure starts with a 10% group. Find the two cases above, 1 in 500 at 3 hours and 1 in 5,000 at 11 days. Then make the group smaller and see which faults a stage of one hour can still show. (The calculation takes the ordinary rate as known. It has to be measured on the unchanged servers, and when these are only half of all, a rare fault can take up to twice as long as shown.)
+The figure starts with a 10% group. Find the two cases above, 1 in 500 at 3 hours and 1 in 5,000 at 11 days. Then make the group smaller and see which faults a stage of one hour can still show. (The calculation also asks for at least five added failures, and it takes the ordinary rate as known. That rate has to be measured on the unchanged servers, and when these are only half of all, a rare fault can take up to twice as long as shown.)
 
 <UntilItShows />
 
@@ -132,7 +141,7 @@ On 12 June such a rule was added, with some fields left blank by mistake. Rules 
 
 [Google's report](https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW) is open about what was missing. The new code had no flag, so it could not be turned on in one region at a time. It did have an emergency switch that turned it off. The cause was found within 10 minutes, and the switch had been thrown everywhere within 40. In the largest regions all the restarting programs then overloaded the database that they read from, the kind of loop described in <LessonLink id="retry-storms" />, and one region took up to 2 hours and 40 minutes.
 
-The stages had tested the code without the data that made it fail. The code went through them, and the data did not.
+The stages had tested the code without the data that made it fail.
 
 ### Three more changes that were not programs
 
@@ -232,7 +241,7 @@ This completes the section on failure. The map shows its additions. Hardly any o
 
 <EndOfSectionSix />
 
-Balcony can now live with a slow provider, a crowd, a lost building, deleted orders and a bad release. Fifteen people built it. A year later there are eighty engineers, with agents writing much of the code. Each of their releases goes through the stages safely, and they queue for the same stages, because every change touches the same program. <LessonLink id="boundaries-services">The next lesson</LessonLink> asks where that program should be divided.
+Balcony can now live with a slow provider, a crowd, a lost building, deleted orders and a bad release. Fifteen people built it. A year later there are eighty engineers, with agents writing much of the code. Each of their releases goes through the stages safely, and they queue for the same stages, because every change touches the same program. Before the engineers can work side by side, somebody has to decide <LessonLink id="boundaries-services">where that program should be divided</LessonLink>.
 
 <Sources items={[
   { title: 'Canarying Releases', by: 'The Site Reliability Workbook, Google', year: 2018, url: 'https://sre.google/workbook/canarying-releases/', note: 'Why a comparison with the past is risky, how to choose the group and the measures, and the same sum of people and time.' },

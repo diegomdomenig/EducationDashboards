@@ -6,9 +6,9 @@ import { EndOfSectionFive } from './figures/EndOfSectionFive'
 
 Ana has paid £60 for seat 14C, and Ben has the ticket.
 
-Until now Balcony held a seat from the moment the buyer pressed "Pay" (<LessonLink id="queues" />). Buyers lost seats while they were still typing in their card details, so the hold now begins when the seat is chosen and lasts ten minutes. The purchase gets its row in the database at the same moment. Pressing "Pay" saves the payment job.
+When Ana chose 14C, the seat was held for her for ten minutes. She pressed "Pay" near the end of them, and the server handling her purchase stopped. A worker took over, asked the payment provider again with the same key, and learned that her £60 had been taken, once. By then the ten minutes were over. The seat had gone back on sale and Ben had bought it. So the worker's next step, making Ana's ticket, was refused, and rightly: a seat is sold once.
 
-Ana chose 14C and pressed "Pay" near the end of her ten minutes, and the server handling her purchase stopped. A worker took over, asked the payment provider again with the same key, and learned that her £60 had been taken, once. By then the ten minutes were over. The seat had gone back on sale and Ben had bought it. So the worker's next step, making Ana's ticket, was refused, and rightly: a seat is sold once.
+The ten minutes are new. In <LessonLink id="queues" /> the hold began when the buyer pressed "Pay", and buyers lost seats while they were still typing in their card details. So it now begins when the seat is chosen, and the purchase gets its row in the database at the same moment. Pressing "Pay" saves the payment job.
 
 The hold ended when it should. The charge was made exactly once. The seat has one owner. Trying again cannot help, because the last step will be refused every time. Last night's report counts 100 purchases like this one, with a charge and no ticket, among 200,000. (Balcony's numbers are illustrative throughout.) The comparison with the provider's list, from <LessonLink id="idempotency" />, does not find them. Both lists say that Ana paid £60. What is missing is a ticket, and the provider knows nothing about tickets.
 
@@ -206,7 +206,7 @@ The limits in the table make such purchases visible. A small program, often call
 
 <TooOld />
 
-A tight limit raises an alarm about purchases that were only slow, and people learn to ignore it. A loose one is quiet while buyers wait for days. No setting separates the two perfectly. A stuck purchase that began a minute ago looks like any other, and now and then a healthy one takes longer than its limit. The states help, though. Nine minutes in `held` is somebody looking for a credit card. Nine minutes in `sold` is a payment that should have been taken within seconds. One limit for the whole purchase could not make that distinction.
+A tight limit raises an alarm about purchases that were only slow, and people learn to ignore it. A loose one is quiet while buyers wait for days. No setting separates the two perfectly. A stuck purchase that began a minute ago looks like any other, and now and then a healthy one takes longer than its limit. The states help, though. Nine minutes in `held` is somebody looking for a credit card. Nine minutes in `sold` is a payment that should have been taken within seconds.
 
 **When is none of this needed?** If all the steps are in one database, use a transaction. It hides the halfway states, undoes them for nothing and needs no sweeper. Balcony's step 3 is such a transaction. Splitting it into two steps would only add a state in which the seat is sold and no ticket exists.
 
@@ -226,13 +226,13 @@ When no transaction covers a job, store how far it has come. Put the steps that 
 
 ## Balcony at the end of this section
 
-This section began with a buyer looking at a spinner because an email was slow. The map shows what has been added since. The strong lines are what the buyer still waits for.
+This section began with a buyer looking at a spinner because an email was slow. The map shows what has been added since. The search index is older, and is drawn now because the event log feeds it. The strong lines are what the buyer still waits for.
 
 <EndOfSectionFive />
 
 Break the workers, the log, the search index and the reports, one after another. Tickets arrive late, search fails, totals stop, and seats go on being sold. Of the new parts, the coordinator is the only one that the buyer waits for, and it is code that runs on Balcony's own servers. Then break the payment provider. Apart from Balcony's own servers and the orders database, it is the one part that every purchase still has to wait for, and Balcony does not run it.
 
-A provider that refuses every request at least does so quickly. One that answers, correctly, after ten seconds instead of a tenth of a second is another matter. <LessonLink id="timeouts">The next lesson</LessonLink> begins there.
+A provider that refuses every request at least does so quickly. One that answers, correctly, after ten seconds instead of a tenth of a second is another matter. <LessonLink id="timeouts">Even pages that never call it</LessonLink> can then become slow.
 
 <Sources items={[
   { title: 'Sagas', by: 'Hector Garcia-Molina and Kenneth Salem', year: 1987, url: 'https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf', note: 'Compensation, the airline example, backward and forward recovery, and when to call a person.' },

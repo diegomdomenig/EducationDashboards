@@ -4,7 +4,7 @@ const sections: Section[] = [
   {
     "id": "foundations",
     "title": "Foundations",
-    "summary": "Gives the vocabulary of requests, time, quantity and requirements in which every later failure is measured.",
+    "summary": "What happens between a click and a page, and how to put numbers on time, traffic and requirements.",
     "lessons": [
       {
         "id": "request-path",
@@ -45,7 +45,7 @@ const sections: Section[] = [
   {
     "id": "data-one-machine",
     "title": "Data on one machine",
-    "summary": "Shows the strong guarantees one machine gives cheaply, so the reader knows what Section 4 will lose.",
+    "summary": "How a single database keeps facts consistent, finds them quickly, survives a crash and settles two buyers wanting one seat.",
     "lessons": [
       {
         "id": "data-models",
@@ -99,7 +99,7 @@ const sections: Section[] = [
   {
     "id": "more-load",
     "title": "Handling more load",
-    "summary": "Explains why systems slow down before they are full, then adds capacity and removes work while keeping one database.",
+    "summary": "Why a system slows down before it is full, and how more servers, stored copies and nearby copies carry the load.",
     "lessons": [
       {
         "id": "queueing",
@@ -159,7 +159,7 @@ const sections: Section[] = [
   {
     "id": "data-many-machines",
     "title": "Data on many machines",
-    "summary": "Copies data to survive failure, splits only the data that outgrows one leader, and shows what each step costs in guarantees.",
+    "summary": "What is gained and lost when data is copied to several machines or divided between them, and how machines agree when some are missing.",
     "lessons": [
       {
         "id": "replication",
@@ -247,7 +247,7 @@ const sections: Section[] = [
   {
     "id": "later-work",
     "title": "Work that happens later",
-    "summary": "Takes work out of the request, which makes the system faster and more tolerant but makes \"done\" harder to define.",
+    "summary": "How work leaves the request and still gets done exactly as intended, across queues, events and outside systems.",
     "lessons": [
       {
         "id": "queues",
@@ -317,7 +317,7 @@ const sections: Section[] = [
   {
     "id": "surviving-failure",
     "title": "Surviving failure",
-    "summary": "Shows how a system's own reactions multiply small faults, and how to limit, absorb, recover from and measure failure.",
+    "summary": "How small faults grow into outages, and how to contain them, recover from them and release changes without causing them.",
     "lessons": [
       {
         "id": "timeouts",
@@ -410,7 +410,7 @@ const sections: Section[] = [
   {
     "id": "structuring-software",
     "title": "Structuring software",
-    "summary": "Covers how a system survives change, growth in people and misuse, now that the price of a network boundary is known.",
+    "summary": "Where to divide a program, what an interface promises, how to replace parts in use, and who may do what.",
     "lessons": [
       {
         "id": "boundaries-services",
@@ -482,7 +482,7 @@ const sections: Section[] = [
   {
     "id": "decisions",
     "title": "Making and defending decisions",
-    "summary": "Teaches how to choose between designs, write one down, test its claims, and judge one that an agent wrote.",
+    "summary": "How to choose between designs, explain one, test its claims, and review one that an agent wrote.",
     "lessons": [
       {
         "id": "comparing-options",
@@ -555,7 +555,7 @@ const sections: Section[] = [
   {
     "id": "full-designs",
     "title": "Full designs",
-    "summary": "Applies the whole method to five unfamiliar systems, each starting from a plausible agent draft with one real flaw.",
+    "summary": "The whole method applied to five new systems, each starting from an agent's plausible draft with one real flaw.",
     "lessons": [
       {
         "id": "design-file-storage",

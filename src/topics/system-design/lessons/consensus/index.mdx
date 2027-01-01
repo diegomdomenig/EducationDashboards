@@ -3,13 +3,15 @@ import { TwoLeaders } from './figures/TwoLeaders'
 import { SmallerSide } from './figures/SmallerSide'
 import { NearestMajority } from './figures/NearestMajority'
 
-A referee hands out leadership numbers. It gave 7 to N1 and later 8 to N2, and since nobody else hands out numbers, no two machines ever got the same one. Then the referee goes silent. The next time a leader dies, nobody can appoint another.
+In <LessonLink id="failover" />, a referee handed out leadership numbers. It gave 7 to N1 and later 8 to N2. Whoever receives a leader's writes refuses them if their number is lower than the highest one seen so far. This is safe because all the numbers come from one referee, so no two leaders ever have the same one. But if that referee goes silent, nobody can appoint the next leader.
 
-So Balcony adds a second referee as a spare. One night the network splits. One referee and N2 are on one side, the other referee and N3 on the other. N1, by now a follower, can still be reached from both.
+So Balcony adds a second referee as a spare. The two keep each other informed. If one hears nothing from the other, it takes over and works alone.
 
-Each referee hears nothing from its partner, concludes that it is dead, and takes over its work. It cannot know whether the partner appointed somebody in the last moment, so to be safe it starts a new leadership with the next number. The first referee renews N2 as number 9. The second cannot reach N2, so it gives number 9 to N3.
+Then a network cable breaks. On one side are the first referee and N1. On the other side are the second referee and N3. N2, which leads with number 8, can still be reached from both sides, so sales go on. But the referees no longer hear each other. Each concludes that its partner is dead, and that it alone now hands out the numbers.
 
-There are two leaders again, and this time both hold a valid number. Either one needs only N1's copy to confirm an order. N1 cannot turn either of them away, because neither number is lower than the other. The spare has brought back the very fault that <LessonLink id="failover">fencing</LessonLink> was meant to remove.
+Later that night N2 freezes, and a new leader is needed. Both referees now act. The last number that both of them know is 8, so each adds one, and each arrives at 9. The first referee gives number 9 to N1, the only working database machine it can reach. The second gives number 9 to N3, for the same reason.
+
+When N2 wakes, there are two leaders, and both hold number 9. Balcony's rule lets a leader confirm an order once one other machine has stored it, and each of the two can reach N2. N2 refuses only numbers lower than 9, so it turns neither of them away. N1 can sell seat 14C to Ana while N3 sells it to Ben. The spare has brought back the very fault that fencing was meant to remove.
 
 What Balcony needs is a group of referees that hands out each number at most once. It has to keep doing so while members crash, freeze or lose contact, and although nobody can tell which of these has happened. This lesson shows how that can be done, what it costs, and what it still leaves to people.
 
@@ -189,7 +191,7 @@ Balcony's orders sit on N1, N2 and N3, in three buildings of one area. The rule 
 
 Orders are more than the few small facts described above, and they still pass the test. There are only about 12 a second at peak, the three machines are close together, and losing a confirmed order can mean a seat sold twice. The uniqueness constraint still decides who gets a seat. The majority makes sure that the decision survives the machine that made it.
 
-Now two of the three also elect the leader, so no separate referee is needed. Any two that do so include one that has every confirmed order, and it will not vote for a candidate that lacks one. One machine or one building can be lost. If N1 is cut off, it can confirm nothing, and the other two carry on without it. If two are lost, sales stop until one of them returns. For seats, stopping is the right failure.
+Now two of the three also elect the leader, so no separate referee is needed. Any two that do so include one that has every confirmed order, and it will not vote for a candidate that lacks one. One machine or one building can be lost. If N1 is cut off, it can confirm nothing, and the other two carry on without it. If two are lost, sales stop until one of them returns.
 
 <Note kind="key">
 
@@ -199,7 +201,7 @@ Let every decision need a majority. Any two majorities share a member, so no two
 
 Balcony can now lose its leader at 03:12 without waking anyone and without selling a seat twice. Every write still goes through that one leader. For orders this is no strain: they make about 60 row writes a second at peak.
 
-Then the organizers ask for something new, a record of what every visitor looks at on every seat map. That is about 17,000 records a second on average (an illustrative number, like all of Balcony's), and none of the last four lessons helps with it. Followers add copies and readers. They add no room for writes. <LessonLink id="sharding">The next lesson</LessonLink> asks when data has to be divided.
+Then the organizers ask for something new, a record of what every visitor looks at on every seat map. That is about 17,000 records a second on average (an illustrative number, like all of Balcony's), and none of the last four lessons helps with it. Followers add copies and readers. They add no room for writes. At some size one leader is no longer enough, and the data has to be <LessonLink id="sharding">divided over several</LessonLink>.
 
 <Sources items={[
   { title: 'In Search of an Understandable Consensus Algorithm (extended version)', by: 'Ongaro and Ousterhout', year: 2014, url: 'https://raft.github.io/raft.pdf', note: 'Raft. Section 5 has the rules used here, and section 9 the student study and the election times.' },

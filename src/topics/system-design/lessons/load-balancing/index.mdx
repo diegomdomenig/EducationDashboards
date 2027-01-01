@@ -19,7 +19,7 @@ It does not take a fault this large. A server that is 60% busy is full once each
 
 Requests differ as well as servers. At Google, in many services, the most expensive requests need [a thousand times the processor time](https://sre.google/sre-book/load-balancing-datacenter/) of the cheapest, or more. Dealing out equal numbers of those does not deal out equal work. Google used turns for years as its most common method, and found that the busiest copy of a program could use up to twice as much processor time as the least busy. Capacity has to be bought for the busiest copy, so much of the rest stands unused.
 
-Turns are a reasonable choice when servers are alike, requests are alike and there is plenty of headroom. The rule fails when one of those stops being true, and it has no way to notice.
+Turns are a reasonable choice when servers are alike, requests are alike and there is plenty of headroom.
 
 ## Separate lines waste capacity that one line would use
 
@@ -189,7 +189,7 @@ A balancer imitates one shared line using what it knows about its servers. Reque
 
 </Note>
 
-Servers can now be added, replaced and lost, and visitors hardly notice. Behind them there is still one database. Every server asks it the same things all day: who is logged in, what is this event, how many seats are left. <LessonLink id="caching">The next lesson</LessonLink> asks how many of those questions need to reach it.
+Servers can now be added, replaced and lost, and visitors hardly notice. Behind them there is still one database. Every server asks it the same things all day: who is logged in, what is this event, how many seats are left. At peak that is more than a thousand questions a second, and <LessonLink id="caching">most of them need not reach the database at all</LessonLink>.
 
 <Sources items={[
   { title: 'Load Balancing in the Datacenter', by: 'Alejandro Forero Cuervo, in Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/load-balancing-datacenter/', note: 'From turns to least loaded to weighted turns, with what went wrong at each stage.' },

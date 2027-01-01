@@ -74,7 +74,7 @@ Changing a few bytes in place usually costs one block, 4 MB in place of 18, or t
 
 How much is gained depends on the files. A file compressed as one stream, such as a `.tar.gz` archive, can change everywhere after the point of a small edit, and then no way of cutting helps. A `.pptx` is a package whose parts are [compressed one by one](https://en.wikipedia.org/wiki/ZIP_(file_format)). After a small edit most parts are the same as before, though they may have moved. Fixed cuts handle that badly, and cuts chosen from the contents handle it well.
 
-One more consequence follows. If two people store the same video, its blocks have the same names and need to be kept only once. This is <Term id="deduplication">deduplication</Term>. It saves space and can give away a secret: if the service says "I already have that block" when only a stranger has stored it, you have learned that somebody owns the file. In 2011 researchers showed worse. Against services that took a correct hash as proof of possession, [knowing the hash was enough to download the file](https://eprint.iacr.org/2011/207). So the question "which are missing?" is answered only from the blocks that this person may already read (<LessonLink id="login-permissions" />). A video that a stranger has already stored is then uploaded again in full, and storage still keeps it once. The space is saved and the sending is not.
+One more consequence follows. If two people store the same video, its blocks have the same names and need to be kept only once. This is <Term id="deduplication">deduplication</Term>. It saves space and can give away a secret: if the service says "I already have that block" when only a stranger has stored it, you have learned that somebody owns the file. In 2011 researchers showed worse. Against services that took a correct hash as proof of possession, [knowing the hash was enough to download the file](https://eprint.iacr.org/2011/207). So the question "which are missing?" is answered only from the blocks that this person may already read (<LessonLink id="login-permissions" />). A video that a stranger has already stored is then uploaded again in full, and storage still keeps it once.
 
 ## Bytes first, then the name
 
@@ -239,7 +239,7 @@ That is how people really have lost files. In April 2014 Jan Čurn used Dropbox'
 
 Against such losses the only protection is time. Deletions wait before they become final (<Term id="soft-delete">delayed deletion</Term>), and somebody is told about unusual ones. Inside Dropbox's storage a deleted group of blocks first goes to a "trash" area. A separate program checks that every block in it was really meant to go, and then it [stays another day](https://dropbox.tech/infrastructure/pocket-watch), in case that program has a fault of its own.
 
-So there are three protections against three kinds of loss. Spreading covers disks that die, checking covers disks that lie, and slow deletion covers mistakes. None can stand in for another.
+So there are three protections against three kinds of loss. Spreading covers disks that die, checking covers disks that lie, and slow deletion covers mistakes.
 
 ## The design, with one order reversed
 
@@ -274,7 +274,7 @@ When a save spans two systems, decide which half-finished state you can live wit
 
 </Note>
 
-In this design, every change has few readers: the owner's other devices, or the members of a shared folder. Telling them is hardly any work, and nobody has asked when to do it. The next system has the same step and a very different number. One person posts a photo, and twenty million people should see it. <LessonLink id="design-feed">The next lesson</LessonLink> asks whether to do that work when she posts or when they look.
+In this design, every change has few readers: the owner's other devices, or the members of a shared folder. Telling them is hardly any work, and nobody has asked when to do it. The next system has the same step and a very different number. One person posts a photo, and twenty million people should see it. A <LessonLink id="design-feed">news feed</LessonLink> has to settle whether that work is done when she posts or when they look.
 
 <Sources items={[
   { title: 'Streaming File Synchronization', by: 'Nipunn Koorapati, Dropbox', year: 2014, url: 'https://dropbox.tech/infrastructure/streaming-file-synchronization', note: 'Blocks named by hash, the journal, “need blocks” and positions, with diagrams. The best short account of a real design.' },

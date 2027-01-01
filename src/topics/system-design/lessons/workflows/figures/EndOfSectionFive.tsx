@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button, Figure, useWidth } from '@/ui'
-import { BalconyMap, BuyersPage, MapReadout, RecapPanel, type BuyersPageProps, type Recap } from '../../../shared/map/map'
+import { BalconyMap, BuyersPage, MapReadout, RecapPanel, stageInfo, type BuyersPageProps, type Recap } from '../../../shared/map/map'
 
 type MapProps = React.ComponentProps<typeof BalconyMap>
 type Row = NonNullable<BuyersPageProps['actions']>[number]
@@ -10,9 +10,11 @@ const recaps: Record<string, Recap> = {
   workers: { broke: 'A slow email company kept every buyer waiting.', added: 'Programs that work after the reply.', problem: 'A backlog is out of sight unless its age is watched.' },
   relay: { broke: 'A server could crash between saving an order and telling the others.', added: 'A program that forwards the outbox until each event is accepted.', problem: 'It can send the same event twice.' },
   log: { broke: 'Several systems each need every order, in the same sequence.', added: 'A list of events that keeps its entries after they are read.', problem: 'What is written there is hard to take back.' },
-  search: { broke: 'Misspelled names found nothing.', added: 'A separate copy made for searching.', problem: 'It is slightly old and must be possible to rebuild.' },
+  search: { broke: 'A message lost or overtaken on its way could leave it wrong for good.', added: 'The engine is older than this section. Now it reads its changes from the event log.', problem: 'It is slightly old and must be possible to rebuild.' },
   reports: { broke: 'Large sums read the same database that sells the tickets.', added: 'Totals kept in tables of their own.', problem: 'Totals change as late events arrive.' },
 }
+/** The search engine was there before; only its supply is new, so it is not coloured as added. */
+const ADDED = stageInfo(5).added.filter(k => k !== 'search')
 const others: Record<string, string> = { payment: 'A company outside Balcony. Every buyer waits for its answer.', email: 'A service outside Balcony. No buyer waits for it any more.', servers: '56 servers, unchanged in this section.' }
 const row = (label: string, state: Row['state'] = 'works', note?: string): Row => ({ label, state, note })
 const acts = (sell: Row = row('Buying a seat'), ticket: Row = row('Ticket and email'), search: Row = row('Search')): BuyersPageProps['actions'] => [sell, ticket, search]
@@ -37,11 +39,11 @@ export function EndOfSectionFive() {
   const [id, setId] = useState<string | null>('coordinator'), [broken, setBroken] = useState(false), part = id?.split(/[./]/)[0] ?? '', f = broken ? FAULTS[part] : undefined, cuts = broken ? CUTS[part] ?? [] : []
   const flows: MapProps['flows'] = { 'servers>payment': { state: 'off' }, ...Object.fromEntries(PATH.map(l => [l, { state: 'strong' as const, label: l === 'coordinator>payment' && !small ? 'reserve' : undefined }])), ...Object.fromEntries(cuts.filter(l => !small || PATH.includes(l)).map(l => [l, { state: 'cut' as const }])) }
   return <Figure title="Balcony after Section 5: what the buyer waits for, and what comes later" illustrative
-    caption="Select a coloured part to see why it was added, then break it. Compare the workers with the payment provider.">
-    <div ref={ref}><BalconyMap stage={5} label="Balcony after Section 5, with a coordinator, workers, a relay, an event log, a search index and reporting tables" selected={id} onSelect={k => { setId(k); setBroken(false) }} states={f?.states ?? {}} flows={flows} /></div>
+    caption="Select a coloured part to see why it was added, or the search index to see what changed, then break it. Compare the workers with the payment provider.">
+    <div ref={ref}><BalconyMap stage={5} added={ADDED} label="Balcony after Section 5, with a coordinator, workers, a relay, an event log, a search index and reporting tables" selected={id} onSelect={k => { setId(k); setBroken(false) }} states={f?.states ?? {}} flows={flows} /></div>
     <MapReadout>
       <BuyersPage {...(f?.page ?? { actions: acts() })} title="What a buyer sees" />
-      <RecapPanel stage={5} recaps={recaps} selected={part || null} empty={others[part] ?? 'This section did not change it.'}>
+      <RecapPanel stage={5} recaps={recaps} selected={part || null} labels={part === 'search' ? { added: 'What changed' } : undefined} empty={others[part] ?? 'This section did not change it.'}>
         {FAULTS[part] && <Button aria-pressed={broken} onClick={() => setBroken(!broken)}>{broken ? 'Restore' : part === 'db' ? 'Lose the leader' : 'Break this'}</Button>}
         <p className="wf-says" aria-live="polite">{f?.says ?? ' '}</p>
       </RecapPanel>

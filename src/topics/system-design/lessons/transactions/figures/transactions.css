@@ -1,6 +1,7 @@
 /* WaysToEnd */
 .tx-ways { font-family: var(--sans); font-size: 14px; }
 .tx-ways .bad { color: var(--bad); }
+.tx-band { overflow-x: clip; }
 .tx-band + .tx-band { margin-top: 26px; }
 .tx-band-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; } .tx-band-head > b { font-size: 15.5px; font-weight: 650; }
 .tx-count { color: var(--ink-2); font-size: 14px; } .tx-count b { font-weight: 650; color: var(--ink); } .tx-count b.bad { color: var(--bad); }

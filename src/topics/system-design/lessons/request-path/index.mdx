@@ -60,7 +60,7 @@ Once the purchase has been sent, any of four messages can be lost: the request, 
 
 One moment separates the free seats from the sold ones: the database saving. If the break keeps the purchase from ever reaching that moment, there is no sale. If the break comes later, there is a sale that somebody has not heard about.
 
-What counts is whether the purchase gets there, and not when somebody stops waiting. A message can also be merely slow. The server gives up, Ana sees the error, and a second later the database saves. Her screen shows none of this.
+What counts is whether the purchase gets there, and not when somebody stops waiting. A message can also be merely slow. The server gives up, Ana sees the error, and a second later the database saves.
 
 ## Only the program that did the work can settle it
 
@@ -124,7 +124,7 @@ Balcony's machines are in London, close to its buyers, and will stay there. Supp
 
 <PageTime />
 
-What counts is the number of trips multiplied by the length of each. With both machines in Virginia and 20 calls, the page takes 354 ms. Moving the server to London shortens three trips from 78 ms to 7 ms, which saves 213 ms. It also lengthens twenty database trips from 0.5 ms to 78 ms, which adds 1,550 ms. The page now takes 1,691 ms, almost five times as long.
+What counts is the number of trips multiplied by the length of each. With both machines in Virginia and 20 calls, the page takes 354 ms. Moving the server to London shortens three trips from 78 ms to 7 ms, which saves 213 ms. (A trip inside one building takes half a millisecond, but a buyer near the server is still some distance and several networks away from it. The 7 ms were measured between London and Cardiff.) The move also lengthens twenty database trips from 0.5 ms to 78 ms, which adds 1,550 ms. The page now takes 1,691 ms, almost five times as long.
 
 With a single call only one trip gets longer, and the same move helps: 307 ms becomes 171 ms. So before moving machines, or making the program faster, count the trips. Asking the database one larger question in place of twenty small ones is often a cheaper repair than moving a machine.
 

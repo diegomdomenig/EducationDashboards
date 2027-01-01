@@ -135,7 +135,9 @@ In the next figure both designs already hold 4,096 entries, and the same 1,024 n
 
 <TwoSurfaces />
 
-The figure opens after 960 new entries. The B-tree has written 967 pages in 759 separate places, because almost every new entry lands on a different page. The LSM has written 108 pages as 18 unbroken files. It pays when it reads: a search may have to try seven files, where the B-tree reads one page. (Only reads from disk are counted. The upper levels of the tree are assumed to be in memory, as they normally are in <LessonLink id="indexes" />, and so is a small guide to each sorted file.) At 1,024 entries a merge brings the seven files down to two, and the extra writing raises the LSM's count to 192 pages.
+The figure opens after 960 new entries. The B-tree has written 967 pages in 759 separate places, because almost every new entry lands on a different page. The LSM has written 108 pages as 18 unbroken files. The 960 entries made 15 small files of 4 pages each. Every time four small files had gathered, they were merged into one of 16 pages, which has happened three times. That is 15 + 3 = 18 files, and 60 + 48 = 108 pages.
+
+The LSM pays when it reads. The merged files replaced twelve of the small ones, so what is left to search is the large older file, the three merged files and the three newest small ones. A search may have to try all seven, where the B-tree reads one page. (Only reads from disk are counted. The upper levels of the tree are assumed to be in memory, as they normally are in <LessonLink id="indexes" />, and so is a small guide to each sorted file.) At 1,024 entries the next small file sets off two merges in a row: four small files become one of 16 pages, and the four files of 16 pages then become one of 64. That leaves two files to search, and the extra writing raises the LSM's count to 192 pages.
 
 Merging is not free either. Every merge writes old entries again, so one entry is written several times during its life. In the figure it is three times by the end. In a large database that merges eagerly, to leave fewer files to search, it can be far more: the RocksDB guide works through 500 GB and arrives at [about 33 bytes written for each byte stored](https://github.com/meta/rocksdb/wiki/RocksDB-Tuning-Guide).
 
@@ -155,7 +157,7 @@ As a rough rule, a B-tree suits data that is read more than it is written, or lo
 
 ## One change is safe, and a purchase is several
 
-Any single change now survives a crash whole. But when Ana buys 14C and 14D together, the database stores an order, two tickets and two seats marked as sold. That is five changes, each with its own commit record and each perfectly safe. The server can still stop between the third and the fourth. <LessonLink id="transactions">The next lesson</LessonLink> begins there.
+Any single change now survives a crash whole. But when Ana buys 14C and 14D together, the database stores an order, two tickets and two seats marked as sold. That is five changes, each with its own commit record and each perfectly safe. The server can still stop between the third and the fourth, and the database would then hold <LessonLink id="transactions">half a purchase</LessonLink>.
 
 <Sources items={[
   { title: 'Write-Ahead Logging', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/wal-intro.html', note: 'The rule and its benefits on one page.' },

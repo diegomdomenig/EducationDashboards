@@ -84,7 +84,7 @@ So consider three things Balcony could do with the machines it has.
 
 **Refuse requests at random.** The line stays short, and the requests that get through are answered quickly. Everyone who is refused tries again until it works. So half a million people move forward together, at about a fifth of the normal pace. The first ones finish after 24 minutes. Then hundreds of thousands want to pay at once, and the payment provider has agreed to take only 50 charges a second for this sale, beside Balcony's ordinary orders. The seats are gone after 31 minutes. By then nearly the whole crowd has been served from the first page to the last, and 96% of that work went to people who leave without a ticket.
 
-**Admit people at a set rate.** Let 100 people in per second, and give those inside everything they need. Everybody else waits outside, where they cost next to nothing. The first visits finish after 5 minutes, and the last seat is paid for after 12.
+**Admit people at a set rate.** Let 100 people in per second, and give those inside everything they need. The provider takes 50 charges a second, and if about half of the visitors buy, 100 a second is what the checkout can keep up with. (The next section works this out.) Everybody else waits outside, where they cost next to nothing. The first visits finish after 5 minutes, and the last seat is paid for after 12.
 
 The figure runs all three. It assumes that nobody gives up, that half of those who get to the end of a visit want to buy, and that refusing costs nothing. People reload after waiting 5 seconds. Once the line is longer than that, the figure counts every answer as too late, although a real site would still get a few through. Inside, a dot darkens as its visit progresses.
 
@@ -203,7 +203,7 @@ Under overload something will go unfinished, and the design can choose what. Ref
 
 </Note>
 
-With these rules the ten o'clock sale takes 12 minutes, and the rest of the site hardly notices. All of it assumes that the 56 servers are there, along with the building they stand in and the provider that takes the payments. <LessonLink id="redundancy">The next lesson</LessonLink> asks what happens when one of them is gone, and why having two of everything often fails to help.
+With these rules the ten o'clock sale takes 12 minutes, and the rest of the site hardly notices. All of it assumes that the 56 servers are there, along with the building they stand in and the provider that takes the payments. Any one of them can be gone on the evening of the sale, and <LessonLink id="redundancy">having two of everything</LessonLink> often fails to help.
 
 <Sources items={[
   { title: 'Using load shedding to avoid overload', by: 'David Yanacek, Amazon', year: 2019, url: 'https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload', note: 'Limits on waiting, newest first, health checks above everything, and finishing before starting.' },

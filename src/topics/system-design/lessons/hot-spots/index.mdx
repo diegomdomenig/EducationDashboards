@@ -7,7 +7,7 @@ import { CounterInPieces } from './figures/CounterInPieces'
 
 Tickets for a very famous artist go on sale, and Balcony's monitoring shows two numbers for its activity store. Work done across all 100 shards: 5% of what they can do. Records turned away: more than 230,000 a second.
 
-Both numbers are correct. Shard 37 is being sent about 250,000 records a second and can store 20,000. The other 99 are being sent fewer than 900 each. Records are placed by event and day (<LessonLink id="sharding" />), and half a million people are looking at the same event on the same day. That is one key, so all of it goes to shard 37.
+All the trouble is on one shard. Shard 37 is being sent about 250,000 records a second and can store 20,000. The other 99 are being sent fewer than 900 each. Records are placed by event and day (<LessonLink id="sharding" />), and half a million people are looking at the same event on the same day. That is one key, so all of it goes to shard 37.
 
 Somebody has already ordered another machine. This lesson is about why it will not help, and what does. (Balcony's numbers are illustrative.)
 
@@ -143,7 +143,7 @@ Balcony's orders were never divided, and dividing them would change nothing here
 - **Make refusal cheap.** Only one of the attempts can succeed. A seat map that is a few seconds old turns most of the others away before they reach the row. Those that do reach it use a conditional update. Once the sale is committed, it finds the seat taken and changes nothing. Attempts that arrive during the sale [wait for it to finish](https://www.postgresql.org/docs/current/transaction-iso.html) first, which is one more reason to keep it short.
 - **Let fewer people arrive.** This is the strongest of the three, and it is the subject of <LessonLink id="overload" />.
 
-Between the counter and the seat lies a middle case. A standing show has 500 places, and buyers do not care which one they get. The 500 can be divided into ten allotments of 50, and purchases choose one at random. That works while there is plenty left. Near the end some allotments are empty while others still have places, so a buyer is told "sold out" too early, or the program has to look through the other allotments. The rule "never more than 500" can be divided only as long as nobody is near the limit.
+Between the counter and the seat lies a middle case. A standing show has 500 places, and buyers do not care which one they get. The 500 can be divided into ten allotments of 50, and purchases choose one at random. That works while there is plenty left. Near the end some allotments are empty while others still have places, so a buyer is told "sold out" too early, or the program has to look through the other allotments.
 
 ## Four kinds of heat
 
@@ -160,7 +160,7 @@ Shards divide keys, not traffic. First find out whether one key makes the heat. 
 
 </Note>
 
-Each of these remedies fitted one pattern of use. Some databases merge, split or move busy partitions by themselves, and others leave all of it to you. Balcony now has orders that one leader holds easily, a stream of records that it chose to divide, and posters in a store of their own. <LessonLink id="choosing-database">The next lesson</LessonLink> asks which facts about a piece of data should decide where it lives.
+Each of these remedies fitted one pattern of use. Some databases merge, split or move busy partitions by themselves, and others leave all of it to you. Balcony now has orders that one leader holds easily, a stream of records that it chose to divide, and posters in a store of their own. Each was placed for reasons of its own. What is missing is a general way to tell <LessonLink id="choosing-database">which facts about a piece of data should decide where it lives</LessonLink>.
 
 <Sources items={[
   { title: 'How Discord Stores Trillions of Messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'Hot partitions in a real store, and the layer that merges requests in front of it.' },

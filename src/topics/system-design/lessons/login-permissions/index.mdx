@@ -3,9 +3,9 @@ import { IsThereAPath } from './figures/IsThereAPath'
 import { ForgottenFilter } from './figures/ForgottenFilter'
 import { StillInside } from './figures/StillInside'
 
-Within one second, three programs ask Balcony's API for order 9043. The first is the website of Harbour Hall, a partner venue. The second is the phone of Dev, who scans tickets at Harbour Hall's door. The third is an agent that handles refunds for Blue Door, a company that puts on folk concerts.
+Within one second, three programs ask Balcony's API for order 9053. The first is the website of Harbour Hall, a partner venue. The second is the phone of Dev, who scans tickets at Harbour Hall's door. The third is an agent that handles refunds for Blue Door, a company that puts on folk concerts in other people's halls.
 
-All three have logged in properly, and none of them has any business with order 9043. It is Ben's, for Friday's show at Varley Hall: another hall, and a show by another organizer. Balcony sends each of them the whole order, with Ben's name, email address and phone number.
+All three have logged in properly, and none of them has any business with order 9053. It is Ben's, for Friday's show at Varley Hall: another hall, and a show by another organizer. Balcony sends each of them the whole order, with Ben's name, email address and phone number.
 
 No password was stolen. Balcony made sure that each caller was who it claimed to be, and asked nothing further. What should it have asked, where would the answer come from, and how long does an answer stay true? (Balcony and its people are illustrative, as always. Facts about real systems were last checked on 31 December 2026.)
 
@@ -25,11 +25,11 @@ From here on, we know who is asking.
 
 ## The check has to name the order
 
-Ana has bought seat 14C for Friday, and her order is number 9041. Her browser shows it at an address that ends in `/orders/9041`. She changes the last digit.
+Ana has bought seat 14C for Friday, and her order is number 9051. Her browser shows it at an address that ends in `/orders/9051`. She changes the last digit.
 
-<Check q="Balcony checks that a caller is logged in, and that the account is of a kind that may view orders. Ana asks for order 9042, which is Ben's. What happens?">
+<Check q="Balcony checks that a caller is logged in, and that the account is of a kind that may view orders. Ana asks for order 9052, which is Ben's. What happens?">
 
-She gets it. She is logged in, and buyers may view orders. Both checks are true of Ana, and neither of them mentions order 9042.
+She gets it. She is logged in, and buyers may view orders. Both checks are true of Ana, and neither of them mentions order 9052.
 
 </Check>
 
@@ -45,13 +45,13 @@ The fault is so common because nothing shows it. The code that loads an order is
 
 ### An unguessable number is not a permission
 
-If Ana had seen `ord_7Kq2xV` in place of 9041, she could not have guessed Ben's. Random identifiers are worth having for this reason. But an identifier is made to be passed around. It stands in links, emails, browser histories and logs, and whoever has it can use it. In the figure above, switch on random identifiers and ask only the first two questions. Ben has forwarded his confirmation email to Ana, and the link in it opens his order.
+If Ana had seen `ord_7Kq2xV` in place of 9051, she could not have guessed Ben's. Random identifiers are worth having for this reason. But an identifier is made to be passed around. It stands in links, emails, browser histories and logs, and whoever has it can use it. In the figure above, switch on random identifiers and ask only the first two questions. Ben has forwarded his confirmation email to Ana, and the link in it opens his order.
 
 First American, a large title insurer in the United States, had been sending customers links to their documents. In 2019 it turned out that [no login was needed to open them](https://krebsonsecurity.com/2019/05/first-american-financial-corp-leaked-hundreds-of-millions-of-title-insurance-records/), and that changing one digit in a link opened somebody else's. About 885 million files could be read this way. Random numbers would have stopped the counting. They would not have stopped a forwarded link from opening for anyone who received it.
 
 ### What to say when the answer is no
 
-Ana asks for 9042 and may not see it. "You are not allowed to see this order" tells her that the order exists. For an order that is a small leak. For the page of a show that has not been announced, the same reply confirms that the show is coming. So for an object the caller may not know about, the better reply is the one she would get for a number that was never used: not found.
+Ana asks for 9052 and may not see it. "You are not allowed to see this order" tells her that the order exists. For an order that is a small leak. For the page of a show that has not been announced, the same reply confirms that the show is coming. So for an object the caller may not know about, the better reply is the one she would get for a number that was never used: not found.
 
 This is a deliberate exception to the rule from <LessonLink id="api-design" /> that an error should say what is wrong. The caller loses little by it, because the next step is the same in both cases: stop asking for this order. Balcony can note the real reason in its own log.
 
@@ -59,13 +59,21 @@ This is a deliberate exception to the rule from <LessonLink id="api-design" /> t
 
 So every request needs an answer to "may this caller do this to this order?". Somebody could write a list of who may see what, but Balcony gains 200,000 orders a day. The answer has to follow from facts that the system keeps anyway.
 
-**Ownership** is the first such fact. Ben bought order 9043, so Ben may see it. That serves the buyers. It gives nothing to the people who work in the halls, because they own no orders.
+**Ownership** is the first such fact. Ben bought order 9053, so Ben may see it. That serves the buyers. It gives nothing to the people who work in the halls, because they own no orders.
 
 **Roles** cover them. A <Term id="role">role</Term> is a named set of actions for people who do the same job: a box-office manager may view and refund orders, door staff may scan tickets. Mina is the box-office manager at Varley Hall. If Balcony stores only "Mina: manager", she may refund any order in the country, including those for Harbour Hall. A role says what somebody may do. It does not say where.
 
-**Relationships** supply the missing part. Mina is manager *of Varley Hall*. Order 9042 is *for* Sunday Folk, a concert that Blue Door puts on *at* Harbour Hall. To decide on a refund, start from Mina and follow the facts about her. Start from the order and follow the facts about it. If the two meet, and the role found on the way allows the action, the answer is yes. If they do not meet, it is no.
+**Relationships** supply the missing part. Mina is manager *of Varley Hall*. Order 9052 is *for* Sunday Folk, a concert that Blue Door puts on *at* Harbour Hall. To decide on a refund, start from Mina and follow the facts about her. Start from the order and follow the facts about it. If the two meet, and the role found on the way allows the action, the answer is yes. If they do not meet, it is no.
 
-The figure follows the facts in this way, and opens with Mina asking to refund 9042. Two more names appear in it. Olu is the administrator of Blue Door. Night Owl is the organizer of Friday's show. The refund agent works for Olu, so it needs two things: Olu may do what is asked, and Olu has handed that task to the agent.
+The figure follows the facts in this way, and opens with Mina asking to refund 9052. These are the orders in it.
+
+| Order | Bought by | Show | Organizer | Hall |
+|---|---|---|---|---|
+| 9051 | Ana | Friday's show | Night Owl | Varley Hall |
+| 9052 | Ben | Sunday Folk | Blue Door | Harbour Hall |
+| 9053 | Ben | Friday's show | Night Owl | Varley Hall |
+
+Three people work with them. Mina is the manager at Varley Hall, and Dev scans tickets at Harbour Hall. The third is Olu, the administrator of Blue Door. The refund agent works for Olu, so it needs two things: Olu may do what is asked, and Olu has handed that task to the agent.
 
 <IsThereAPath />
 
@@ -85,7 +93,7 @@ Balcony needs nothing of the sort. One function, `may(caller, action, order)`, r
 
 A partner's website logs in with a secret key issued to that partner alone, so it is a caller like any other. The fact stored about Harbour Hall's website is that it belongs to Harbour Hall. It may ask about orders for shows there, and about no others.
 
-An agent is different, because it acts *for* somebody. If Blue Door's agent could do everything Olu can, a mistake by the agent could touch every show and every order that she can. That is why both conditions have to hold. In the figure Olu has handed over refunds for Sunday Folk and nothing else. Ask for a *view* of 9042 by the agent, and the answer is no, although Olu herself may see it.
+An agent is different, because it acts *for* somebody. If Blue Door's agent could do everything Olu can, a mistake by the agent could touch every show and every order that she can. That is why both conditions have to hold. In the figure Olu has handed over refunds for Sunday Folk and nothing else. Ask for a *view* of 9052 by the agent, and the answer is no, although Olu herself may see it.
 
 <Deeper title="How Zanzibar writes a fact">
 
@@ -229,9 +237,9 @@ A login says who is asking. A permission needs the caller, the action and the pa
 
 </Note>
 
-## Order 9043 again
+## Order 9053 again
 
-With these rules, Harbour Hall's website, Dev and the agent ask for order 9043 once more. Harbour Hall has no connection to a show at Varley Hall. Dev's role covers scanning, and only at his own door. The agent holds a grant for refunds on one show, and this is a different one. All three are told that there is no such order. Ben and Mina can still open it.
+With these rules, Harbour Hall's website, Dev and the agent ask for order 9053 once more. Harbour Hall has no connection to a show at Varley Hall. Dev's role covers scanning, and only at his own door. The agent holds a grant for refunds on one show, and this is a different one. All three are told that there is no such order. Ben and Mina can still open it.
 
 One assumption runs through all of this: callers come in by the doors that were built for them, and ask. A harmful program on an engineer's laptop, or inside a library that Balcony uses, does not ask. It finds a key and uses it. <LessonLink id="security">The next lesson</LessonLink> looks at how far it would get.
 

@@ -125,9 +125,9 @@ A flat response-time graph is therefore weak evidence that a large group has roo
 
 ## Headroom is paid for before it is needed
 
-Capacity kept unused on purpose is called <Term id="headroom">headroom</Term>. To see what it buys, look ahead to Balcony after a year of growth: a million visits a day and 1,150 requests a second at peak. At 50 ms each, that is 57.5 cores' worth of work.
+Capacity kept unused on purpose is called <Term id="headroom">headroom</Term>. To see what it buys, look ahead to Balcony after a year of growth: a million visits a day. Its pages also do more than at launch, so a visit now makes about 20 requests, where <LessonLink id="estimating-load" /> counted 10. With a peak of five times the average, as before, that gives about 1,150 requests a second. At 50 ms each, that is 57.5 cores' worth of work.
 
-With 64 cores on one line they would be 90% busy, and the model still predicts an average of 52 ms. That looks fine. But 64 cores can finish 1,280 requests a second, and the estimates in <LessonLink id="estimating-load" /> were too rough to rule out more than that at peak.
+With 64 cores on one line they would be 90% busy, and the model still predicts an average of 52 ms. That looks fine. But 64 cores can finish 1,280 requests a second, and estimates of this kind are too rough to rule out more than that at peak.
 
 With 90 cores they are 64% busy, and the average is 50 ms. For its 26 extra cores Balcony gets 2 ms. The other gain is margin. 90 cores can finish 1,800 requests a second, so traffic can be 56% above the estimate before the line stops settling. With 64 cores it could be 11% above. That margin covers three things the average leaves out:
 

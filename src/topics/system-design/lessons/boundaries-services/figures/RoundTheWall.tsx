@@ -3,7 +3,7 @@ import { Figure, Toggle } from '@/ui'
 import './boundaries.css'
 
 const READERS = [{ name: 'Organizer reports', cols: ['event_id', 'total'] }, { name: 'Refunds', cols: ['total', 'status'] }, { name: 'Emails', cols: ['buyer_id', 'total'] }]
-const ROWS: [string, string][] = [['id', '9041'], ['event_id', '812'], ['buyer_id', 'Ana'], ['total', '£57'], ['status', 'paid']]
+const ROWS: [string, string][] = [['id', '9051'], ['event_id', '812'], ['buyer_id', 'Ana'], ['total', '£60'], ['status', 'paid']]
 const TX = 236, TW = 146, TY = 44, RH = 46, y = (c: string) => TY + RH * (ROWS.findIndex(r => r[0] === c) + .5), ry = (i: number) => 86 + i * 76
 
 function Table({ split }: { split: boolean }) {
@@ -11,7 +11,7 @@ function Table({ split }: { split: boolean }) {
     <rect x={TX} y={TY} width={TW} height={RH * 5} rx={9} className="body" />
     {ROWS.map(([c, v], i) => <g key={c}>{i > 0 && <line x1={TX} x2={TX + TW} y1={TY + RH * i} y2={TY + RH * i} />}
       {c === 'total' && split ? <><rect x={TX + 1.5} y={TY + RH * i + 1} width={TW - 3} height={RH - 2} className="new" />
-        <text x={TX + 12} y={TY + RH * i + 19}>price</text><text x={TX + TW - 12} y={TY + RH * i + 19} textAnchor="end" className="v">£56</text>
+        <text x={TX + 12} y={TY + RH * i + 19}>price</text><text x={TX + TW - 12} y={TY + RH * i + 19} textAnchor="end" className="v">£59</text>
         <text x={TX + 12} y={TY + RH * i + 38}>fee</text><text x={TX + TW - 12} y={TY + RH * i + 38} textAnchor="end" className="v">£1</text></>
         : <><text x={TX + 12} y={TY + RH * (i + .5) + 5}>{c}</text><text x={TX + TW - 12} y={TY + RH * (i + .5) + 5} textAnchor="end" className="v">{v}</text></>}</g>)}
   </g>
@@ -32,14 +32,14 @@ export function RoundTheWall() {
         </svg>
         <p>{split ? <><b className="bad">3 readers break</b> and have to be found and changed.</> : <><b>3 readers</b> know the columns.</>}</p></section>
       <section><h5>Only the owner reads the table</h5>
-        <svg viewBox="0 -24 384 308" role="img" aria-label="Reports, refunds and emails ask the seats-and-orders module, which answers £57. Only that module reads the table. Nothing breaks.">
+        <svg viewBox="0 -24 384 308" role="img" aria-label="Reports, refunds and emails ask the seats-and-orders module, which answers £60. Only that module reads the table. Nothing breaks.">
           <rect x={138} y={-23} width={245} height={306} rx={16} className="bs-own" /><text x={260} y={0} textAnchor="middle" className="bs-ownname">Seats and orders</text>
-          {READERS.map((r, i) => <g key={r.name}><path d={`M93 ${ry(i)}H138`} className="bs-wire" /><text x={115.5} y={ry(i) - 8} textAnchor="middle" className="bs-answer">£57</text></g>)}
+          {READERS.map((r, i) => <g key={r.name}><path d={`M93 ${ry(i)}H138`} className="bs-wire" /><text x={115.5} y={ry(i) - 8} textAnchor="middle" className="bs-answer">£60</text></g>)}
           {ROWS.map(([c]) => <path key={c} d={`M214 ${y(c)}H${TX}`} className="bs-wire own" />)}
-          <rect x={134} y={TY} width={80} height={RH * 5} rx={8} className="bs-door" /><text x={174} y={155} textAnchor="middle" className="bs-doort">{split ? '£56 + £1' : 'total'}</text><text x={174} y={176} textAnchor="middle" className="bs-doort big">= £57</text>
+          <rect x={134} y={TY} width={80} height={RH * 5} rx={8} className="bs-door" /><text x={174} y={155} textAnchor="middle" className="bs-doort">{split ? '£59 + £1' : 'total'}</text><text x={174} y={176} textAnchor="middle" className="bs-doort big">= £60</text>
           <Readers bad={false} /><g><Table split={split} /></g>
         </svg>
-        <p>{split ? <><b>1 module changes.</b> It adds £56 and £1, and still answers £57.</> : <><b>1 module</b> knows the columns. It answers £57.</>}</p></section>
+        <p>{split ? <><b>1 module changes.</b> It adds £59 and £1, and still answers £60.</> : <><b>1 module</b> knows the columns. It answers £60.</>}</p></section>
     </div>
   </Figure>
 }

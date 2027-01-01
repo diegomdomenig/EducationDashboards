@@ -139,7 +139,7 @@ Both kinds are cheap and worth having. Neither helps against somebody who has ta
 
 In 2019 an attacker got data on [about 106 million people](https://www.capitalone.com/digital/facts2019/) from the bank Capital One, through a misconfigured firewall, a program that stands in front of others and filters requests. That firewall [had too many rights](https://krebsonsecurity.com/2019/08/what-we-can-learn-from-the-capital-one-hack/): it could list and read the files in the bank's storage. Capital One encrypted its data as standard. In its own words, ["the unauthorized access also enabled the decrypting of data"](https://www.capitalone.com/about/newsroom/capital-one-announces-data-security-incident/). It does not say how, but storage usually works as described above, and decrypts a file for anyone who is allowed to read it.
 
-Some fields had a second protection. Most Social Security numbers had been replaced by stand-ins, and the key that turns a stand-in back into the number was a different one. These, the bank says, stayed protected. So encryption helps against somebody who gets hold of the stored bytes but may not use the key. If permission to read a file also gets it decrypted, encryption does not stop whoever holds that permission.
+Some fields had a second protection. Most Social Security numbers had been replaced by stand-ins, and the key that turns a stand-in back into the number was a different one. These, the bank says, stayed protected. So encryption helps against somebody who gets hold of the stored bytes but may not use the key.
 
 ### For the day it happens anyway
 
@@ -147,7 +147,7 @@ Two things help even when everything above has failed. The first is the advice f
 
 The second is an <Term id="audit-record">audit record</Term>: who did what, and when, kept where the parts that act can add lines but not change them. After an incident, customers ask what was seen. Equifax could count the attackers' roughly 9,000 queries because logs had recorded them. Without such a record the honest answer is "possibly everything".
 
-A record helps sooner if something watches it, for example an alert when a program reads far more buyers than usual. Nine thousand queries were many more than normal work needed, and nothing at Equifax limited them. The attackers' traffic was encrypted. A tool was meant to inspect such traffic, and for that it needed a valid certificate, a file that proves an identity and carries an end date. The certificate had expired about ten months before the break-in. Since then encrypted traffic had passed uninspected, and nobody had noticed. The longer a captured part goes unnoticed, the more of its reach gets used.
+A record helps sooner if something watches it, for example an alert when a program reads far more buyers than usual. Nine thousand queries were many more than normal work needed, and nothing at Equifax limited them. The attackers' traffic was encrypted. A tool was meant to inspect such traffic, and for that it needed a valid certificate, a file that proves an identity and carries an end date. The certificate had expired about ten months before the break-in. Since then encrypted traffic had passed uninspected, and nobody had noticed.
 
 <Deeper title="Six kinds of threat, as a checklist">
 
@@ -208,7 +208,7 @@ The last lessons added four lines to Balcony, and none of them was needed becaus
 
 <EndOfSectionSeven />
 
-Every protection in this lesson has a price: an approval to wait for, a key to manage, a fan turned away. The replicas, queues and caches before them had one too. Balcony could add all of it, and would then be slow to change and expensive to run. So how do you choose? <LessonLink id="comparing-options">The next lesson</LessonLink> starts from three designs that would all work.
+Every protection in this lesson has a price: an approval to wait for, a key to manage, a fan turned away. The replicas, queues and caches before them had one too. Balcony could add all of it, and would then be slow to change and expensive to run. So it has to choose, and the choice is hardest <LessonLink id="comparing-options">between designs that would all work</LessonLink>.
 
 (Statements about companies, incidents and court cases were last checked on 31 December 2026.)
 

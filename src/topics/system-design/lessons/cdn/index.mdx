@@ -38,7 +38,7 @@ Assume that a round trip to an edge in the same city takes 10 ms. With an edge i
 
 The second kind of request is less obvious. "Your tickets", the part of the page that lists what a visitor has bought, is meant for one person and must be current. No edge may store it, so every request for it still has to reach London. Yet Sydney's wait drops from 560 ms to 250. The two setup trips go only to the edge and take 20 ms. The request then takes 10 ms to the edge and back and 170 to London and back, and London works for 50. No setup with London is needed, because the edge keeps a connection to London open all day and shares it among visitors.
 
-This gain needs an edge that is really near. Suppose there are only three, in New York, Mumbai and Sydney. A visitor in Johannesburg is sent to Mumbai. Each setup trip takes 70 ms where London would take 91, which saves about 42 ms in all. But her request now travels by way of Mumbai, and that detour costs about 51 ms. Her own tickets arrive slightly later than if she had asked London directly.
+This gain needs an edge that is really near. Suppose there are only three, in New York, Mumbai and Sydney. A visitor in Johannesburg is sent to Mumbai. Each of the two setup trips takes 70 ms where London would take 91, which saves 42 ms in all. But her request now travels by way of Mumbai: 70 ms to the edge and back, then 72 to London and back. That is 142 ms where the direct trip takes 91, so the detour costs 51. Her own tickets arrive slightly later than if she had asked London directly.
 
 ## The edge also carries the weight
 

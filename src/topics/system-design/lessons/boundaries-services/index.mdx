@@ -3,11 +3,11 @@ import { RoundTheWall } from './figures/RoundTheWall'
 import { NineServices } from './figures/NineServices'
 import { OneDead } from './figures/OneDead'
 
-Balcony adds a booking fee of £4 to each ticket. Varley Hall negotiates a lower one, £1, and an engineer changes the code that prices an order. A £56 ticket for the hall now costs £57.
+Balcony adds a booking fee of £4 to each ticket. Varley Hall negotiates a lower one, £1, and an engineer changes the code that prices an order. A £59 ticket for the hall now costs £60.
 
-The fee is also worked out in two other places. One is the report that tells an organizer how much to expect. The other is the refund, because Balcony keeps its fee when a ticket is returned. Both belong to another team. The report is updated, and the refund is forgotten, so it still keeps £4. For a week, buyers who paid £57 and return their ticket get £53 back, and should have had £56. No request fails and no alarm rings.
+The fee is also worked out in two other places. One is the report that tells an organizer how much to expect. The other is the refund, because Balcony keeps its fee when a ticket is returned. Both belong to another team. The report is updated, and the refund is forgotten, so it still keeps £4. For a week, buyers who paid £60 and return their ticket get £56 back, and should have had £59.
 
-The release itself went well: in stages, watched, ready to be taken back (<LessonLink id="safe-releases" />). The trouble is older than the release. One decision, how the fee works, had been spread over three pieces of code and two teams. Balcony now has eighty engineers, and agents write much of the code, so such a slip has many chances to happen.
+Releasing the change in stages (<LessonLink id="safe-releases" />) did not prevent this, because the cause is older than the release. One decision, how the fee works, had been spread over three pieces of code and two teams. Balcony now has eighty engineers, and agents write much of the code, so such a slip has many chances to happen.
 
 So where should a system be divided? And when should one of the dividing lines be a network, with a separate program on each side? (Balcony's figures are illustrative, as always.)
 
@@ -49,11 +49,11 @@ A module's tables have to be hidden as well as its code. Suppose the code for re
 
 So each table gets one module that may read and write it. The others ask that module, or keep a copy that follows its changes, as the search index does (<LessonLink id="event-logs" />).
 
-The figure makes one change to the table. Until now `total` held £57 for Ana's order. Reports need the fee by itself, so the column is split into `price` and `fee`.
+The figure makes one change to the table. Until now `total` held £60 for Ana's order. Reports need the fee by itself, so the column is split into `price` and `fee`.
 
 <RoundTheWall />
 
-Where only the owner reads the table, it adds the two columns together and still answers "what did this order cost?" with £57. Refunds and emails need no change. Reports get the fee by asking a new question, "what was the fee?", and still do not know how it is stored.
+Where only the owner reads the table, it adds the two columns together and still answers "what did this order cost?" with £60. Refunds and emails need no change. Reports get the fee by asking a new question, "what was the fee?", and still do not know how it is stored.
 
 A refund tests the rule, because it involves money, an order and a seat. The money module works out how much to return. It then asks the seats-and-orders module to cancel the order and free the seat, and the payment module to send the money. It never edits the order itself. The order and the seat have the same owner, so they still change in one transaction.
 
@@ -79,7 +79,7 @@ Systems built from many small programs like these are called <Term id="microserv
 
 <Check q="Seats has marked 14C sold in its database. Before Orders can write Ana's order in its own, the machine running Orders stops. What is left?">
 
-A sold seat with no order and no owner, and £57 reserved on Ana's card. The reservation could be left over in any design, because the payment provider is another company. The stranded seat is new. No ordinary transaction covers the two databases, so nothing undoes the first write. Something else has to notice the seat and repair it.
+A sold seat with no order and no owner, and £60 reserved on Ana's card. The reservation could be left over in any design, because the payment provider is another company. The stranded seat is new. No ordinary transaction covers the two databases, so nothing undoes the first write. Something else has to notice the seat and repair it.
 
 </Check>
 
@@ -180,7 +180,7 @@ Put things that change together on the same side of a line, and let one side own
 
 </Note>
 
-Each part of Balcony now has an owner, and the others have to ask. What they may ask, and what they can count on in the answer, has not been settled. Inside the company a mistake in that agreement can be fixed by changing both sides. But outside venues are about to connect their own programs to Balcony, and those it cannot change. <LessonLink id="api-design">The next lesson</LessonLink> is about promises of that kind.
+Each part of Balcony now has an owner, and the others have to ask. What they may ask, and what they can count on in the answer, has not been settled. Inside the company a mistake in that agreement can be fixed by changing both sides. But outside venues are about to connect their own programs to Balcony, and those it cannot change. What Balcony tells them has to be <LessonLink id="api-design">a promise it can keep for years</LessonLink>.
 
 <Sources items={[
   { title: 'On the Criteria To Be Used in Decomposing Systems into Modules', by: 'D. L. Parnas', year: 1972, url: 'https://dl.acm.org/doi/10.1145/361598.361623', note: 'One small program divided by steps and by decisions. The link in the text leads to a readable copy.' },

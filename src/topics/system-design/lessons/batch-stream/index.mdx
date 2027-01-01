@@ -4,7 +4,7 @@ import { TwoClocks } from './figures/TwoClocks'
 import { HowComplete } from './figures/HowComplete'
 import { RepairedWeek } from './figures/RepairedWeek'
 
-The manager of Varley Hall asks for a number at ten to eight on Friday evening. How many people came through the doors in the last ten minutes? The show starts at eight. Above 400 in ten minutes the open doors cannot cope, and a second entrance needs staff now.
+The manager of Foundry Arena, a standing hall for 2,000, asks for a number at ten to eight on Friday evening. How many people came through the doors in the last ten minutes? The show starts at eight. Above 400 in ten minutes the open doors cannot cope, and a second entrance needs staff now.
 
 Balcony's accountant asks for a number too: last month's sales, show by show, correct to the penny. Tomorrow is early enough.
 
@@ -54,7 +54,7 @@ A third problem has no cure. The manager wants the total for 19:40 to 19:50. Suc
 
 ## Every event has two times
 
-On Friday 1,500 people enter Varley Hall between 19:00 and 20:00. Each door has a scanner that stamps every scan with the time and sends it to Balcony, where it normally arrives in under a minute.
+On Friday 1,500 people enter Foundry Arena between 19:00 and 20:00. Each door has a scanner that stamps every scan with the time and sends it to Balcony, where it normally arrives in under a minute.
 
 At 19:30 the scanner at door C loses its signal. It keeps working: it checks tickets against a stored list, lets people in, and saves the scans. At 20:12 the signal returns, and it sends all 216 of them at once.
 
@@ -114,13 +114,13 @@ A watermark that waits for every scanner is also a signal to watch. **When it fa
 
 So far one moment has served two purposes, showing a total and closing it. They can be separated. Show a number at once and call it provisional. Correct it as scans come in. Then set a final cut-off, and decide what happens to an event that misses even that: ignore it, change the total anyway, or record it as a separate correction.
 
-This gives the manager an answer in time. At 19:50 the screen can say: *at least 384 in the last ten minutes, nothing from door C since 19:30.* In each window before that, door C took a fifth of the scans. If it still does, 384 is four fifths of the true number, which is about 480. The second entrance opens at ten to eight. **Knowing which source is silent helped more than any wait could have.**
+This gives the manager an answer in time. At 19:50 the screen can say: *at least 384 in the last ten minutes, nothing from door C since 19:30.* In each window before that, door C took a fifth of the scans. If it still does, 384 is four fifths of the true number, which is about 480. The second entrance opens at ten to eight.
 
 <Deeper title="When another total was built on the old one">
 
 Correcting a total is easy when a person reads it. It is harder when a program has already used it.
 
-Suppose a second program adds up arrivals by hour for all venues in Leeds. It has received "Varley Hall, 19:40, 384" and added 384. Now the corrected total arrives, "Varley Hall, 19:40, 480". If it adds that too, it has counted 864.
+Suppose a second program adds up arrivals by hour for all venues in Leeds. It has received "Foundry Arena, 19:40, 384" and added 384. Now the corrected total arrives, "Foundry Arena, 19:40, 480". If it adds that too, it has counted 864.
 
 There are two ways out. The second program can keep the last value for every venue and window, and replace it. Or the first one can send the correction in two parts: take away 384, then add 480. The second program can then stay a plain sum. The subtraction is called a retraction.
 
@@ -170,7 +170,7 @@ Either way, group events by when they happened and expect some to arrive late. N
 
 ## A total can find a problem and not solve it
 
-The nightly report has one more line. Of yesterday's 200,000 purchases, 100 have a charge and no ticket. The count is right, and it changes nothing for the 100 people who paid. A report reads what happened, and no part of the system so far is responsible for a purchase that stopped halfway. <LessonLink id="workflows">The next lesson</LessonLink> is about giving someone that responsibility.
+The nightly report has one more line. Of yesterday's 200,000 purchases, 100 have a charge and no ticket. The count is right, and it changes nothing for the 100 people who paid. A report reads what happened, and no part of the system so far is <LessonLink id="workflows">responsible for a purchase that stopped halfway</LessonLink>.
 
 <Sources items={[
   { title: 'The Dataflow Model', by: 'Akidau et al., Google', year: 2015, url: 'https://www.vldb.org/pvldb/vol8/p1792-Akidau.pdf', note: 'The two times, watermarks that are too fast and too slow, and correcting results already given.' },

@@ -85,6 +85,8 @@ What matters is speed. The <Term id="burn-rate">burn rate</Term> is the share of
 
 Google's workbook suggests [waking somebody at a burn rate of 14.4, measured over an hour](https://sre.google/workbook/alerting-on-slos/). The odd number comes from a round one. The authors first decided that losing 2% of a month's budget within an hour is worth waking somebody for. Thirty days are 720 hours, so at a burn rate of 1 each hour uses 1/720 of the budget. To use 2% in an hour, the rate must be 720 × 2%, which is 14.4. A slower fault can wait a little: a rate of 6 over six hours also wakes somebody, and a rate of 1 over three days only opens a task for the next working day.
 
+Such an alarm has to reach one named person, who is on duty and knows the system. If it goes to a whole team, each member can assume that somebody else is dealing with it.
+
 Now apply the one-hour rule to the email. Since 13:50, 1.5% of all purchases have failed. That is 15 times what the target permits, and more than 14.4. But the rule looks at the last 60 minutes, and at 14:20 the first 30 of those were fine. The average is 0.75%, a burn rate of 7.5. If the fault went on, the average would pass 14.4 only when about 58 of the 60 minutes were bad, at about 14:48.
 
 So the alarm did what it was designed to do. It watches the total, and the total was only slightly hurt.
@@ -99,7 +101,7 @@ Among Northlight's own purchases 10% fail, which is 100 times the permitted 0.1%
 
 <FourAlarms />
 
-Lowering the level does not solve this. Averaged over an hour, B and C look almost the same. In B 1.5% of all purchases fail for 35 minutes, and in C 20% fail for three minutes. Each comes to about 1% of an hour's purchases. A level low enough to catch B also rings for C, which is over before anybody could act. Only a separate count can tell them apart. **A total needs a companion that looks at the customer who is served worst.**
+Lowering the level does not solve this. Averaged over an hour, Northlight's fault (B in the figure) and a severe outage of three minutes (C) look almost the same. In B 1.5% of all purchases fail for 35 minutes, and in C 20% fail for three minutes. Each comes to about 1% of an hour's purchases. A level low enough to catch B also rings for C, which is over before anybody could act. Only a separate count can tell them apart. **A total needs a companion that looks at the customer who is served worst.**
 
 This has a price, since every extra alarm must be maintained. It also has a limit. A small venue may sell four tickets a day. If one of them fails, its failure rate for that hour is 100%, and that says almost nothing. So count separately only for customers with enough sales to have a rate. For the rest, use longer periods, or let a program buy a test ticket every few minutes. Test purchases have a weakness of their own: they find only the faults that the test happens to touch.
 

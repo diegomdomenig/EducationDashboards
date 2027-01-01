@@ -62,8 +62,6 @@ Restoring whole databases took hours, and the restored copies then had to catch 
 
 <OneDay />
 
-The network break destroyed no data. What ruled out a quick return to the old leaders was that both sides had accepted writes.
-
 ## One timeout, two different nights
 
 The next figure rebuilds the situation with Balcony's machines. For this figure only, N1 stands on the East Coast, N2 and N3 stand on the West Coast, and the break lies between them. (GitHub's break was inside the East.) Buyers near each coast buy two tickets a second. N1 confirms each order without waiting for a copy.
@@ -174,7 +172,7 @@ A timeout cannot tell a dead leader from a slow one, so a working leader will so
 
 Fencing moves the difficulty to a smaller place. It needs one source of numbers that everyone accepts and that never gives the same number to two machines. A single referee can do that, as in the last figure, for as long as it works. Then one night the referee goes silent for ten seconds, and it is 03:12 again.
 
-<LessonLink id="consensus">The next lesson</LessonLink> asks how several machines, any of which may vanish, can act together as one referee.
+So one machine is not enough for this job either. Several have to do it together, and <LessonLink id="consensus">act as one referee although any of them may vanish</LessonLink>.
 
 <Sources items={[
   { title: 'October 21 post-incident analysis', by: 'GitHub', year: 2018, url: 'https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/', note: 'The 43-second break, the writes on both coasts, and the timeline of the recovery. It does not say how long the failover tool waited.' },

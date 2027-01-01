@@ -17,7 +17,7 @@ const STEPS: Record<Road, { title: string; text: string }[]> = {
 }
 
 export function OneRowOfData() {
-  const [road, setRoad] = useState<Road>('fast'), [box, W] = useWidth(), small = W < 560
+  const [road, setRoad] = useState<Road>('fast'), [box, width] = useWidth(), W = Math.max(width, 280), small = W < 560
   return <Figure title="The code took the slow road, and one row of data took the fast one" illustrative="Drawn after Google's report; 30 regions are schematic"
     controls={<Segmented label="How rules are copied" value={road} onChange={setRoad} options={[{ value: 'fast', label: 'everywhere at once, as it was' }, { value: 'staged', label: small ? 'in steps' : 'region by region, as it might have been' }]} />}
     source={{ label: 'Google Cloud incident report', url: 'https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW' }}

@@ -64,7 +64,7 @@ Neither shape is better in general, so the question has to be asked fact by fact
 - **The seats inside an event** are a real trade. Opening the seat map needs all 500, and one read brings them. But each sale then changes the same record. Databases usually let only one change at a time into a record, so someone buying 14C and someone buying 20A have to take turns, although they want different seats. PostgreSQL's manual warns that [an update to a document stored in a row locks the whole row](https://www.postgresql.org/docs/current/datatype-json.html), which means that other changes to it wait, and it advises keeping documents small for that reason. In PostgreSQL, people who are only looking at the map [are not held up](https://www.postgresql.org/docs/current/explicit-locking.html).
 - **Parts that never stop growing** should stay outside. A venue document that contained every order ever placed there would be larger each day. In MongoDB [a document may not exceed 16 MB](https://www.mongodb.com/docs/manual/reference/limits/).
 
-As the PostgreSQL example shows, a table can hold a document in one of its columns. Document databases can store references as well. So this is a choice for each fact, and one system can use both.
+As the PostgreSQL example shows, a table can hold a document in one of its columns. Document databases can store references as well. So one system can use both shapes.
 
 ### Nesting makes one question easy and others awkward
 
@@ -163,7 +163,7 @@ Store each fact once. Copy it when the copy records a different fact, such as th
 
 </Note>
 
-Balcony's facts now have a place each. A visitor asks a simple question: what is on in Leeds on Friday? The city is stored in `venues` and the date in `events`, once each. Nothing says where in the table Friday's events are, so the database reads every event there is. <LessonLink id="indexes">The next lesson</LessonLink> is about finding rows without reading them all.
+Balcony's facts now have a place each. A visitor asks a simple question: what is on in Leeds on Friday? The city is stored in `venues` and the date in `events`, once each. Nothing says where in the table Friday's events are, so the database reads every event there is. It needs <LessonLink id="indexes">a way to find rows without reading them all</LessonLink>.
 
 <Sources items={[
   { title: 'A Relational Model of Data for Large Shared Data Banks', by: 'E. F. Codd', year: 1970, url: 'https://www.engineering.upenn.edu/~zives/03f/cis550/codd.pdf', note: 'Section 1.2.3 has the five arrangements of parts and projects. The paper also introduces the primary key.' },

@@ -24,7 +24,7 @@ export function TwoClocks() {
   const missed = bars.reduce((a, b) => a + b.missed, 0), closed = bars.filter(b => b.closed), needed = WINDOWS.filter((n, w) => n > DOORS && bars[w].closed).length
   const steps = WINDOWS.map((_, w) => { const y = Y(10 * (w + 1) + wait); return `${w ? 'L' : 'M'}${X(10 * w)} ${y}H${X(10 * w + 10)}` }).join('')
   const drag = (e: React.PointerEvent<SVGGElement>) => { if (!e.buttons) return; const y = e.clientY - e.currentTarget.ownerSVGElement!.getBoundingClientRect().top - 24; setPlaying(false); setNow(y < 34 ? MORNING : Math.max(0, Math.min(END, END - (y - 50) / py))) }
-  return <Figure title="When it happened, and when we heard" illustrative="Illustrative, one evening at Varley Hall"
+  return <Figure title="When it happened, and when we heard" illustrative="Illustrative, one evening at Foundry Arena"
     caption="Press play and watch 20:12: a rush appears at the side, and three bars below grow. Faint dots have not arrived yet. The wait and the switch belong to the next section."
     controls={<><Slider label="Now (or drag the line)" value={t} min={0} max={MORNING} step={1} format={clock} onChange={v => { setPlaying(false); setNow(v) }} />
       <Slider label="Wait after a window ends" value={wait} min={0} max={60} step={1} format={v => `${v} min`} onChange={setWait} />

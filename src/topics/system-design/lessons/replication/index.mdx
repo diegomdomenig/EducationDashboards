@@ -19,7 +19,7 @@ So one database has to decide the order of events, and the others have to accept
 
 A copy kept up to date like this is a <Term id="replica">replica</Term>. The machine that accepts writes is the <Term id="leader">leader</Term>, and each machine that replays its log is a <Term id="follower">follower</Term>. Products also say *primary* for the first, and *standby* or *read replica* for the second. A follower accepts no writes of its own, since a single private change would make it differ from the leader.
 
-A new follower cannot start by replaying every order ever taken. It begins from a <Term id="snapshot">snapshot</Term>, a copy of the whole database at one point in the log, and replays what came after. From then on, one number describes everything it knows: its <Term id="log-position">log position</Term>, the last entry it has reached. A follower at 511 knows the first 511 entries completely and nothing of the 512th.
+A new follower cannot start by replaying every order ever taken. It begins from a <Term id="snapshot">snapshot</Term>, a copy of the whole database at one point in the log, and replays what came after. (In <LessonLink id="concurrency" />, a snapshot was what one transaction sees, and nothing was copied. Here it is a real copy in files. Both show the data as it stood at one moment.) From then on, one number describes everything it knows: its <Term id="log-position">log position</Term>, the last entry it has reached. A follower at 511 knows the first 511 entries completely and nothing of the 512th.
 
 ## A follower is right about the past
 
@@ -152,7 +152,7 @@ A follower is the leader's log, replayed a little late. A confirmed write is cer
 
 </Note>
 
-Balcony can now lose a machine without losing a confirmed order. But Ana refreshes "My tickets", and her ticket is missing. She refreshes again and it is there. Once more, and it has gone. Every machine is healthy, and each page was read from a different one. <LessonLink id="consistency">The next lesson</LessonLink> asks how out of date an answer may be before it is wrong.
+Balcony can now lose a machine without losing a confirmed order. But Ana refreshes "My tickets", and her ticket is missing. She refreshes again and it is there. Once more, and it has gone, because each page was read from a different machine. Some late answers do no harm and others do, and Balcony has to decide <LessonLink id="consistency">how out of date an answer may be before it is wrong</LessonLink>.
 
 <Sources items={[
   { title: 'Log-Shipping Standby Servers', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/warm-standby.html', note: 'Followers, lag, the window for loss, and what waiting costs. The sections on synchronous replication are the clearest short account.' },

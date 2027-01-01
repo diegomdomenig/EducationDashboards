@@ -13,7 +13,9 @@ One minute ago the company that handles Balcony's card payments became slow. It 
 
 A buyer who presses "Pay" waits for the answer of the payment provider, because whether the payment worked is what they want to know (<LessonLink id="queues" />). If the answer does not come, Balcony can show a page that says "we are confirming your payment" and finish in the background. But nobody wrote down how long to wait before showing it. While the provider answered in 100 ms, nobody noticed that the number was missing.
 
-To see what its absence costs, count <Term id="worker">workers</Term>. Here a worker is a place in a web server that handles one request at a time, from start to finish. (The background workers of <LessonLink id="queues" /> are separate programs that no buyer waits for.) Balcony now receives 11,500 requests a second at its daily peak, and each needs 50 ms of processor time. That is 575 processor cores' worth of work. (With its usual waits, for the database for example, a request takes about 100 ms. To keep the count simple, this lesson leaves those waits out and lets a page hold its worker only for its 50 ms of work.) To stay at about 65% busy, Balcony runs 56 servers with 16 cores each, 896 cores in all. Give each core one worker, and there are 896 workers, of which 575 are busy. The other 321 are free.
+To see what its absence costs, count <Term id="worker">workers</Term>. Here a worker is a place in a web server that handles one request at a time, from start to finish. The background workers of <LessonLink id="queues" /> are separate programs that no buyer waits for. A request needs 50 ms of processor time. With its usual waits, for the database for example, it takes about 100 ms. To keep the count simple, this lesson leaves those waits out and lets a page hold its worker only for its 50 ms of work.
+
+Balcony now receives 11,500 requests a second at its daily peak. At 50 ms each, that is 11,500 × 0.05 = 575 processor cores' worth of work. To stay at about 65% busy, Balcony runs 56 servers with 16 cores each, 896 cores in all. Give each core one worker, and there are 896 workers, of which 575 are busy. The other 321 are free.
 
 A popular sale adds 50 purchases a second. <Term id="requests-in-progress">Requests in progress</Term> are the rate times the time each takes, so the provider normally occupies 50 × 0.1 = 5 workers. When it needs 10 seconds, the same 50 purchases a second would occupy 50 × 10 = 500. Together with the 575 that makes 1,075, and there are 896.
 
@@ -71,7 +73,7 @@ For Balcony's provider on a normal day, half of all calls finish within 100 ms, 
 
 Balcony chooses one second, a little above the 99.9th percentile. That cuts off about 100 good calls a day, each of which becomes a payment to look up. If the provider falls silent, 50 × 1 = 50 workers are held, and 575 + 50 leaves plenty free.
 
-Ten seconds would save those 100 calls and hold ten times as many workers. **A generous limit is generous with workers that other requests need.** In the other direction, 400 ms would cut off 2,000 good calls a day to free 30 workers that nobody is short of.
+Ten seconds would save those 100 calls and hold ten times as many workers. In the other direction, 400 ms would cut off 2,000 good calls a day to free 30 workers that nobody is short of.
 
 Switch the limit on in the first figure and run the slow provider again. The purchases do not go any faster. Almost every one now ends on the "confirming" page. The limit protects everybody else.
 
@@ -166,7 +168,7 @@ One part has no substitute. A buyer who is shown a guessed price or an old seat 
 
 <LessonLink id="cdn" /> divided this page by how old each part may be. Here the question is whether a part may be missing, and it cannot be answered from the code. Somebody has to decide that a sale without reviews is better than no sale, and it should be decided before the evening on which it matters (<LessonLink id="requirements" />).
 
-Test the reduced page on purpose, by making each dependency slow. Photoroom had specified its limit and never tried it.
+Test the reduced page on purpose, by making each dependency slow.
 
 ## When a single limit is enough
 

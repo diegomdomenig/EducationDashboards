@@ -4,9 +4,9 @@ import './boundaries.css'
 
 const PARTS = [
   { id: 'Events', asks: 'on sale?', short: 'on sale?', says: 'The show is on sale.' },
-  { id: 'Pricing', asks: 'how much?', short: 'price?', says: 'The amount is £57.' },
+  { id: 'Pricing', asks: 'how much?', short: 'price?', says: 'The amount is £60.' },
   { id: 'Holds', asks: 'still hers?', short: 'hers?', says: '14C is still kept for Ana.' },
-  { id: 'Payments', asks: 'reserve £57', short: '£57', says: '£57 is reserved on her card.' },
+  { id: 'Payments', asks: 'reserve £60', short: '£60', says: '£60 is reserved on her card.' },
   { id: 'Seats', asks: 'mark sold', short: 'mark sold', says: '' },
 ] as const
 const ALL = [0, 1, 2, 3, 4], ANG = ALL.map(i => (-90 + 72 * i) * Math.PI / 180)
@@ -47,8 +47,8 @@ export function NineServices() {
     return small ? PARTS[i].short : PARTS[i].asks
   }
   const [head, text] = crash
-    ? sale ? ['No stranded seat', 'The program stopped, and the database undid the whole transaction. 14C is still on hold for Ana and £57 is still reserved, so a worker can finish the purchase from its stored progress.']
-      : ['14C is sold, and nobody owns it', 'Seats had already saved its change. The order was never written. £57 is still reserved on Ana’s card.']
+    ? sale ? ['No stranded seat', 'The program stopped, and the database undid the whole transaction. 14C is still on hold for Ana and £60 is still reserved, so a worker can finish the purchase from its stored progress.']
+      : ['14C is sold, and nobody owns it', 'Seats had already saved its change. The order was never written. £60 is still reserved on Ana’s card.']
     : step === WRITE ? ['Orders: writing the order …', 'This is the last write of the purchase.']
       : step === SEATS ? ['5. Seats', sale ? 'Marks 14C sold, inside a transaction that is still open.' : 'Marks 14C sold, and saves it in its own database.']
         : playing ? [`${step + 1}. ${PARTS[step].id}`, PARTS[step].says]

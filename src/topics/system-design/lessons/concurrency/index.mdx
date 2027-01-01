@@ -134,7 +134,11 @@ Those descriptions follow PostgreSQL. Other databases use the same names, which 
 
 MySQL's repeatable read allows the lost update that PostgreSQL's prevents, and it is MySQL's default. Oracle's serializable is a level at which write skew can happen. PostgreSQL itself used the word that way until version 9.1, when [what had been called serializable was renamed repeatable read](https://www.postgresql.org/docs/current/transaction-iso.html) and a stricter level took over the name. So when a design says "we use repeatable read", ask of which database, and which anomalies that leaves.
 
-**Why not serializable everywhere?** Because the database keeps the promise by refusing transactions. PostgreSQL allows both of Ben's tabs to run and remembers what each has read. Tab 1 counted his tickets and did not see the three that tab 2 added. If the two had run one after the other, that would mean tab 1 ran first. Tab 2 did not see tab 1's three either, so by the same argument tab 2 ran first. No one-at-a-time order fits both, and PostgreSQL aborts one. It sometimes aborts a transaction that would have been harmless, because it looks for signs of trouble and does not wait for proof. MySQL makes reads take locks instead, so readers and writers block each other and deadlocks become more likely.
+**Why not serializable everywhere?** Because the database keeps the promise by refusing transactions. PostgreSQL allows both of Ben's tabs to run and remembers what each has read. Tab 1 counted his tickets and did not see the three that tab 2 added. Had tab 2 run first and finished, tab 1 would have counted those three. So in any one-at-a-time order, tab 1 must come first. But tab 2 did not see tab 1's three tickets either, so by the same reasoning tab 2 must come first. Both cannot be true. No order gives this result, and PostgreSQL aborts one of the two.
+
+It sometimes aborts a transaction that would have been harmless, because it looks for signs of trouble and does not wait for proof.
+
+MySQL makes reads take locks instead, so readers and writers block each other and deadlocks become more likely.
 
 The application must then run the aborted transaction again from its beginning. This has to be written, and it has to be harmless: a purchase that sends an email inside its transaction may send it twice. The promise also covers only transactions that run at this level. If the website's purchase is serializable and an import script adds tickets at the default level, the limit [can still be broken](https://www.postgresql.org/docs/current/applevel-consistency.html).
 
@@ -175,7 +179,7 @@ And a confirmed purchase does not survive the loss of the disk. Choose "Destroy 
 
 Part of the price is waiting, for locks and for retries, and with about 1,000 orders a day hardly anyone notices.
 
-Then Balcony becomes popular. Pages that touch no lock at all used to answer in a fraction of a second. Now they take a whole second. No code has changed, and the server still has idle moments. <LessonLink id="queueing">The next lesson</LessonLink> asks where that time goes.
+Then Balcony becomes popular. Pages that touch no lock at all used to answer in a fraction of a second. Now they take a whole second. No code has changed, and the server still has idle moments, so it is not obvious <LessonLink id="queueing">where the rest of that second goes</LessonLink>.
 
 <Sources items={[
   { title: 'Transaction Isolation', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/transaction-iso.html', note: 'What each level does, the condition tested again after a wait, and the older meaning of serializable.' },

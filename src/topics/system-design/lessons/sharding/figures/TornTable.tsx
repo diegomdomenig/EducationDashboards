@@ -6,16 +6,16 @@ import './sharding.css'
 type Cut = 'buyer' | 'event' | 'order'
 type Row = { id: string; buyer: string; event: string; seat: string; order: number; shard: Record<Cut, 0 | 1> }
 const ROWS: Row[] = [
-  { id: 'a14', buyer: 'Ana', event: 'Friday', seat: '14C', order: 9001, shard: { buyer: 0, event: 0, order: 0 } },
-  { id: 'a3', buyer: 'Ana', event: 'Saturday', seat: '3A', order: 9001, shard: { buyer: 0, event: 1, order: 0 } },
+  { id: 'a14', buyer: 'Ana', event: 'Friday', seat: '14C', order: 9061, shard: { buyer: 0, event: 0, order: 0 } },
+  { id: 'a3', buyer: 'Ana', event: 'Saturday', seat: '3A', order: 9061, shard: { buyer: 0, event: 1, order: 0 } },
   { id: 'old', buyer: 'Ana', event: 'In May', seat: '22F', order: 8740, shard: { buyer: 0, event: 1, order: 1 } },
-  { id: 'b14', buyer: 'Ben', event: 'Friday', seat: '14C', order: 9002, shard: { buyer: 1, event: 0, order: 1 } },
+  { id: 'b14', buyer: 'Ben', event: 'Friday', seat: '14C', order: 9062, shard: { buyer: 1, event: 0, order: 1 } },
   { id: 'cleo', buyer: 'Cleo', event: 'Saturday', seat: '3B', order: 8995, shard: { buyer: 1, event: 1, order: 0 } },
 ]
 const RULES = [
   { id: 'seat', rows: ['a14', 'b14'], tone: 'var(--s2)', bad: 'sold twice', name: 'Seat 14C on Friday is sold once', lost: 'Neither shard sees both rows. The seat is sold twice.', kept: 'The database refuses Ben’s ticket.' },
   { id: 'mine', rows: ['a14', 'a3', 'old'], tone: 'var(--s7)', bad: 'slower', name: '“My tickets” is one lookup', lost: 'The page has to ask every shard.', kept: 'All of Ana’s tickets are on one shard.' },
-  { id: 'basket', rows: ['a14', 'a3'], tone: 'var(--s3)', bad: 'can be half done', name: 'Order 9001 is whole or absent', lost: 'One ticket may be stored and the other not.', kept: 'One transaction covers both tickets.' },
+  { id: 'basket', rows: ['a14', 'a3'], tone: 'var(--s3)', bad: 'can be half done', name: 'Order 9061 is whole or absent', lost: 'One ticket may be stored and the other not.', kept: 'One transaction covers both tickets.' },
 ]
 const CUTS = [{ value: 'buyer', label: 'Buyer' }, { value: 'event', label: 'Event' }, { value: 'order', label: 'Order number' }] as const
 const R = 44, HEAD = 40, GAP = 44

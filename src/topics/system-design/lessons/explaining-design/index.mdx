@@ -39,7 +39,7 @@ Turn on "Show only what nobody has checked". Most of the page goes pale. Five as
 
 Read from top to bottom, the document is one argument.
 
-**The estimate shows that the site as it is will fail.** If all 500,000 people are let in and move at a normal pace, they need about 1,700 processor cores. Balcony keeps 575 busy on an ordinary evening and has 896 to count on, which is what remains if one of its three buildings is lost (<LessonLink id="redundancy" />). Most of the crowd has to wait outside. So the design needs a **waiting page** that costs Balcony's servers nothing, and a **door**: a check in front of the servers that lets people in at a set rate.
+**The estimate shows that the site as it is will fail.** If all 500,000 people are let in and move at a normal pace, they need about 1,700 processor cores. Balcony keeps 575 busy on an ordinary evening and has 896 to count on, which is what remains if one of its three buildings is lost (<LessonLink id="redundancy" />). Most of the crowd has to wait outside. So the design needs a <Term id="waiting-room">waiting room</Term>, as in <LessonLink id="overload" />. It has two halves: a **waiting page** that costs Balcony's servers nothing, and a **door**, which is a check in front of the servers that lets people in at a set rate.
 
 **Even the places in the line cannot come from Balcony.** In <LessonLink id="overload" /> Balcony's servers signed each visitor's place. Here everybody needs one within the first minute. If each person sent the servers one ordinary request for it, that alone would keep about 415 cores busy, and only 321 are free. So the CDN does this work. Besides keeping copies, many CDNs can [run a small program at the edge](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions.html). This one checks the signed token that a visitor received when signing in, and signs one place for each account.
 
@@ -191,7 +191,7 @@ To let others find the flaws in a design, give them something to compare it with
 
 </Note>
 
-The two engineers now have their answers, and a particular line to point at when they disagree. But so far the document only says that no seat is sold twice, that no money is kept without a ticket and that the site stays usable. The system that will be built from it does not exist yet. Once it does, it may differ from the document in a way that nobody notices. <LessonLink id="verifying-designs">The next lesson</LessonLink> asks how anyone would know.
+The two engineers now have their answers, and a particular line to point at when they disagree. But so far the document only says that no seat is sold twice, that no money is kept without a ticket and that the site stays usable. The system that will be built from it does not exist yet. Once it does, it may differ from the document in a way that nobody notices, unless somebody <LessonLink id="verifying-designs">tests the system against each promise</LessonLink>.
 
 (Statements about companies and their documents were last checked on 31 December 2026.)
 

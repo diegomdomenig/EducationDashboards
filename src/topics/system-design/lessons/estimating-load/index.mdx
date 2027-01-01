@@ -52,7 +52,7 @@ But the ranking depends on what the site sends. Text pages come to about 0.5 MB 
 
 <FourTanks />
 
-With the trailer, the same visitors fill almost half of the network link and a little over a third of the processor, so the network is now the part that would fill first. The other three levels do not move. Storage stays where it was because a trailer is stored once, however many times it is sent. So before asking how many users a system can take, ask what each of them makes it do.
+With the trailer, the same visitors fill almost half of the network link and a little over a third of the processor, so the network is now the part that would fill first. The other three levels do not move. Storage stays where it was because a trailer is stored once, however many times it is sent.
 
 ## The guesses may be wrong and the answer still right
 
@@ -128,7 +128,15 @@ An estimate has done its job when it settles a decision. So turn each claim in t
 
 The database may still turn out too small, since the high end of the table asks it for almost 700 requests per second and it is assumed to answer 200. But nearly all of those are people looking at pages. Only about one request in 500 is an order, so moving the orders elsewhere would bring almost no relief.
 
-**"The trailer will fill the network link."** Sending 20 MB to each of 50,000 visitors is 1 TB a day. Spread over 86,400 seconds that is about 12 MB, or 93 megabits, per second. Five times that at the peak, plus 12 megabits for the pages, gives about 470, close to half of a 1-gigabit link. The low end of the range is 110 megabits and the high end 5,800. The crowd would need about 5,500. The claim says that the link will be full, so the line stands at 1,000 megabits, and it runs through the middle of the range. (To plan with room to spare, stay below 65% of that, 650 megabits.) So for a link of this size the claim may be right.
+**"The trailer will fill the network link."** Sending 20 MB to each of 50,000 visitors is 1 TB a day. Spread over 86,400 seconds that is about 12 MB, or 93 megabits, per second. Five times that at the peak, plus 12 megabits for the pages, gives about 470, close to half of a 1-gigabit link. The ends of the range and the crowd follow in the same way, in round numbers:
+
+| | Trailers sent | Average, megabits per second | At the peak | With the pages |
+|---|---|---|---|---|
+| Low | 20,000 × 20 MB in a day | 37 | × 3 = 110 | 110 |
+| High | 200,000 × 20 MB in a day | 370 | × 15 = 5,550 | 5,830 |
+| Crowd | 2,000 × 20 MB in a minute | 5,330 | 5,330 | 5,470 |
+
+The claim says that the link will be full, so the line stands at 1,000 megabits, and it runs through the middle of the range. (To plan with room to spare, stay below 65% of that, 650 megabits.) So for a link of this size the claim may be right.
 
 <ThreeClaims />
 
@@ -180,7 +188,7 @@ Turn people into requests per second at the peak. Multiply by what one request u
 
 </Note>
 
-For Balcony, this takes the second storage system and probably most of the servers out of the plan. It leaves some questions that no arithmetic can answer. Does the trailer play by itself? Must the minute when 2,000 people arrive go well, or may the site be slow for them? How slow is too slow, and what must never go wrong however busy it gets? Those are decisions about what Balcony should be, and <LessonLink id="requirements">the next lesson</LessonLink> is about making them before the design makes them by default.
+For Balcony, this takes the second storage system and probably most of the servers out of the plan. It leaves some questions that no arithmetic can answer. Does the trailer play by itself? Must the minute when 2,000 people arrive go well, or may the site be slow for them? How slow is too slow, and what must never go wrong however busy it gets? Those are decisions about what Balcony should be, and somebody has to <LessonLink id="requirements">make them and write them down</LessonLink> before the design makes them by default.
 
 <Sources items={[
   { title: 'Stack Overflow: The Architecture, 2016 Edition', by: 'Nick Craver', year: 2016, url: 'https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/', note: 'One day of traffic in exact numbers, and the machines that handled it.' },

@@ -2,7 +2,7 @@ import { Figure } from '@/ui'
 import './permissions.css'
 
 type Org = 'Blue Door' | 'Night Owl'
-const ROWS: { id: number; org: Org; sum: number }[] = [{ id: 9041, org: 'Night Owl', sum: 57 }, { id: 9042, org: 'Blue Door', sum: 20 }, { id: 9043, org: 'Night Owl', sum: 57 }, { id: 9044, org: 'Blue Door', sum: 40 }, { id: 9045, org: 'Night Owl', sum: 57 }, { id: 9046, org: 'Blue Door', sum: 20 }]
+const ROWS: { id: number; org: Org; sum: number }[] = [{ id: 9051, org: 'Night Owl', sum: 60 }, { id: 9052, org: 'Blue Door', sum: 20 }, { id: 9053, org: 'Night Owl', sum: 60 }, { id: 9054, org: 'Blue Door', sum: 40 }, { id: 9055, org: 'Night Owl', sum: 60 }, { id: 9056, org: 'Blue Door', sum: 20 }]
 /** What the program wrote, and what the database adds. `null` stands for an organizer that was never stated. */
 const CASES: { name: string; asks: Org | 'all'; adds?: Org | null; end: string }[] = [
   { name: 'Condition written', asks: 'Blue Door', end: 'right' },

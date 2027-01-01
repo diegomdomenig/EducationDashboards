@@ -152,7 +152,7 @@ Code for handling errors runs rarely, so it is rarely tested. The same study is 
 
 Faults should first be caused in a copy of the system. Some teams go on to do it in production, because only production has the real data, the real settings and the real traffic. That should start with a small group of users, with a way to stop at once and a known way back (<LessonLink id="safe-releases" />). Amazon says that [733 such experiments](https://aws.amazon.com/blogs/aws/how-aws-powered-prime-day-2024-for-record-breaking-sales/) were run to prepare its shop for the Prime Day sale in 2024. How much testing in production is worth the risk is disputed, and it depends mostly on how quickly an experiment can be stopped.
 
-A restore drill is the same idea applied to data. You lose the database on purpose, in a safe place, and measure how long it takes to get it back and what is missing (<LessonLink id="backups-recovery" />). It tests the promise made there: a disaster costs at most one minute of orders, and selling starts again within three hours. That promise is broken if more orders are missing when the drill ends, or if it takes longer.
+A restore drill is the same idea applied to data. You lose the database on purpose, in a safe place, and measure how long it takes to get it back and what is missing (<LessonLink id="backups-recovery" />). It tests the promise made there: a disaster costs at most one minute of orders, and selling starts again within three hours.
 
 ## A load test that waits for replies hides the trouble
 
@@ -184,7 +184,7 @@ Waiting load is the right test when the real callers wait. Twelve workers that t
 
 ### What to look for
 
-The document's estimate says what should fill first, so the test can contradict it. The provider accepts 50 payments a second for this sale and half of those let in buy, so checkout fills just above 100 people a second. The processors of the 56 servers that remain if one building is lost fill at 321.
+The document's estimate says what should fill first, so the test can contradict it. The provider accepts 50 payments a second for this sale and half of those let in buy, so checkout fills just above 100 people a second. The processors come next. The 56 servers that remain if one building is lost have 896 cores, and ordinary traffic keeps 575 of them busy, which leaves 321. A visit of 20 requests at 50 ms each takes one second of processor time, so each person let in per second keeps about one core busy. The processors are therefore full at about 321 people a second.
 
 So the test runs on 56 servers, with the usual evening traffic underneath. It lets in 100 people a second, later 200, later 321. Each rate is kept up for longer than five minutes, the length of a visit, because until the first visitors leave, the number inside is still growing. The test also needs far more seats than the hall's 20,000. Otherwise it sells out within minutes, and the load stops before it has built up.
 

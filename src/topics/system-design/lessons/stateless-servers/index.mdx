@@ -70,7 +70,7 @@ A server may still keep things in memory for speed, as long as it can lose them 
 
 ### What the move costs
 
-Every page now begins with the question "who is this?", and the database answers it. At peak that is 1,150 extra reads a second. Each is a lookup of one row by its identifier, about the cheapest question there is. But all of them go to the one part of Balcony that has no second copy. <LessonLink id="caching" /> takes most of them away again.
+Every page now begins with the question "who is this?", and the database answers it. At peak that is 1,150 extra reads a second. Each is a lookup of one row by its identifier, about the cheapest question there is. (<LessonLink id="estimating-load" /> assumed that the database could answer 200 requests a second. That was a cautious guess, made before there was a page to time. The database has since been measured and moved to a larger machine, and it answers many times that.) But all of them go to the one part of Balcony that has no second copy. <LessonLink id="caching" /> takes most of them away again.
 
 There are two ways to avoid the lookup.
 
@@ -182,7 +182,7 @@ A second copy is safe when no server holds anything that a later request needs. 
 
 </Note>
 
-Balcony now has six identical servers of 16 cores each. They can carry the peak with one of them missing, and they can be updated one at a time in the middle of the day. So far we have assumed that they take turns. <LessonLink id="load-balancing">The next lesson</LessonLink> asks who picks a server for each request, and what happens when one of the six is slower than the rest.
+Balcony now has six identical servers of 16 cores each. They can carry the peak with one of them missing, and they can be updated one at a time in the middle of the day. So far we have assumed that they take turns. That goes wrong when one of the six is slower than the rest, so something has to <LessonLink id="load-balancing">choose a server for each request</LessonLink> with more care.
 
 <Sources items={[
   { title: 'The Twelve-Factor App, VI. Processes', by: 'Adam Wiggins', url: 'https://12factor.net/processes', note: 'One page: the rule about state, what a restart wipes, and the case against sticky sessions.' },

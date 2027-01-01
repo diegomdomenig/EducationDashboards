@@ -50,7 +50,7 @@ Two protections are lost as well. The database used to refuse an order for an ev
 
 And a sale could now depend on two databases. Every purchase asks whether the show is on sale and what the ticket costs, and those facts stay on the other side. If it had to ask there each time, both databases would have to be up, and an upgrade of the old one would still stop ticket sales. So the new database keeps its own copy of these few facts, which follows the originals within moments. If the old one is down, sales go on with the last facts that arrived. The cost is that a new price, or a stop to the sale of a show, takes effect a moment late.
 
-One preparation comes before any data is copied. Every read and write of these tables must go through the module that owns them. If a forgotten report still queries `orders` directly, it will go on reading the old table after the move, and nobody will be told. Only when there is a single way in is there a single place to switch.
+One preparation comes before any data is copied. Every read and write of these tables must go through the module that owns them. If a forgotten report still queries `orders` directly, it will go on reading the old table after the move, and nobody will be told.
 
 ## Follow first, copy second
 
@@ -213,7 +213,7 @@ Follow changes before copying history, and compare before trusting. Keep each de
 
 The purchase now has its own database. If a script damages the orders again, they can be restored without copying or touching anyone else's data, though the sales made since would still have to be merged in. Partners had to give up relying on rising order numbers. Apart from that, those who connected to the API in the last lesson noticed only a few seconds in which one show could not be sold.
 
-There are many such partners by now, and door staff, and agents that work for organizers. Each of them logs in correctly. So far Balcony has asked nothing more of them, and it will hand any order to anyone who names it. <LessonLink id="login-permissions">The next lesson</LessonLink> asks what each of them should be allowed to do.
+There are many such partners by now, and door staff, and agents that work for organizers. Each of them logs in correctly. So far Balcony has asked nothing more of them, and it will hand any order to anyone who names it. Somebody has to decide <LessonLink id="login-permissions">what each of them may do</LessonLink>, and Balcony has to check it at every request.
 
 <Sources items={[
   { title: 'Online migrations at scale', by: 'Jacqueline Xu, Stripe', year: 2017, url: 'https://stripe.com/blog/online-migrations', note: 'The four steps with diagrams and code: write both, move reads, move writes, remove the old data.' },

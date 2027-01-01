@@ -107,7 +107,7 @@ The race in that lesson needed two purchases within a few milliseconds of each o
 
 The repair keeps the cache. Checkout may read the cached map to turn away a hopeless attempt early, provided that the conditional update still decides before the buyer hears "yes". An old map then costs somebody a "sorry, just taken".
 
-The other reads are settled in the same way, by what is done with the answer. A description may be some minutes old. A displayed price may be a minute old if checkout reads the current price and shows it before the buyer pays. The seat map may be 30 seconds old, and the seat being bought may not be old at all.
+The other reads are settled in the same way, by what is done with the answer. A description may be some minutes old. A displayed price may be a minute old if checkout reads the current price and shows it before the buyer pays.
 
 ## An old value can arrive after the delete
 
@@ -182,7 +182,7 @@ A cache trades freshness for work saved. Decide for each use how old an answer m
 
 </Note>
 
-Balcony's copies now sit in the same building as its servers, less than a millisecond away. A visitor in Sydney is 17,000 km from both and still waits more than half a second for the page to begin. <LessonLink id="cdn">The next lesson</LessonLink> moves the copies closer to her.
+Balcony's copies now sit in the same building as its servers, less than a millisecond away. A visitor in Sydney is 17,000 km from both and still waits more than half a second for the page to begin. To help her, <LessonLink id="cdn">the copies have to be kept much nearer to where she is</LessonLink>.
 
 <Sources items={[
   { title: 'Scaling Memcache at Facebook', by: 'Nishtala et al.', year: 2013, url: 'https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf', note: 'Deleting and not updating, permits (which the paper calls leases), deletes driven by the database, and warming up an empty cache.' },

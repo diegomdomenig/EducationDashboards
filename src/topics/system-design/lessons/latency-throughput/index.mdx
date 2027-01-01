@@ -28,7 +28,7 @@ In the figure each dot is one request. The few on the far right are called the t
 
 If the slow twelve get twice as slow, the average goes from 107 to 125 ms. On a dashboard that looks like an ordinary day. The 99th percentile doubles.
 
-A percentile has a blind spot of its own. With 9 slow requests in 1,000 instead of 12, the 990th in the list is one of the fast ones, and the 99th percentile says 137 ms. Nine requests took 1.5 seconds and the number does not show it. A percentile says how bad things are for one chosen share of requests, and trouble that is rarer than that share stays out of sight. To see it you need a higher percentile, or a plain count of slow requests.
+A percentile has a blind spot of its own. With 9 slow requests in 1,000 instead of 12, the 990th in the list is one of the fast ones. Those spread around 90 ms, and the slowest of them take about 140. The 990th is at that slow edge, so the 99th percentile says 137 ms. Nine requests took 1.5 seconds and the number does not show it. A percentile says how bad things are for one chosen share of requests, and trouble that is rarer than that share stays out of sight. To see it you need a higher percentile, or a plain count of slow requests.
 
 Amazon chose a higher one. In 2007 its engineers [described](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) how its internal services promise each other a response time for 99.9% of requests, and why they did not use averages or medians. Customers with a long history need more processing, so the slowest answers can go to the longest-standing customers. They generally stopped at 99.9%, because improving still rarer cases cost much more. In one of their storage systems, the 99.9th percentile was about ten times the average.
 
@@ -154,7 +154,7 @@ An average can look good while many people wait, because it hides rare slow requ
 
 </Note>
 
-Balcony can finish 80 requests a second and its busy hour brings 30, so there is room. That was easy to say, because the site is open and its requests can be counted. But somebody had to choose the machine before the first visitor came. <LessonLink id="estimating-load">The next lesson</LessonLink> asks where a number like 30 comes from when there is nothing to count yet.
+Balcony can finish 80 requests a second and its busy hour brings 30, so there is room. That was easy to say, because the site is open and its requests can be counted. But somebody had to choose the machine before the first visitor came. With nothing to count yet, a number like 30 has to be <LessonLink id="estimating-load">estimated from a few guesses</LessonLink>.
 
 <Sources items={[
   { title: 'The Tail at Scale', by: 'Jeffrey Dean and Luiz André Barroso', year: 2013, url: 'https://www.barroso.org/publications/TheTailAtScale.pdf', note: 'Six readable pages: the 63%, the measurements from a Google service, causes of slow requests and ways to live with them.' },

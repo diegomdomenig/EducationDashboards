@@ -6,7 +6,7 @@ import { ThreeHours } from './figures/ThreeHours'
 
 Balcony's search service can answer 200 requests a second, and on an ordinary evening it gets 140. One evening a mention on television pushes that to 300 for thirty seconds. Then the extra visitors are gone and the rate is back at 140. Ten minutes later the search page still answers nobody. All its workers are busy, the machines are healthy, and there is no fault left to find.
 
-The service had the protection that <LessonLink id="timeouts" /> asked for. Every call was cut off after one second, so nobody waited for ever. And every call that was cut off was made again. That second habit is what keeps search down, and this lesson explains how. It begins with a payment, where the habit is easiest to see. (Balcony's figures are illustrative, and the results for search come from a simulation.)
+The service had the protection that <LessonLink id="timeouts" /> asked for. Every call was cut off after one second, so nobody waited for ever. And every call that was cut off was made again. That second habit is what keeps search down, and this lesson explains how. It begins with a payment, where the habit is easiest to see. (Balcony's figures are illustrative. The search service here is smaller than Balcony's real one would be, to keep the numbers easy to follow, and the results for it come from a simulation.)
 
 ## Three sensible layers make twenty-seven calls
 
@@ -84,7 +84,7 @@ The figure follows one request from every quarter of a second. The blue part of 
 
 The useful part of the work has a name, <Term id="goodput">goodput</Term>: answers that arrive while someone still wants them. Before the spike, all of the work was useful. A few seconds into it, the service still finishes 200 requests a second and its goodput is zero. A graph of finished requests or of busy workers looks like a service doing its utmost.
 
-It also stays at zero, because the server takes requests in order of arrival. As long as the line holds more than one second of work, *every* request in it is served too late. Not even a lucky few get through.
+It also stays at zero, because the server takes requests in order of arrival. As long as the line holds more than one second of work, *every* request in it is served too late.
 
 ## The spike ends and the failure does not
 
@@ -192,7 +192,7 @@ A trigger starts an overload, and a loop can keep it going after the trigger is 
 
 </Note>
 
-Every rescue that worked quickly turned people away. An engineer did it by hand, at AWS more than four hours into the outage. The service itself had accepted every request until it could finish none. <LessonLink id="overload">The next lesson</LessonLink> asks how a system can refuse work early and by itself, and whom it should refuse.
+Every rescue that worked quickly turned people away. An engineer did it by hand, at AWS more than four hours into the outage. The service itself had accepted every request until it could finish none. A system can also <LessonLink id="overload">refuse work early and by itself</LessonLink>, and then its design has to say whom it refuses.
 
 <Sources items={[
   { title: 'Metastable Failures in Distributed Systems', by: 'Bronson, Aghayev, Charapko and Zhu', year: 2021, url: 'https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf', note: 'Seven readable pages. Trigger, loop, the zones of load, and the retry and cache examples.' },

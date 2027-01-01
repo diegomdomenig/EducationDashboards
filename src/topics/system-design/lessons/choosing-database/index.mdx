@@ -78,15 +78,32 @@ A common way to choose is a table of points: speed 4, cost 3, ease of use 5, mul
 
 Instead, take the facts one at a time and let each remove what cannot work, with a reason you could say aloud.
 
-**Orders.** The first fact is a rule across several rows. Search, vector and object stores do not try to keep one. Many analytical databases [do have transactions](https://docs.snowflake.com/en/sql-reference/transactions), but they are built for large loads and handle a steady flow of small changes badly. A wide-column store usually keeps a rule only among rows that share a shard key. Some key-value stores can save several records as one, so for them the second fact decides: people ask about orders by buyer, by event and by venue, and a key-value store answers only to its key. A document database may pass both, if its transactions reach across documents, though it is weaker at the varied questions. Size removes nothing: 60 rows a second is a small fraction of what one leader can take. The relational database is left without a mark against it.
+**Orders.** Two facts do the work here: a rule that spans several rows, and questions of many kinds.
 
-**Activity.** There is no rule, so the first fact removes nothing. The most frequent question names an event and wants a stretch of time. Vector and object stores cannot answer that well. The size, 270 TB a year, is more than a single relational leader should hold. Compressed, a year might fit on one large machine for now (<LessonLink id="sharding" />), but Balcony has decided to plan for growth, so size counts against the relational family here. Five families are left. A search engine could do it. Many companies keep their server logs in one, and in the maker's own test in 2020 three machines [took in 62,000 events a second](https://www.elastic.co/blog/benchmarking-and-sizing-your-elasticsearch-cluster-for-logs-and-metrics). But Balcony would pay to index fields that nobody searches. A document database would work, although nothing here is nested. Some key-value stores keep records in order under a key, and those would do. An analytical database deserves a serious look, since "live demand" is a total. It takes large batches happily, and many small live questions are its weak side.
+- **Search, vector and object stores** do not try to keep a rule across rows, so they are out.
+- **Analytical databases** often [do have transactions](https://docs.snowflake.com/en/sql-reference/transactions), but they are built for large loads and handle a steady flow of small changes badly.
+- **Wide-column stores** usually keep a rule only among rows that share a shard key. That is not enough for an order with tickets for two events.
+- **Key-value stores** can in some cases save several records as one, so the rule alone does not remove them all. The questions do. People ask about orders by buyer, by event and by venue, and a key-value store answers only to its key.
+- **Document databases** may pass both tests, if their transactions reach across documents. They are weaker at the varied questions.
+- **Relational databases** pass both.
+
+Size removes nothing: 60 rows a second is a small fraction of what one leader can take. The relational database is left without a mark against it.
+
+**Activity.** There is no rule, so the first fact removes nothing. The most frequent question names an event and wants a stretch of time. Vector and object stores cannot answer that well. The size, 270 TB a year, is more than a single relational leader should hold. Compressed, a year might fit on one large machine for now (<LessonLink id="sharding" />), but Balcony has decided to plan for growth, so size counts against the relational family here.
+
+Five families are left: search, document, key-value, wide-column and analytical.
+
+- **A search engine** could take the volume. Many companies keep their server logs in one, and in the maker's own test in 2020 three machines [took in 62,000 events a second](https://www.elastic.co/blog/benchmarking-and-sizing-your-elasticsearch-cluster-for-logs-and-metrics). But Balcony would pay to index fields that nobody searches.
+- **A document database** would work, although nothing here is nested.
+- **A key-value store** would do if it is one of those that keep records in order under a key.
+- **A wide-column store** is made for a heavy stream of writes, read in order under a known key. It is poor at new kinds of question.
+- **An analytical database** deserves a serious look, since "live demand" is a total. It takes large batches happily, and many small live questions are its weak side.
 
 So the facts give a short list here, and they do not pick the winner. Balcony takes a wide-column store, because its questions are known in advance and the most frequent one names the event. The check on one visitor stays expensive, since it does not name an event and has to ask every shard. A team that already ran an analytical database could reasonably use that instead. When several stores survive, familiarity is a perfectly good reason to choose between them.
 
 <Check q="Visitors want to search 50,000 events by word. Does Balcony need a search engine?">
 
-Not yet. A relational database can index words, and 50,000 rows is a small table. A search engine would be justified by something the built-in search did badly, such as ranking or misspelt words, and nobody has found that yet.
+Not for that alone. A relational database can index words, and 50,000 rows is a small table. A search engine is justified by something the built-in search does badly. At Balcony that was misspelled names, and it has run a small engine since it had a million visits a day. (<LessonLink id="comparing-options" /> goes through that choice.)
 
 </Check>
 
@@ -178,11 +195,12 @@ Each placement can be written as one line: the data, the deciding fact, the home
 | Venues, events | Small, and joined to orders | The same database |
 | Activity | 270 TB a year, asked by event | A wide-column store in 100 shards, by event and day |
 | Posters | Large files, always whole | Object storage |
+| Words to search events by | Misspelled names must be found | A small search engine, as a copy |
 | Listing pages | Many people want the same answer | The cache and the CDN, as copies |
 
 A line like this also says when to reconsider. If the organizers accept 30 days of activity instead of a year, 270 TB becomes about 23, and a simpler home is possible again.
 
-The map shows Balcony before and after this section. Draw the databases by bytes, then lose each of them in turn.
+The map shows Balcony before and after this section. (It leaves out the search engine, because nothing else depends on it.) Draw the databases by bytes, then lose each of them in turn.
 
 <EndOfSectionFour />
 

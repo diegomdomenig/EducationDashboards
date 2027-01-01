@@ -9,7 +9,7 @@ He reloads the page. Other buyers press "Pay" again. The seat is sold and the mo
 
 Even on a good evening the page does more than it needs to while the buyer waits. Balcony saves the order (20 ms), charges the card (100 ms), makes the ticket file (500 ms), sends the email (300 ms) and updates the search index (80 ms). That is one second, of which saving the order takes a fiftieth. (All of Balcony's figures in this lesson are illustrative.)
 
-Updating search is a step of its own because Balcony has added a <Term id="search-engine">search engine</Term> since <LessonLink id="choosing-database" />. Buyers misspell artists' names, and the database's own word search does not cope with that. (<LessonLink id="comparing-options" /> goes through that choice in detail.) The engine keeps its own copy of what can be found, and somebody has to tell it about each sale.
+Updating search is a step of its own because Balcony runs a separate <Term id="search-engine">search engine</Term>, and has done since it had a million visits a day. Buyers misspell artists' names, and the database's own word search does not cope with that. (<LessonLink id="comparing-options" /> goes through that choice in detail.) The maps have left it out until now, because no other part depended on it. The engine keeps its own copy of what can be found, and somebody has to tell it about each sale.
 
 If the page answers earlier, some of the work is still undone when the buyer reads the answer. This lesson is about what the page may then promise, and what it takes to keep the promise.
 
@@ -72,7 +72,7 @@ The payment job is saved already marked as taken by the server that handles the 
 
 ### How several workers share one table
 
-A worker looks for a row that is waiting, writes its own name on it, and starts. If several workers look at once, they all find the same first row, and each has to wait for the one before to let go of it (<LessonLink id="concurrency" />). PostgreSQL can be told to skip rows that somebody else has locked, so each worker gets a different one. Its manual says that this gives an "inconsistent view of the data" and is unsuitable for general use, but fits [several consumers reading "a queue-like table"](https://www.postgresql.org/docs/current/sql-select.html). A worker looking for something to do does not need a complete picture. Any waiting job will do.
+A worker looks for a row that is waiting, writes its own name on it, and starts. If several workers look at once, they all find the same first row, and each has to wait for the one before to let go of it (<LessonLink id="concurrency" />). PostgreSQL can be told to skip rows that somebody else has locked, so each worker gets a different one. Its manual says that this gives an "inconsistent view of the data" and is unsuitable for general use, but fits [several consumers reading "a queue-like table"](https://www.postgresql.org/docs/current/sql-select.html). A worker looking for something to do does not need a complete picture.
 
 In 1995 Jim Gray argued in a note titled ["Queues Are Databases"](https://arxiv.org/abs/cs/0701158) that a queue needs security, recovery and monitoring, and that a database already has them.
 

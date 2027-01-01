@@ -82,7 +82,7 @@ The database query wins with 16 points and fails the requirement. Ben is still t
 
 Two columns go with it. Search quality matters as much as ever, but both survivors have it in full, so it can no longer tell them apart. They are also equally easy to leave. Either way the index is a copy that can be filled again from the main database. **Compare the survivors only on what differs between them.**
 
-Then a second weakness appears. The engine leads by 6 to 5. Give running effort a weight of 2, and the hosted service leads by 9 to 8. Nobody has learned anything new about either option. Someone has changed their mind about effort, and the total reports it back as a result. A table like this is useful for finding out where people disagree. It does not resolve the disagreement.
+Then a second weakness appears. The engine has 2 points for running effort and 4 for monthly cost, and the hosted service has 4 and 1. So the engine leads by 6 to 5. Count effort twice, and the engine has 2 × 2 + 4 = 8 while the hosted service has 2 × 4 + 1 = 9. Nobody has learned anything new about either option. Someone has changed their mind about effort, and the total reports it back as a result. A table like this is useful for finding out where people disagree. It does not resolve the disagreement.
 
 Here it also counts one thing twice. "Running effort" and "monthly cost" stand in separate columns, yet the effort is done by people who are paid. Turn the effort into money, and one question is left: which of the two costs less? That can be calculated, provided that everything is counted.
 
@@ -189,7 +189,7 @@ At the last stage, this year's orders pay for next year's product. The number of
 
 Now move the slider. Planning for busier servers is risky (<LessonLink id="queueing" />), and it saves a fraction of a cent. Balcony's 84 servers are about 9% busy on average. They are there for the daily peak and for the day a building is lost. That readiness is most of the server bill, and the whole bill is less than one square. A company that spent more on machines than on people would find the opposite.
 
-The last block is there for scale. Stripe's [standard fee](https://stripe.com/pricing) for an online card payment in the US is 2.9% plus 30 cents, which is \$2.04 on a \$60 ticket. That is more than servers, data and people together at every stage, and it depends on a contract and not on a design. Look at the sizes before deciding where to save.
+The last block is there for scale. Stripe's [standard fee](https://stripe.com/pricing) for an online card payment in the US is 2.9% plus 30 cents, which is \$2.04 on a \$60 ticket. That is more than servers, data and people together at every stage, and it depends on a contract and not on a design.
 
 <Deeper title="What would perfect scaling save?">
 
@@ -221,7 +221,7 @@ Ask first what undoing the choice would take, and spend effort accordingly. Let 
 
 </Note>
 
-All this fits on half a page, and it protects Balcony only as long as someone can find the page. In two years the three engineers may have left. The next team will find a search engine, and no reason for it. They may keep it because they are afraid to touch it, or replace it and repeat all this work, because nothing tells them what was learned. Search is a small matter. The sale of 20,000 seats to half a million people rests on a dozen choices like it. <LessonLink id="explaining-design">The next lesson</LessonLink> writes them down so that a stranger can check them.
+All this fits on half a page, and it protects Balcony only as long as someone can find the page. In two years the three engineers may have left. The next team will find a search engine, and no reason for it. They may keep it because they are afraid to touch it, or replace it and repeat all this work, because nothing tells them what was learned. Search is a small matter. The sale of 20,000 seats to half a million people rests on a dozen choices like it, and they have to be <LessonLink id="explaining-design">written down so that a stranger can check them</LessonLink>.
 
 <Sources items={[
   { title: '2016 Letter to Shareholders', by: 'Jeff Bezos, Amazon', year: 2017, url: 'https://www.aboutamazon.com/news/company-news/2016-letter-to-shareholders', note: 'Reversible decisions, and the 70% rule of thumb.' },

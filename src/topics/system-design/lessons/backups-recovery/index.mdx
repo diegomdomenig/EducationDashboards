@@ -5,7 +5,7 @@ import { SixAndEighteen } from './figures/SixAndEighteen'
 
 At 14:31 a concert organizer writes to Balcony: where are this week's orders? Her list is almost empty. So is everybody's. The orders table holds 3,300 orders, all made in the last 24 minutes.
 
-At 14:07 a clean-up script, written for a test system, ran against the real one. It deleted every order, and the tickets with them. The leader wrote the deletion to its log, and both followers carried it out within a second. The table is still there, so new purchases go on succeeding, and no alarm has rung. Every machine is healthy and all three copies agree. About 140 million orders are missing from each of them. (Balcony's numbers are illustrative.)
+At 14:07 a clean-up script, written for a test system, ran against the real one. It deleted every order, and the tickets with them. The leader wrote the deletion to its log, and both followers carried it out within a second. The table is still there, so new purchases go on succeeding, and nobody at Balcony noticed anything until the email came. About 140 million orders are missing from all three copies. (Balcony's numbers are illustrative.)
 
 Whether they come back in two hours, in days or never was settled before 14:07. This lesson is about what settles it.
 
@@ -180,7 +180,7 @@ Replicas protect against losing a machine. Backups protect against a mistake, be
 
 </Note>
 
-More protection is always for sale: a second region, a snapshot every hour, a rehearsal every week. Each makes a loss smaller or a wait shorter, and each costs something every month. How much is enough, and how would Balcony find out whether its users are getting it? <LessonLink id="reliability-targets">The next lesson</LessonLink> puts a number on it.
+More protection is always for sale: a second region, a snapshot every hour, a rehearsal every week. Each makes a loss smaller or a wait shorter, and each costs something every month. So Balcony has to decide <LessonLink id="reliability-targets">how much failure is acceptable</LessonLink>, as a number, and it needs a way to find out whether its users are getting what was decided.
 
 <Sources items={[
   { title: 'Postmortem of database outage of January 31', by: 'GitLab', year: 2017, url: 'https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/', note: 'The safeguards in the order they were tried. The section of repeated "why" questions is worth reading in full.' },

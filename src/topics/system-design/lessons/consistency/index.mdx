@@ -11,7 +11,7 @@ Ana buys seat 14C, sees "bought", and opens "My tickets".
 - She reloads at 600 ms, and it is gone again.
 - She phones Ben, who opens the seat map at 700 ms and sees 14C for sale.
 
-The sale itself went through, and every machine is healthy. <LessonLink id="replication" /> explained the mechanism: the pages were read from followers, which replay the leader's log a little late. That tells us why the answers differ. It does not say which of the four are acceptable. This lesson explains how to decide that, what a system has to do to rule the others out, and how much waiting that costs.
+<LessonLink id="replication" /> explained the mechanism: the pages were read from followers, which replay the leader's log a little late. That tells us why the answers differ. It does not say which of the four are acceptable. This lesson explains how to decide that, what a system has to do to rule the others out, and how much waiting that costs.
 
 ## Every answer was true once
 
@@ -78,7 +78,9 @@ The easiest way to behave like one copy is to use one copy. **Send the read to t
 
 **A follower can also answer**, if it first asks the leader for its latest position and then waits until it has replayed that far. The answer comes from the follower, but the question still has to make the trip. Ben carries no number that would tell N3 it is behind, so N3 has to ask. N2 has to ask as well, although it is up to date, because it has no way to know that it is.
 
-**The writer can wait instead.** Suppose N1 confirms a sale only once every copy has it, which here is at about 900 ms. The first consequence is then safe: by the time the write is finished, no copy is behind. The second is not. If each copy shows the sale as soon as it arrives, Ana can see it on N2 at 80 ms and tell Ben, and at 700 ms Ben can still read "free" from N3. The write is still in progress, but one reader has been given the new value and a later one the old.
+**The writer can wait instead.** Suppose N1 confirms a sale only once every copy has it, which here is at about 900 ms. The first consequence, that every later read includes a finished write, is then safe, because no copy is behind by the time the write is finished.
+
+The second consequence, that nobody is given the old value once anyone has been given the new one, is not safe yet. Suppose each copy shows the sale as soon as it arrives. Ana sees it on N2 at 80 ms and tells Ben. At 700 ms Ben asks N3, which gets the sale only at 900 ms, and N3 says "free". The write is still in progress, but one reader has been given the new value and a later one the old.
 
 To prevent this, a copy that has received the sale must not answer questions about that seat yet. It makes those readers wait until N1 reports that every copy has the entry.
 
@@ -124,7 +126,16 @@ In the figure, a customer has a copy of the database nearby, and the leader is s
 
 <WhoTravels />
 
-With the leader 50 ms away, making the readers wait costs about 50 seconds in all, and making the writer wait about 1. Reads are so much more common that the second seems the obvious choice. It is still the rarer one. Views of a seat that is being sold have to wait too, and on a busy show many seats are being sold at any moment. The larger problem is that a write that needs *every* copy stops as soon as one copy stops. Reading from the leader survives the loss of a follower, but it returns to the leader all the work the followers were bought to take away.
+With the leader 50 ms away, the sums are these:
+
+- **The readers wait.** Each of the 1,000 views makes the trip to the leader. That is 1,000 × 50 ms, or 50 seconds. The one purchase hardly changes the sum.
+- **The writer waits.** The 1,000 views are answered nearby at 1 ms each, which is 1 second. The purchase now takes two round trips, one from the customer to the leader and one from the leader to the copies. That adds 0.1 seconds.
+
+Views are so much more common than purchases that making the writer wait looks like the obvious choice. Yet few systems make a write wait for every copy, for two reasons.
+
+The first is that some readers have to wait after all. While a seat is being sold, a copy that has received the sale may not answer questions about that seat until every copy has it. On a busy show many seats are being sold at any moment. The figure leaves this waiting out.
+
+The second reason weighs more. A write that needs *every* copy cannot finish if one copy has stopped, so the loss of a single follower would stop all sales. If the readers go to the leader instead, a follower can be lost and sales go on. The price is that the leader gets back all the reading that the followers were bought to take away.
 
 Prices show the difference too. With Amazon's DynamoDB, the program chooses for each read. An eventually consistent read [costs half as much](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.ReadConsistency.html) as a strongly consistent one, and is the default.
 
@@ -158,7 +169,7 @@ It would be another matter if the purchase trusted the map. That is the check-th
 
 <ShowAndDecide />
 
-The age of the map decides how many people choose a seat that has already gone. Eight seconds in, the leader has refused 47 buyers if the map is 5 seconds old, and 30 if it is 2 seconds old. In neither case has it sold a seat twice. Let the 5-second map decide, and nobody is refused, but 37 seats have been sold more than once. An old map wastes a click. A decision made from it puts two people in one seat.
+The age of the map decides how many people choose a seat that has already gone. Eight seconds in, the leader has refused 47 buyers if the map is 5 seconds old, and 30 if it is 2 seconds old. In neither case has it sold a seat twice. Let the 5-second map decide, and nobody is refused, but 37 seats have been sold more than once.
 
 <Note kind="key">
 

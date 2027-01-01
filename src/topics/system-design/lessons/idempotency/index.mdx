@@ -66,7 +66,7 @@ The rule that fits is **one key for each payment that the buyer has approved**. 
 
 **The browser needs a name too.** Balcony gives the purchase its number when the checkout page opens. A double click on "Pay" then sends the same number twice, and the orders table accepts it once. The second request finds the order already "charging" and starts nothing. If the order says "declined", a new press of "Pay" is a new attempt on the same order, and Balcony raises the counter.
 
-A key that arrives with different contents, say £60 the first time and £80 the second, is a mistake in the caller's program. AWS and Stripe both answer it with an error. Neither guesses which amount was meant.
+A key that arrives with different contents, say £60 the first time and £80 the second, is a mistake in the caller's program. AWS and Stripe both answer it with an error.
 
 ## The name and the effect are saved together
 
@@ -196,7 +196,7 @@ When you cannot know whether something was done, make it safe to ask again. The 
 
 The second worker can now do its job without knowing what happened to the first. It sends `P-7731-charge-1`. The provider either takes £60 or says that it already has. Ana pays once.
 
-That covers a single effect in a single place. But the sale of 14C also concerns others. The search page should stop offering the show when it sells out, the venue wants to hear of each order, and accounting must add the order to what the venue is owed. Each keeps records of its own, and each can miss the news or hear it twice. <LessonLink id="event-logs">The next lesson</LessonLink> asks how they can all learn of one order and still agree.
+That covers a single effect in a single place. But the sale of 14C also concerns others. The search page should stop offering the show when it sells out, the venue wants to hear of each order, and accounting must add the order to what the venue is owed. Each keeps records of its own, and each can miss the news or hear it twice. Nothing so far makes sure that <LessonLink id="event-logs">all of them learn of the same order and agree about it</LessonLink>.
 
 <Sources items={[
   { title: 'Designing robust and predictable APIs with idempotency', by: 'Brandur Leach, Stripe', year: 2017, url: 'https://stripe.com/blog/idempotency', note: 'The three ways a call breaks off, and the key.' },
