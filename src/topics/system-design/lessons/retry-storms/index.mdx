@@ -1,0 +1,209 @@
+import { OneClick } from './figures/OneClick'
+import { ComingBack } from './figures/ComingBack'
+import { LateAnswers } from './figures/LateAnswers'
+import { OutlivesItsCause } from './figures/OutlivesItsCause'
+import { ThreeHours } from './figures/ThreeHours'
+
+Balcony's search service can answer 200 requests a second, and on an ordinary evening it gets 140. One evening a mention on television pushes that to 300 for thirty seconds. Then the extra visitors are gone and the rate is back at 140. Ten minutes later the search page still answers nobody. All its workers are busy, the machines are healthy, and there is no fault left to find.
+
+The service had the protection that <LessonLink id="timeouts" /> asked for. Every call was cut off after one second, so nobody waited for ever. And every call that was cut off was made again. That second habit is what keeps search down, and this lesson explains how. It begins with a payment, where the habit is easiest to see. (Balcony's figures are illustrative, and the results for search come from a simulation.)
+
+## Three sensible layers make twenty-seven calls
+
+When the payment provider does not answer in time, Balcony's server gives up, and Ben still has no ticket. Trying again looks like the obvious next step, and since <LessonLink id="idempotency" /> it is safe: the idempotency key makes sure that a repeated charge takes his money once. An agent is asked to make the checkout more robust.
+
+<Note kind="example" title="an agent's proposal (constructed)">
+
+"To handle temporary failures, I will allow up to three attempts at each level: the browser repeats a failed purchase request, the server repeats a failed payment, and the payment library repeats a failed call to the provider."
+
+</Note>
+
+Each part is reasonable alone. Together they multiply. The library makes three calls before it tells the server that the payment failed. The server then tries again, twice, and each time the library makes three more. That is nine calls before the browser hears of any failure, and the browser tries three times too.
+
+<Check q="All three layers allow three attempts, and the provider is healthy. How many calls does one click cause?">
+
+One. The first call succeeds, so no layer has a reason to repeat anything. The multiplication shows only when the provider is failing.
+
+</Check>
+
+<OneClick />
+
+This is <Term id="retry-amplification">retry amplification</Term>. A popular sale completes 50 purchases a second. If the provider starts to refuse every call, it can receive up to 1,350 a second, at the moment when it is least able to deal with them. Before that day the same code sends 50, so ordinary tests find nothing wrong with it.
+
+The multiplication grows quickly with depth. Amazon's guidance for its own engineers describes a request that passes through five services, each making three attempts, with a database at the bottom. When the database begins to fail, its load can rise [243 times](https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter).
+
+The idempotency key does not help here. It prevents 27 charges, but the provider still has to receive 27 calls, look up the key and reply. **A repeated call can be harmless to the data and still costly to the system.**
+
+The first repair is therefore to **retry at one layer only** and have the others pass a failure on. Amazon advises the same. In Balcony's checkout the server is the natural place, because it stores the key and knows whether the buyer is still waiting. The payment library is code inside the server, so its own retries are switched off. The browser shows the failure instead of repeating the request. Google has a similar rule: only the layer directly above the one that refused may try again. There, an overloaded service can also reply ["overloaded; don't retry"](https://sre.google/sre-book/handling-overload/), which keeps the layers further up from joining in.
+
+Retries are worth having for one kind of fault: rare, brief and random. If one call in a thousand gets lost on the network, and losses are independent, a second attempt turns one failure in a thousand into one in a million. It costs a tenth of a percent more calls.
+
+If the reply says what went wrong, the caller can act on it. A declined card or an invalid request will fail again and should not be repeated, and a service that says it is overloaded should be left alone. But often there is no reply. Then the caller cannot tell a lost message, where another attempt helps, from an overloaded service, where another attempt adds to the overload. So the rule for retrying must be safe in both cases.
+
+## Everyone tries again at the same moment
+
+Even with a single layer that retries, timing matters. Take a service that has room for 200 calls a second and normally receives 100. Each call is attempted at most three times. The network breaks for an instant, and 300 calls that were under way are lost together. The service is fine again at once. If every caller waits two seconds and tries again, all 300 return in the same instant, on top of the normal traffic. The service cannot take so many at once, turns most of them away, and gets those back together two seconds later.
+
+A usual improvement is <Term id="backoff">backoff</Term>: wait longer after each failure, for example two seconds, then four. The idea is that repeated failure is a sign of lasting trouble. The callers now come back less often, but still together. They failed at the same moment and they all follow the same rule.
+
+What breaks up the crowd is chance. The growing wait becomes an upper bound, two seconds and then four, and each caller picks a random wait between zero and that bound. (In practice the bound stops growing at some maximum.) The random part is called <Term id="jitter">jitter</Term>.
+
+Now 300 calls are spread over two seconds, and most of them find room. Marc Brooker of AWS simulated 100 programs that all tried to change the same database row. Adding jitter to growing waits [cut the number of calls by more than half](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/).
+
+<ComingBack />
+
+For the brief fault, the random wait is a clear success. Only 4 of 1,100 callers (the 300 that were cut off and the 800 who arrive in the next eight seconds) end without an answer, compared with about 200 when they come back in waves.
+
+The 15-second fault shows its limit. New calls keep arriving, 100 a second, and each is made up to three times. Waiting moves the repeats to a later second, where they meet the repeats of other calls. Once the first few seconds have passed, about 300 calls arrive every second, whatever the waiting rule. **Waiting spreads the load, but it does not reduce it.**
+
+To reduce it, something has to stop callers from trying again. A <Term id="retry-budget">retry budget</Term> does this by making retries depend on successes. It is kept by the program that sends the calls, for all of its calls together. Every successful call adds a tenth of a retry to the savings, up to a maximum, and every retry spends a whole one. When nearly all calls succeed, there is enough saved up for the few that fail. When all calls fail, nothing is added, the savings are soon spent and the retries stop. The budget needs no judgement about what is wrong with the service. It reads the answer from its own recent calls. Google limits retries to 10% of each client's requests, and reports that this brings the growth in traffic [from nearly three times down to 1.1 times](https://sre.google/sre-book/handling-overload/).
+
+A budget has a price, which the figure also shows. One program makes all the calls there, and its savings are capped at ten retries. When 300 calls are cut off together, ten are repeated and the other 290 are given up, although nearly all of them would have been served on a further attempt. A higher cap would save more of them and let a larger burst through. In the 15-second fault the budget leaves 1,500 callers without an answer, more than any other rule, because this fault ends by the clock however many calls arrive. The budget pays off when the load itself keeps a service down, and the rest of this lesson is about that case.
+
+A budget also works less well when there are [very many callers with a few calls each](https://brooker.co.za/blog/2022/02/28/retries.html), such as browsers. One browser makes too few calls to learn anything from them.
+
+<Deeper title="Budget or circuit breaker?">
+
+A circuit breaker (<LessonLink id="timeouts" />) can also stop retries: above a certain failure rate it allows none, below it all. Brooker compared the two in a simulation. When few calls fail, a budget behaves almost like three plain retries. When many fail, it allows at most about a tenth of a retry per call, and fewer as successes disappear, so the change is gradual. The breaker adds no load at all when failures are common, but it is either on or off. With many small clients each one judges from a handful of calls, and many breakers open too early. A budget that starts with savings has the opposite problem there: clients with few calls hardly ever use up what they have, so it limits them too little.
+
+</Deeper>
+
+## Busy with answers nobody is waiting for
+
+So far the damage was extra load. Search shows something worse: a service that works at full speed and achieves nothing.
+
+Search has 10 workers and needs 50 ms per request on average, which gives the 200 a second. Its ordinary 140 keep it 70% busy, and an answer takes 54 ms. A caller waits one second, then gives up and asks again, up to three attempts in all.
+
+When 300 a second arrive, 100 more than can be served, a line forms (<LessonLink id="queueing" />). After two or three seconds about 200 requests are in it. At 200 a second that is one second of work, so a request that joins the line now will reach a worker after its caller has given up.
+
+The server does not know this. In most systems a caller who leaves sends no word, or the word does not reach the request that stands in the line. The worker takes it, spends 50 ms on it and sends an answer that nobody reads. Meanwhile the caller has asked again, and the new request stands at the end of a line that is now longer.
+
+The figure follows one request from every quarter of a second. The blue part of a row is the second in which its caller is still waiting.
+
+<LateAnswers />
+
+The useful part of the work has a name, <Term id="goodput">goodput</Term>: answers that arrive while someone still wants them. Before the spike, all of the work was useful. A few seconds into it, the service still finishes 200 requests a second and its goodput is zero. A graph of finished requests or of busy workers looks like a service doing its utmost.
+
+It also stays at zero, because the server takes requests in order of arrival. As long as the line holds more than one second of work, *every* request in it is served too late. Not even a lucky few get through.
+
+## The spike ends and the failure does not
+
+Without retries, this would pass. If callers asked once and then left, 100 too many a second for 30 seconds would leave a line of about 3,000 requests (2,700 in the simulated run, where arrivals are random). With ordinary traffic back at 140, the service has 60 a second to spare, and the line is gone after about three quarters of a minute. That is the normal price of a spike.
+
+With three attempts each, the 140 people who arrive each second send 420 requests, and 200 can be served. So the line keeps growing, although traffic is back to normal. The steps feed each other:
+
+1. The line is longer than one second of work.
+2. So callers are cut off before they are answered.
+3. So they ask again, and three times the normal load arrives.
+4. So the line grows, which leads back to 1.
+
+The spike appears nowhere in this list. It was needed to make the line long enough once. From then on the loop runs without it, at a load the service had carried without trouble all evening.
+
+An outage of this kind is called a <Term id="metastable-failure">metastable failure</Term>, a name proposed in 2021 by [Nathan Bronson and three co-authors](https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf). It has two causes that should be kept apart. The **trigger** pushes the system over: a spike, a network fault, a bad release. The **loop** keeps it there. The authors call the loop the true root cause, since many different triggers can start the same one.
+
+### One load, two resting states
+
+At 140 a second, search has two states in which it can remain. In one, everybody is answered in 54 ms. In the other, nobody is answered at all. Neither turns into the other by itself, and the traffic is the same in both.
+
+Whether the second state exists depends on the load. In the collapsed state every person makes three attempts, so the service can keep up only if three times the load fits into 200. That gives a limit of 200 / 3, about 67 people a second, and three zones:
+
+- **Below 67 a second**, even the tripled load fits. After any spike the line eventually shrinks and the service heals by itself.
+- **Between 67 and 200**, the service runs perfectly until something pushes it over, and then it stays down. The higher the load, the smaller the push. At 140, a spike of three seconds is enough.
+- **Above 200**, it is overloaded in the plain sense.
+
+The paper's own example has the same form. A database can answer 300 queries a second, and each failed query is repeated once. Below 150 a second it heals. At 280 it runs well, until the network fails for ten seconds. Then 560 a second arrive, and go on arriving after the network is back.
+
+Being in the middle zone is no mistake. A service kept below 67 would leave two thirds of its capacity unused, and the authors note that many real systems run in the middle zone all the time, because it is so much more efficient. What matters is to know that one is there, and which loop is waiting.
+
+<Check q="Search is collapsed, with 140 people a second asking and room for 200 requests. You double the workers. Does it recover?">
+
+No. There is now room for 400 a second, but 140 people making three attempts each send 420. The line still grows, only more slowly.
+
+</Check>
+
+The next figure draws both states. Further right means more people let in, further up means more useful answers. On the blue band everyone is answered. On the red floor nobody is, and the floor begins at 67, the limit worked out above. The grey arrow is the path the service took during the spike, from 140 on the band down to the floor. When the spike ended it went back to 140, but along the floor. The run has been stopped one minute later, with about 31,600 requests in the line.
+
+<OutlivesItsCause />
+
+## Recovery takes less than normal load
+
+The usual reaction to an outage is to find the cause, remove it and wait. Here the cause removed itself a minute ago. What ends the outage is something that breaks the loop.
+
+The buttons in the figure try the possibilities. Extra workers and fewer attempts move the start of the red floor to the right. Less load moves the dot to the left. Once the dot is to the left of the floor's start, the line begins to shrink. Answers return only when it is down to about one second of work, and a long line makes that a long wait.
+
+**More workers** help if there are enough. With twice as many the service can finish 400 a second, but 420 arrive, so it stays down. Yet the original workers carried the same 140 people at 70% busy. With three times as many, 600 a second can be served. The line drains, and answers return after about three minutes.
+
+**No more retries** removes the multiplication. Only 140 a second arrive, and the line shrinks. But all of it has to be worked through, although nobody wants the answers, and that takes between eight and nine minutes. It also requires that the callers can be told to stop, and a page that is already open in someone's browser does not take new instructions.
+
+**Less load** means refusing some people at the door. It works only if the rate goes below 67, where the broken state cannot last. At 100 a second, well under the normal 140, search never recovers. At 60 it does, after 25 minutes: 60 people making three attempts send 180 requests, which leaves only 20 a second for clearing the line. **The load that a healthy system carries easily can be more than the same system can recover under.**
+
+**Throwing the line away** is the quick way. The requests in it are worthless, so nothing is lost. But those whose callers are still there fail at once, and their callers ask again immediately. If nothing else changes, the crowd overwhelms the service a second time. So the line is emptied and new requests are held to 60 a second for 20 seconds. Answers return within seconds, and by the end of that period the full 140 can be let in.
+
+The best rescue is therefore a combination: **discard old work, then let new work in slowly.** Google's advice for a service whose servers keep crashing under load is of this kind: admit [perhaps 1% of the traffic](https://sre.google/sre-book/addressing-cascading-failures/) until most servers are stable, then raise it gradually.
+
+The model simplifies. Its callers try again without any pause, which is the worst case, and serving an abandoned request costs as much as any other. Pauses would soften the first seconds. They would not change the 420 a second, and that number decides whether the loop can run. The people whom the last two rescues turn away do not come back, and refusing them costs nothing. Real ones do come back, and each refusal takes some work, so the limit has to sit in front of the service, where refusing is cheap.
+
+## The same loop without the word retry
+
+Look for this pattern wherever trouble makes a system do more work for each result. The code need not contain anything called a retry.
+
+**An emptied cache.** <LessonLink id="caching" /> showed a database that is protected by a cache answering most questions. If the cache is emptied, every question goes to the database, which becomes too slow to answer in time. An answer that comes too late is not stored, so the next request misses as well. The cache stays empty because the database is overloaded, and the database is overloaded because the cache is empty. In the 2021 paper's example, a cache that answers 90% lets a 300-a-second database support 3,000 a second. Above 300, the site depends on the cache never being lost.
+
+**Reconnecting devices.** Chat programs keep a connection open. If a server stops, all its users connect again at once, and connecting costs more than staying connected. At Discord on 25 March 2026, [17% of all sessions](https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage) stopped abruptly, and the wave of reconnections overloaded one part of the system after another (<LessonLink id="design-chat" />).
+
+**The early internet.** Data crosses the internet in small packets, and a sender repeats a packet when no confirmation arrives. In October 1986 the network between two sites in Berkeley, about 400 yards apart, [fell from 32,000 bits a second to 40](https://ee.lbl.gov/papers/congavoid.pdf). Van Jacobson and Michael Karels traced such collapses to senders that repeated too soon and too often, which filled the network with copies. Their repairs included waiting longer after each loss, and sending less when losses appear. Computers have followed rules descended from these ever since. The event was called a congestion collapse.
+
+How common are such failures today? In 2022 a group of researchers went through hundreds of public incident reports and found [about twenty clear cases](https://www.usenix.org/conference/osdi22/presentation/huang-lexiang) in 11 organizations. Retries sustained more than half of them. Outages of four to ten hours were the most common. They also counted at least 4 of 15 major outages at AWS in a decade as failures of this kind. The authors had to judge from reports that often say little, so these are not exact rates.
+
+## Twelve hours after the cause was gone
+
+One outage shows both ideas of this lesson at full scale. It took place at AWS's data centres in northern Virginia on 19 and 20 October 2025, and what follows is [the company's own account](https://aws.amazon.com/message/101925/).
+
+DynamoDB is a database service that much of AWS itself relies on. Programs find it by name, and an automatic system keeps the list of network addresses behind that name up to date. At 11:48 PM two of its workers collided. One had been delayed and put an old plan in place of a newer one (<LessonLink id="failover" /> explains why its check did not stop it). A cleanup then deleted the old plan, and every address with it. The name led nowhere. Engineers put the addresses back by hand, and by 2:40 AM programs could connect again.
+
+By then a second system was in trouble. AWS rents out virtual machines, which run on physical ones. A management service keeps a lease on each physical machine, a time-limited claim that has to be renewed every few minutes, and renewing needs DynamoDB. For more than two and a half hours no lease could be renewed, and more and more ran out. A physical machine without a lease cannot take new virtual machines.
+
+When the database came back, the management service set out to renew them all. There were so many that attempts timed out before they were finished. Each was then put in the queue again. AWS writes that the service "had entered a state of congestive collapse and was unable to make forward progress". It was working on leases and completing none.
+
+<ThreeHours />
+
+There was no prepared procedure for this state. After trying several things, the engineers limited the incoming work at 4:14 AM and restarted some of the managing machines, which emptied their queues. An hour and a quarter later every lease was back. This is the last rescue from the search model: less load and an emptied line.
+
+The rest of the day went into the backlog. Network settings for new machines arrived late until 10:36 AM, because a large backlog had to be sent out first. Load balancers distrusted healthy servers as a result (<LessonLink id="load-balancing" />). The limits on new machines were lifted by 1:50 PM, and AWS gives 2:20 PM as the end. The first cause had lasted under three hours, and its consequences went on for almost twelve more.
+
+AWS did not publish the loads involved, so the comparison with our model concerns the pattern and not the numbers.
+
+Retries also slowed a recovery at GitHub on 17 August 2026, in an outage of 7 hours and 47 minutes. Part of its infrastructure did not scale with a new peak in traffic. Most services came back earlier in the day. Errors in some Copilot services, which took longer, set off ["a client-side retry loop that increased traffic during recovery"](https://blog.github.com/news-insights/company-news/the-august-17-outage-and-the-work-ahead/), and this had to be dealt with before traffic could safely return. GitHub does not say how much of the outage the loop accounts for. Its follow-up work includes retry limits, retry budgets and variable timeouts.
+
+## What to ask of a design
+
+Whether a real system has such a loop, and at what load it can get stuck, is hard to find out in advance. The 2021 paper calls a systematic method an open problem, and <LessonLink id="verifying-designs" /> returns to it. Several questions still catch a good deal:
+
+- Which layers retry, and what is the product of their attempts?
+- Are the waits random, and does anything cap the total?
+- When this part is slow, does it get more work or less?
+- If it collapsed now, how far would the load have to fall, and who could make it fall?
+
+One number gives a warning: attempts per original request. It is close to 1.0 in normal times. When it rises, the system has begun to produce its own load.
+
+<Note kind="key">
+
+A trigger starts an overload, and a loop can keep it going after the trigger is gone. Retries are the most common loop, because they add work when there is least room for it. To recover, break the loop or take the load below what the *broken* system can carry.
+
+</Note>
+
+Every rescue that worked quickly turned people away. An engineer did it by hand, at AWS more than four hours into the outage. The service itself had accepted every request until it could finish none. <LessonLink id="overload">The next lesson</LessonLink> asks how a system can refuse work early and by itself, and whom it should refuse.
+
+<Sources items={[
+  { title: 'Metastable Failures in Distributed Systems', by: 'Bronson, Aghayev, Charapko and Zhu', year: 2021, url: 'https://sigops.org/s/conferences/hotos/2021/papers/hotos21-s11-bronson.pdf', note: 'Seven readable pages. Trigger, loop, the zones of load, and the retry and cache examples.' },
+  { title: 'Metastable Failures in the Wild', by: 'Huang et al.', year: 2022, url: 'https://www.usenix.org/conference/osdi22/presentation/huang-lexiang', note: 'What public incident reports show. The abstract counts 22 cases, the text 21.' },
+  { title: 'Timeouts, retries, and backoff with jitter', by: 'Marc Brooker, AWS', year: 2019, url: 'https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter', note: 'The 243-fold load, and the advice to retry at one point.' },
+  { title: 'Exponential Backoff and Jitter', by: 'Marc Brooker, AWS', year: 2015, url: 'https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/', note: 'Growing waits with and without randomness, in pictures.' },
+  { title: 'Fixing retries with token buckets and circuit breakers', by: 'Marc Brooker', year: 2022, url: 'https://brooker.co.za/blog/2022/02/28/retries.html', note: 'Budgets and breakers compared, and what many small clients do to both.' },
+  { title: 'Handling Overload', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/handling-overload/', note: 'Three attempts per request, a 10% budget per client, and the reply that forbids retries.' },
+  { title: 'Addressing Cascading Failures', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/addressing-cascading-failures/', note: 'Getting a collapsed service back by letting traffic in slowly.' },
+  { title: 'Congestion Avoidance and Control', by: 'Van Jacobson and Michael Karels', year: 1988, url: 'https://ee.lbl.gov/papers/congavoid.pdf', note: 'The collapse of 1986 and the repairs that the internet adopted.' },
+  { title: 'Summary of the Amazon DynamoDB Service Disruption in the Northern Virginia (US-EAST-1) Region', by: 'AWS', year: 2025, url: 'https://aws.amazon.com/message/101925/', note: 'The company’s own account, hour by hour.' },
+  { title: 'The August 17 outage and the work ahead', by: 'GitHub', year: 2026, url: 'https://blog.github.com/news-insights/company-news/the-august-17-outage-and-the-work-ahead/', note: 'A short statement. It does not say how large the retry load was.' },
+  { title: 'Behind the scenes of the 3/25/26 voice outage', by: 'Discord', year: 2026, url: 'https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage', note: 'Reconnections as a load that travels through a system.' },
+]} />
