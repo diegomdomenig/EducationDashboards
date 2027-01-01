@@ -1,0 +1,270 @@
+import { WhereIsBen } from './figures/WhereIsBen'
+import { OneOrder } from './figures/OneOrder'
+import { LostAndFound } from './figures/LostAndFound'
+import { EveryoneReturns } from './figures/EveryoneReturns'
+
+Ana and Ben have agreed to meet at the station at six. At ten to six Ana writes "Not at the station" and puts her phone away until she knows where else. A tick appears beside the message. Ben is on a train. In a tunnel his phone loses its network, finds another, and connects again, all within a few seconds. He gets off, walks to the clock in the main hall and waits.
+
+His screen shows their conversation, ending with his own last message, "The station, I mean". It looks complete. Hers looks delivered. The two phones disagree, and neither has any way to find out.
+
+Losing a message on the way to a phone is ordinary and cannot be prevented. A chat service has to make sure that the loss is *noticed*, by a machine, before Ben stands under the clock.
+
+(The service and its numbers are made up for this lesson. Facts about real systems carry links and were last checked on 31 December 2026.)
+
+## What the tick promises
+
+<LessonLink id="design-feed" /> was allowed to be late, slightly out of order and incomplete. A conversation is held to three stricter promises:
+
+- **Never lost.** A message shown to its sender as sent will not disappear.
+- **One conversation.** All devices show the same messages in the same order, each of them once.
+- **No silent gap.** A connected device learns within about 30 seconds that it is missing something. A device that was away learns it as soon as it returns.
+
+Some things may be late or wrong: delivery to a phone without a network, the dot that says somebody is online, "typing…". Calls and search are left out.
+
+Now the size. The service has 20 million users a day, and 5 million are connected at the busiest moment. Each sends 40 messages a day, which makes 800 million, or about 9,300 a second on average and 46,000 at a fivefold peak. A message goes to about ten other devices, since there are groups and since people own a phone and a laptop, so 93,000 deliveries are made in an average second. At 300 bytes each, the messages fill 88 TB a year.
+
+88 TB a year, kept for good, is more than one machine should hold, so the messages are sharded (<LessonLink id="sharding" />). The <Term id="shard-key">shard key</Term> is the conversation, because people read one conversation at a time. Discord stores its messages [by channel and time window](https://discord.com/blog/how-discord-stores-trillions-of-messages), and the window keeps an old, busy channel from becoming one enormous piece.
+
+So far this is familiar. What no earlier design had is the 5 million connections.
+
+### A draft
+
+An agent proposes this (constructed for the lesson):
+
+> 1. Every device keeps a connection to a server open.
+> 2. The server that receives a message pushes it to the recipients' connections at once and shows the sender a tick, for the lowest possible delay.
+> 3. It then stores the message, through a queue.
+> 4. An ordering service gives every message in the system one global number.
+> 5. Each person's "online" status is kept in the main database.
+> 6. While a shard is electing a new leader, its conversations refuse new messages.
+
+It reads well. Messages appear quickly, slow storage does not hold anybody up, and the order is beyond dispute. Line 6 looks like the weak spot, since a chat service should surely always accept messages. In fact line 6 is right. Of the others, look for one that breaks a promise and two that cost far more than they give.
+
+## A server that remembers who is connected
+
+In every earlier lesson the browser asked and a server answered. Ben's phone cannot ask for a message it does not know about. The server has to speak first.
+
+There are a few ways to arrange that. The phone can ask every few seconds whether there is news, which is simple, but most of the questions are wasted and every message is a little late. It can ask once, and the server holds the request open until it has something to say. Or the two keep a connection open for as long as the app is in use, and either side may send at any moment. That is a <Term id="persistent-connection">persistent connection</Term>; in browsers the usual kind is called a WebSocket. For a page that changes once a minute, asking is good enough. For chat, the open connection is worth its price.
+
+The price is that servers are no longer alike. <LessonLink id="stateless-servers" /> removed everything from a server's memory that a later request might need, so that any server could take any request. Now one particular machine holds the connection to Ben's phone, and no other machine can reach him. A server with this job is a <Term id="connection-server">connection server</Term>.
+
+Holding a quiet connection costs little. In January 2012 WhatsApp reported [more than 2 million on one machine](https://blog.whatsapp.com/1-million-is-so-2011) whose operating system counted 24 processors, and it was still 42% idle. Our servers also look up conversations, encrypt and deliver, so assume that one can hold 160,000. We keep it at 100,000, and 50 servers carry the peak. The unused room will matter later.
+
+Three things change for whoever runs these servers:
+
+- The load balancer chooses once per connection, not once per message. A new server stays nearly empty, because everybody already has a connection elsewhere.
+- Stopping a server cuts off 100,000 people.
+- A message for Ben has to find the one server that holds him.
+
+The second has a section of its own below. For the third, there are two common answers. One is a **registry**, a table in memory that says which server each device is on. The other is a **meeting point for each conversation**. Say that Ana and Ben's conversation has the id 88. One server is responsible for it, every connection server with a participant on it subscribes there, and a message is sent once to the meeting point and passed on to the subscribers.
+
+Slack [works in the second way](https://slack.engineering/real-time-messaging/). Its channel servers each look after a share of the channels, chosen by <Term id="consistent-hashing">consistent hashing</Term>, about 16 million to a machine at peak. (Slack counts more than conversations as channels: every user, team and file has one too.) Separate gateway servers hold the connections, in several parts of the world so that one is near each user. Slack reports that a message reaches users around the world within 500 ms, and that a failed channel server is replaced in under 20 seconds.
+
+Both answers are kept in memory, and both can be a moment out of date. When Ben's phone changes to another network, its old connection is dead, and the new one may lead to another server.
+
+<WhereIsBen />
+
+A push can go to a server that Ben has left. Making the table quicker shortens that moment and never removes it.
+
+Within one connection, lost data is no worry: the sender's side repeats it until the other side confirms it, so a short break only delays a push. Pushes are lost when a connection is replaced by another, when a server dies, or on the way between two servers. The design has to assume that some pushes reach nobody, and that leads to the order in which a server does its two jobs.
+
+Everything a connection server remembers, which devices it holds and which conversations they follow, can be rebuilt when the devices connect again. That has to stay so. If such a server ever holds the only copy of a message, stopping it loses the message.
+
+## Store first, then deliver
+
+<Check q="The draft pushes the message to Ben first and stores it second, which saves a few milliseconds. What can go wrong in between?">
+
+The server can crash. Then Ben has read a message that is stored nowhere, and no device that catches up later will ever see it.
+
+</Check>
+
+Follow the draft through that crash. Ben's phone shows "Not at the station". Ana has her tick. The store has never heard of the message, so Ben's laptop will not show it, and his next phone will not either. The first promise is broken, since a message with a tick is gone. So is the second, since two devices of the same person show different conversations.
+
+Turn the order round: **store the message, then show the tick, then push it.** If the server crashes before the message is stored, there is no tick, and Ana's phone knows that it has to try again. If it crashes afterwards, a tick and a push are lost, and both can be made up for, because the message exists.
+
+It is the same rule as in <LessonLink id="design-file-storage" />, where the blocks had to be stored before the list mentioned them.
+
+The draft's queue does not help. The server pushes and shows the tick before the message is even in the queue. If it waited until the queue had safely kept the message, nothing would be lost. But the message would have no agreed place in the conversation until somebody took it out and stored it, and a device that catches up in the meantime would not find it. Writing straight to the conversation costs about the same and avoids both.
+
+*Stored* has to mean stored on more than one machine. If only the shard's leader has the message when the tick appears, and the leader then dies, the message is gone, as in the draft. So the tick waits until a follower also has it on disk, and only a follower that has every ticked message may become the next leader. This is <Term id="synchronous-replication">synchronous replication</Term>, from <LessonLink id="replication" />.
+
+The price is a write to two disks and a trip between them before anybody sees the message, a few milliseconds if the machines are near each other. Nobody notices that in a conversation. For some things even that would be wasted. "Ana is typing…" is worthless two seconds later, so it is pushed and never stored. Slack treats such [transient events](https://slack.engineering/real-time-messaging/) the same way: they "are not persisted in the database".
+
+This changes what a push is. **The stored conversation is the message's home, and a push is a hint that there is something to see.** A hint may be lost. The rest of the design follows from that.
+
+### Sending again
+
+When the tick is lost, Ana's phone cannot tell whether the message was stored (<LessonLink id="failover" />). It has to send again, and the message might then be stored twice. The cure is the one from <LessonLink id="idempotency" />. The phone makes up an id when Ana presses send and uses it for every attempt. The store accepts only one message with that id, and answers any repeat with the tick.
+
+### Why refusing is right
+
+Line 6 of the draft remains. A shard has lost its <Term id="leader">leader</Term>, and for some seconds nobody is entitled to say which message comes next. What could the service do with a new one?
+
+It could show a tick and hope, which breaks the first promise. Or it could let another copy take messages in the meantime, and then there may be two leaders, each continuing the conversation in its own way. So the service refuses. Ana's phone marks the message "not sent yet" and keeps trying with the same id. Her message is late, and she can see that it is.
+
+## A number for each message, a position for each device
+
+The stored conversation is now complete. Ben's phone has to end up with the same content in the same order, although pushes get lost, overtake each other and arrive twice.
+
+### One order, decided in one place
+
+Pushes arrive in different orders on different devices, so the order of arrival will not do. The time shown on the sender's phone will not do either, because clocks disagree (<LessonLink id="failover" />). One place has to decide, and there is a natural one. All of conversation 88 lives on one shard, and that shard has one leader. In the same transaction that stores a message, the leader gives it the next <Term id="conversation-number">number in the conversation</Term>: 41, then 42, then 43.
+
+The figure shows five messages from earlier that day, numbers 36 to 40. Ana's "Or at the café?" and Ben's "Yes" crossed on the way, and Ben's clock is 40 seconds slow.
+
+<OneOrder />
+
+Sorted by arrival, the phones disagree: on Ana's, Ben says yes to the café. Sorted by clock they agree, and both show two of Ben's answers above the question. Sorted by number they agree, and the question comes first.
+
+The number is not perfect either. Ben said yes to the station, and his "Yes" stands below the café, because it reached the store after her question about the café. The number alone cannot say what he was answering. (His phone could send along the last number it had shown him, and the reply links in many chat apps let him say it himself.) But Ben's own screen now shows what Ana sees, so he can notice, and he writes number 41: "The station, I mean". With the order of arrival he would have had no reason to.
+
+### The gap becomes visible
+
+Consecutive numbers do more than sort. Each device remembers the last number up to which it has everything. Ben's phone has everything up to 41.
+
+- 43 arrives. 42 must exist, so something is missing.
+- 42 arrives a second time. The phone already has it and drops it.
+
+To repair a gap the phone asks the service one question: "what comes after 41?" This is <Term id="catch-up">catch-up</Term>, and the number it starts from is a <Term id="log-position">position</Term> like that of a replica reading its leader's log (<LessonLink id="replication" />). The service does not have to remember what it has sent to whom. It keeps one conversation, and each device knows how far it has read.
+
+<Check q="Ben's phone has everything up to 41 and receives 44. What should it ask for, and what should it show meanwhile?">
+
+Everything after 41. Until the answer comes it can hold 44 back or show it below a mark for the gap. Showing it directly after 41 would hide the loss.
+
+</Check>
+
+Many systems give messages ids that contain the time, so that sorting by id sorts by time. That would not be enough here. Such ids say that one message came after another, and not whether something lay between them.
+
+The same question serves a phone that was off for a month, with one addition. The phone may be in hundreds of conversations and cannot ask about each. So the service keeps a list of every person's conversations and, for each, its latest number. The phone compares that list with its own positions, marks what is unread, and fetches the messages of a conversation when somebody opens it.
+
+This list needs care. Messages are sharded by conversation and the list by person, so the two live on different shards and cannot be changed in one transaction. The list is therefore derived from the messages. Each conversation shard has a log of what it stored, and a reader of that log updates the entry of every participant, repeating an update until it succeeds (<LessonLink id="event-logs" />). That costs several small writes for each message. An entry can be a moment late, but it cannot stay behind for good.
+
+Telegram's [rules for programmers of clients](https://core.telegram.org/api/updates) spell out the comparison of positions: a number that fits is applied, a number already passed is ignored, and a number too far ahead means a gap that must be filled. Facebook described Messenger in 2014 as built on [an ordered queue of updates with separate pointers into it](https://engineering.fb.com/2014/10/09/production-engineering/building-mobile-first-infrastructure-for-messenger/), one for what the phone has been sent and one for what has reached long-term storage. That is the same idea arranged differently: one sequence for everything that concerns a person, and the service moves the pointer. The end of the lesson compares the two.
+
+<Deeper title="Two levels of catching up">
+
+Most breaks last seconds, and for those it is wasteful to go back to the stored conversations. Discord therefore numbers the events of each *connection session* as well, in [its public protocol](https://docs.discord.com/developers/events/gateway). A program that reconnects sends the last number it received and gets the missed events in order, all conversations together. If it has been away too long, the session is gone and it has to start afresh from the stored data.
+
+Messenger drew a similar line by age. The newest updates came from memory, about a week's worth from the queue's own storage, and anything older from the full archive.
+
+</Deeper>
+
+### The last message
+
+Go back to the station. When Ben's phone connected again after the tunnel, it asked what came after 41, as a returning device should. The answer was "nothing", and it was true. A moment later "Not at the station" was stored as 42, and its push went to the server that Ben had left. Then *nothing followed*. No 43 arrives to show the gap. Numbers, ids and catch-up are all in place, and Ben is still under the clock.
+
+A gap in a sequence shows only when something later arrives. For the last message, something else has to bring the news.
+
+Open connections need a regular signal anyway. One that carries nothing looks exactly like a dead one, so both sides send a small sign of life at fixed intervals, a <Term id="heartbeat">heartbeat</Term>. If it stays away, the phone opens a new connection and catches up. Let it also carry the check. Every 30 seconds the service tells the phone the latest number of each conversation that has changed since the last beat the phone answered. Ben's phone reads "88: 42", compares it with 41, and asks.
+
+With 5 million devices that makes 167,000 beats a second, too many to look up on disk. So they are answered from a copy in memory of the list of latest numbers, kept up to date from the same log. The list may be a moment late, which is why the promise says *about* 30 seconds. The numbers must not come from the connection server's own record of what it has pushed. A push that was lost between two servers never reached that record, and the gap would go unnoticed.
+
+Telegram's rules have a slower version of the same idea. A client that has received [no updates for 15 minutes](https://core.telegram.org/api/updates) has to ask for the difference, although nothing suggests that it missed any.
+
+The figure puts all of this together. Each row of the table is a mishap. Each column adds one rule to the ones before it. Choose any cell to see that run.
+
+<LostAndFound />
+
+Each rule cures one kind of fault and leaves the next. Then switch the service to the draft's order and look at the row with the crash. "Not at the station" was pushed as 42 and never stored. After the restart the store's last number is still 41, so "Come to the café" becomes 42 as well. Ben's phone takes it for a repeat and drops it. The heartbeat reports that the latest number is 42, and his phone has a 42. By the numbers, all is well. A phone that also compared the ids made up by Ana's phone would notice that the two 42s are different messages, but the store would still lack the first one, and a device that never received it could not know of it. **No rule on the phone can repair a conversation that was not stored first.**
+
+### No number for the whole system
+
+Line 4 of the draft wanted one number for every message on the service. It would give a correct order. But nobody is waiting for the order *between* Ana's conversation with Ben and a stranger's with her dentist.
+
+It would be expensive. Every message, 46,000 a second at peak, would have to pass through one agreed counter before it could be stored. If that counter stopped, every conversation in the world would stop. With a number per conversation, a shard that loses its leader affects only its own conversations.
+
+It would also work worse. In one global sequence, Ben's phone would receive 9,310,455 and then 9,317,002 and could not tell whether it had missed any of its own. Keeping an order means that everything in it passes through one place. So keep it only among messages that somebody sees together, which here is one conversation. <LessonLink id="event-logs" /> did the same, with order inside a partition and none between partitions.
+
+## Everyone comes back at once
+
+Now stop one of the 50 connection servers, for a new release or because it broke. No message is lost: everything is stored, and the 100,000 devices will catch up. First they have to get back in, and they all notice at the same moment.
+
+Accepting a device is much more work than keeping it. It has to prove who it is, its conversations have to be looked up, and it has to catch up on what it missed. The first two are done by a login service and a database that stand behind all connection servers. Say that these can take 5,000 new devices a second, however many connection servers are left. Call this limit, and the service that applies it, the door. Then 100,000 devices need at least 20 seconds to pass it.
+
+They take longer if nobody organizes it. A device that gets no answer within 10 seconds gives up and tries again. Its first attempt is still in the line. When its turn comes, the service does all the work of accepting a device that has stopped listening. This is the loop of <LessonLink id="retry-storms" />, and here it has its own name, the <Term id="reconnection-surge">reconnection surge</Term>.
+
+In the figure, every dot is a group of devices. They rise from the crowd to the line, pass the door, and settle on the servers that are left. Red dots are attempts that nobody is waiting for any more. They take up the door's time like all the others.
+
+<EveryoneReturns />
+
+Without any waiting rule, the small loss takes 42 seconds to heal instead of 20, and half of the door's work is wasted. If each device first waits a random time of up to 30 seconds, about 3,300 arrive per second, there is never a line, and nothing is wasted.
+
+Then lose a third of the servers. The same 30 seconds now bring 56,000 a second to a door that takes 5,000. After little more than a second the line holds ten seconds of work, and whoever joins it from then on gives up before their turn. Hardly anybody else gets in during the fifteen minutes that the figure covers. The random wait would have to be longer than 334 seconds, because 1.67 million devices at 5,000 a second need that long in any order. A device cannot know this. It sees only its own broken connection, not whether it is one of a hundred thousand or of a million.
+
+The door does know. It can see the line, refuse whoever would wait longer than five seconds, and tell each of them when to come back, spread over the time the whole crowd will need. Refusing costs far less than accepting. This is the waiting room of <LessonLink id="overload" />, and in the figure it brings everyone back in 338 seconds even if the devices themselves do not wait at all.
+
+Three more things belong to a safe return:
+
+- **Room on the other servers.** After the loss of a third, the remaining ones go from 100,000 connections each to 151,000. The ceiling is 160,000. Had they been kept at 120,000 to save money, the crowd would have pushed them over as well.
+- **Something to look at.** The app shows the conversations it already has, with a line saying that it is reconnecting. Most people read old messages for a minute and do not mind.
+- **Leaving gently.** When a server is stopped on purpose, its connections are first moved off a few at a time. This is <Term id="draining">draining</Term>, and for these servers it takes many minutes.
+
+### Half of one zone
+
+On 25 March 2026 Discord made [a routine change](https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage) to the servers that keep a session for each connected device. There were to be fewer of them, each one larger. In the first of three zones, half of them were told to stop. They should have handed their sessions to others first, but a safety check made them wait, and the time allowed for stopping ran out before the handover began. Half of a third is 17% of all sessions, and they ended at once.
+
+The devices came back. There was a limit on starting sessions, set for each server. But these servers had recently been moved to a new platform where there were more of them, nobody had adjusted the limit, and together they let too much through. The servers that hold the connections in that zone ran out of memory and restarted. That cut off the zone's remaining users, whose sessions had been perfectly healthy, and they joined the crowd.
+
+Returning users also rejoined their voice calls, and this buried a service two steps away in requests for new connections. Engineers restarted it several times, lowered the limits on new work and doubled its machines. By Discord's account the degradation lasted over three hours, from 12:13 to 15:30 Pacific time.
+
+The stopped sessions were the small part of the damage. Most came from what followed: devices leaving and returning in a crowd, first at a door whose limit no longer fitted, then at a service behind it that could not open connections fast enough. Discord now blocks a change that would shrink such a group of servers until they have handed over their sessions.
+
+## The dot that costs more than the messages
+
+A green dot beside Ana's name says that she is online. What the service knows is less: it has heard from one of her devices during the last minute. Silence could be a tunnel, an empty battery or a closed app. So <Term id="presence">presence</Term> is an estimate, and it is often wrong.
+
+It is also surprisingly expensive. Suppose that a person comes and goes 20 times a day and that 100 contacts are told each time. 20 million × 20 × 100 is 40 billion notices a day, about 463,000 a second. That is five times the 93,000 messages delivered, for a dot that hardly anyone is looking at.
+
+Facebook found the same when it built its chat in 2008. The most demanding operation, [its engineer wrote](https://engineering.fb.com/2008/05/13/web/facebook-chat/), was "not sending messages" but "keeping each online user aware of the online-idle-offline states of their friends".
+
+The remedy is to tell only those who can see the dot. If ten of the hundred have Ana on their screen, the notices fall to 46,000 a second and nobody misses the rest. Slack does this: a client hears only about [the users visible on its screen](https://slack.engineering/real-time-messaging/), from separate servers that keep presence in memory.
+
+Line 5 of the draft would have put these changes into the main database, as writes to durable storage that wait in line with the messages. They are out of date within a minute and can be rebuilt by listening again. So they stay in memory, apart from the messages, and under overload they are the first thing to go.
+
+## The stored conversation decides
+
+Here is what became of the draft.
+
+| Draft | Now |
+|---|---|
+| 1. Every device keeps a connection open | Kept. The servers are kept more than a third empty, and the door can say "come back in two minutes" |
+| 2. Push, then tick | Store on two machines, then tick, then push |
+| 3. Store through a queue | Stored by the shard's leader, which gives the next number in the same transaction |
+| 4. One number for the whole system | One number per conversation, a position per device, and a heartbeat that reports the latest number |
+| 5. "Online" in the main database | In memory, and only for people on the screen |
+| 6. No leader, no new messages | Kept. The phone shows "not sent yet" and repeats with the same id |
+
+**The main alternative** is a stored queue for each person, with the messages of all their conversations in one sequence, as in Messenger. A returning phone then has a single position to check instead of a list, and so does the heartbeat. The price is a copy of every message for every participant. Our design stores each message once and pays with the list. Either can work. A separate queue for each *device* goes further, to perhaps 40 million of them. That is needless as long as the service can read one shared copy.
+
+**What still fails.** For some seconds after a shard loses its leader, its conversations accept nothing, by choice. And a phone whose app is closed has no connection. Only a system notification can reach it, and that goes through Apple or Google. So the notification must be treated as a hint too: the app catches up when it opens.
+
+**What would change the answer.** A group with 200,000 readers is closer to a feed. Its members should fetch when they open it, and only those looking at it get pushes. At the other end, a few thousand users need one server, one table, and a question every few seconds.
+
+The largest change would be <Term id="end-to-end-encryption">end-to-end encryption</Term>, where only the participants' devices can read the messages. Numbers, sending again and catching up still work on messages that the service cannot read. The single stored copy may not. WhatsApp, for example, [encrypts a one-to-one message separately for each device](https://engineering.fb.com/2021/07/14/security/whatsapp-multi-device/) and does not keep it on the server once it is delivered. Then a queue for each device is the natural design, and a newly linked device gets its history from the phone.
+
+Keeping the history on the server is possible too, but the keys have to reach every device of a person and no one else. When Messenger began to make this encryption the default in December 2023, Meta [built a new encrypted store](https://engineering.fb.com/2023/12/06/security/building-end-to-end-security-for-messenger/) for that purpose, and wrote that the change had meant "fundamentally rebuilding many aspects of the application protocols". In both cases the service loses every feature that needs the text: searching on the server, recognizing abuse from the content, summaries. So this has to be settled at the start.
+
+**What to watch.** The number of open connections can look perfect while deliveries fail. Better are the time from stored to shown, and the number of gaps that devices find per thousand messages. The second should be small and steady. If it rises, pushes are getting lost somewhere, and because the phones repair it themselves, no user will report it.
+
+Four of the course's five questions did the work here. *Which copy is the truth?* The stored conversation. *What if it happens twice?* The sender's id stops a second copy in the store, and the number stops one on the screen. *What else goes down with it?* Everybody on that server, and then whoever they meet on the way back in. *Where does the work wait?* At the door, after a loss.
+
+<Note kind="key">
+
+Delivery over a network cannot be made certain, but a loss can be made visible. Store the message first, number it within its conversation, and let every device compare its own position with the store's at regular intervals, even when no message arrives. The open connection only makes delivery fast.
+
+</Note>
+
+In this design both ends answer quickly, and carrying a message costs next to nothing. Now replace Ben with a language model. It takes ten seconds or more to finish a reply, charges for every piece of text it reads and writes, and may be wrong while every connection is healthy. <LessonLink id="design-llm-assistant">The next lesson</LessonLink> designs around such a participant.
+
+<Sources items={[
+  { title: 'Real-time Messaging', by: 'Sameera Thangudu, Slack', year: 2023, url: 'https://slack.engineering/real-time-messaging/', note: 'Channel servers, gateway servers and presence servers, and the path of a message between them.' },
+  { title: 'You’ve Got (Too Much) Mail: Behind the Scenes of the 3/25/26 Voice Outage', by: 'Bo Ingram and Stephen Birarda, Discord', year: 2026, url: 'https://discord.com/blog/behind-the-scenes-of-the-3-25-26-voice-outage', note: 'The company’s own account of the outage, with the part about voice calls in full.' },
+  { title: 'Working with Updates', by: 'Telegram API documentation', year: 2026, url: 'https://core.telegram.org/api/updates', note: 'Numbers, gaps, repeats and catch-up as rules that a client has to follow.' },
+  { title: 'Gateway', by: 'Discord developer documentation', year: 2026, url: 'https://docs.discord.com/developers/events/gateway', note: 'Heartbeats, resuming a session and replaying missed events.' },
+  { title: 'Building Mobile-First Infrastructure for Messenger', by: 'Jeremy Fein, Facebook', year: 2014, url: 'https://engineering.fb.com/2014/10/09/production-engineering/building-mobile-first-infrastructure-for-messenger/', note: 'An ordered queue of updates, with a pointer for each reader.' },
+  { title: 'Facebook Chat', by: 'Eugene Letuchy, Facebook', year: 2008, url: 'https://engineering.fb.com/2008/05/13/web/facebook-chat/', note: 'Why presence was the hard part at the start.' },
+  { title: 'How Discord Stores Trillions of Messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'Messages divided by channel and time window.' },
+  { title: 'How WhatsApp enables multi-device capability', by: 'Meta', year: 2021, url: 'https://engineering.fb.com/2021/07/14/security/whatsapp-multi-device/', note: 'One encrypted copy for each device, and nothing kept after delivery.' },
+  { title: 'Building end-to-end security for Messenger', by: 'Meta', year: 2023, url: 'https://engineering.fb.com/2023/12/06/security/building-end-to-end-security-for-messenger/', note: 'What had to be rebuilt to add encryption to a finished product.' },
+  { title: '1 million is so 2011', by: 'WhatsApp', year: 2012, url: 'https://blog.whatsapp.com/1-million-is-so-2011', note: 'Connections held by one machine, with its settings.' },
+]} />
