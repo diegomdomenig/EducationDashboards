@@ -1,0 +1,240 @@
+import { WhoLoses } from './figures/WhoLoses'
+import { CarryOn } from './figures/CarryOn'
+import { HoldRunsOut } from './figures/HoldRunsOut'
+import { TooOld } from './figures/TooOld'
+import { EndOfSectionFive } from './figures/EndOfSectionFive'
+
+Ana has paid £60 for seat 14C, and Ben has the ticket.
+
+The seat was kept for Ana for ten minutes while she typed in her card details. She pressed "Pay" near the end of that time, and the server handling her purchase stopped. A worker took over, asked the payment provider again with the same key, and learned that her £60 had been taken, once. By then the ten minutes were over. The seat had gone back on sale and Ben had bought it. So the worker's next step, making Ana's ticket, was refused, and rightly: a seat is sold once.
+
+The hold ended when it should. The charge was made exactly once. The seat has one owner. Trying again cannot help, because the last step will be refused every time. Last night's report counts 100 purchases like this one, with a charge and no ticket, among 200,000. (Balcony's numbers are illustrative throughout.)
+
+Every part kept its own promise, and no part was responsible for the purchase as a whole. This lesson is about giving it one: how a job that crosses several systems can be made to end properly, either finished or undone.
+
+## Give "halfway" a name
+
+Ana's purchase has four steps: hold the seat, charge the card, issue the ticket, notify her. To issue the ticket means to mark the seat sold and create the ticket record. The ticket file and the email are the notification.
+
+If all four were rows in Balcony's database, one transaction would settle the matter (<LessonLink id="transactions" />). Two of them are not. The charge is made by the payment provider and the message is sent by the email sender. Neither takes part in Balcony's transactions, so between the steps there are moments when the purchase is partly done, and it can stop at any of them.
+
+A transaction hides such moments from everybody. Here they are visible, and a seat on hold is one of them: neither free nor sold. The practical answer is to treat them as ordinary. Balcony keeps a row for each purchase with its present state: `held`, `charging`, `paid`, `issued`. For every state somebody must have decided three things:
+
+- What happens next?
+- How long may the purchase stay here?
+- What happens if it stays longer, or if the next step is refused?
+
+For `held` the answers are easy. Next comes the payment, the limit is ten minutes, and after that the seat is released. Without the limit, each buyer who closes the laptop at the checkout would block a seat for ever.
+
+For `paid` nobody had an answer to the third question. That is the hole Ana fell into. A job of several steps whose progress is stored, so that it can pause, fail and continue, is called a <Term id="workflow">workflow</Term>. Most of the work in designing one lies in that third question.
+
+## A refund does not erase a charge
+
+Ana should have her money back. A database would call this a rollback, and afterwards it would be as if the change had never been made. A payment has no such operation. Balcony can only make a second payment, in the other direction.
+
+With Stripe, a payment provider, a refund normally appears on the buyer's statement [about 5 to 10 business days later](https://docs.stripe.com/refunds). The provider also keeps the fee for the original charge, which we will take to be £1.50. So the purchase that never happened costs Balcony £1.50 and can leave Ana without £60 for a week or more. If the refund follows very soon after the charge, the charge may instead disappear from her statement. Balcony cannot count on that.
+
+An action that makes up for an earlier step is a <Term id="compensation">compensating action</Term>. The idea comes from a 1987 paper by Hector Garcia-Molina and Kenneth Salem, whose example also involves reserved seats. Cancelling a seat on a flight, they say, undoes the reservation ["from a semantic point of view"](https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf), which means in its meaning for the business. It cannot put the old number of reservations back, because other passengers have booked in the meantime. The cancellation has to subtract one from whatever the number is now.
+
+They named the whole construction a <Term id="saga">saga</Term>: a sequence of separate transactions, each with an action that makes up for it. Either all the steps are completed, or the completed ones are compensated.
+
+This is weaker than a transaction in three ways.
+
+**Others see the state in between, and act on it.** While Ana's purchase was halfway, Ben bought her seat. In the paper's words, "no effort is made to notify or abort" those who saw a result that is later compensated. Balcony's protection is the hold. It tells everybody else that the seat is spoken for, for as long as it lasts.
+
+**The compensation can fail as well.** A request for a refund can go unanswered, so it needs a key and has to be repeated, like a charge (<LessonLink id="idempotency" />). It can also be refused, for instance because the bank account behind it has been closed.
+
+It may even need somebody else's consent. In August 2020 Citibank meant to pass on \$7.8 million of interest to lenders of the cosmetics company Revlon, and by mistake repaid a loan of \$894 million. It asked for the money back. Some lenders returned it, and ten firms [kept about \$500 million](https://www.cnbc.com/2022/09/08/citigroup-wins-appeal-over-mistaken-revlon-wire-transfer.html). It took until September 2022 for an appeals court to decide that they had no right to it.
+
+**Some steps have no compensation at all.** An email that says "You have your ticket" cannot be recalled. All that can follow is another email, with an apology.
+
+## Put the steps that can be refused first
+
+If undoing costs something, the order of the steps matters.
+
+<Check q="Someone suggests sending the confirmation email before taking the money, so that the buyer hears sooner. What does Balcony risk?">
+
+If the card is then declined, Ana has been told about a ticket that does not exist, and nothing can take that back. In the other order, a failed email costs little: the money is taken, the ticket exists, and the email can be sent again.
+
+</Check>
+
+Look at each step from two sides. Can it be refused for good? And what does it cost to undo? A hold is free to undo. A charge costs a fee and a wait. An email cannot be undone. The rule follows: **everything that can be refused should come before the first step that costs something to undo.**
+
+The simple list breaks this rule. The ticket can be refused, and it comes after the charge. Moving the charge behind the ticket obeys the rule, since a ticket record can be cancelled for nothing. But cards are declined every day. Each time, a seat already marked sold would have to go back on sale and a ticket record would have to be withdrawn, and until the bank answered, Balcony could not tell Ana anything. It would be better to know whether the card will pay before the seat is sold, without yet taking the money.
+
+Cards allow this, because a card payment can be split in two. First the provider asks the buyer's bank to reserve the money. This is a <Term id="payment-authorization">payment authorization</Term>. The bank checks the card and sets £60 aside, and nothing is paid. Later the shop either takes the money or cancels the reservation. Hotels do this when they ask for a card on arrival. With Stripe, [cancelling before the payment is completed costs the shop nothing](https://docs.stripe.com/refunds), and a reservation for an online card payment [usually lasts seven days](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method). A purchase needs seconds of that. After a cancellation the buyer's bank decides when the £60 is free to spend again. Klarna, another payment company, tells its customers to allow [up to 7 business days](https://www.klarna.com/uk/help/delivery-and-returns/my-order-was-canceled-why-am-i-still-being-charged/).
+
+The uncertain part, whether this card will pay, is now separate from the part that is expensive to undo. Balcony's order becomes:
+
+1. Hold the seat.
+2. Reserve £60.
+3. If the seat is still held for this purchase, mark it sold and create the ticket record, in one transaction.
+4. Take the £60.
+5. Make the ticket file and send the email.
+
+The figure compares four orders: the simple list, the early email, a charge made before the seat is even held, and Balcony's. Each cell answers one question: if *this* step is refused for good, who is left with a loss? The upright line in each row stands before the first step that costs something to undo. The figure opens on Ana's case, with a refund. Switch the compensating actions off to see what she and Balcony are left with when nobody undoes anything.
+
+<WhoLoses />
+
+In the first three orders a step behind the line can still be refused for good, after money has moved or a promise has been sent. In Balcony's order the first step behind the line is taking the money. If that is refused, nothing has been taken. After it only the email is left, and it can be repeated until it goes out. If the seat is lost after the money was reserved, the reservation is cancelled, and nobody has paid a fee or been told of a ticket.
+
+**Taking the money is the point of no return.** Until it has happened, a definite refusal leads backward: cancel what was done and release the seat. Step 4 itself can still be refused, though rarely, once the money is reserved. Then the ticket record is cancelled and the seat goes back on sale. No money is lost, but Ana was told that her payment was approved and must now be told that it failed. Once the money is taken, only the file and the email are left. They can be late, but nothing in them can be refused in a way that would justify returning the money, so the purchase goes forward until they are done. The paper of 1987 calls the two directions backward and forward recovery.
+
+**Silence gives no direction.** If the provider does not answer, the money may or may not be reserved. Balcony asks again with the same key until it has a definite answer, and only then goes forward or back. Reserving and taking are separate requests, so each has its own key: `P-7731-auth-1`, and `P-7731-take`. The first is numbered because Ana may try a second card. The money is taken only once.
+
+**The buyer waits for steps 2 and 3.** Reserving takes about as long as the charge did, 100 ms. The page then says: "Your payment is approved and we are completing your purchase." It does not yet promise a ticket, because step 4 is still to come. A worker takes the money, and a second or two later the page says "You have your ticket."
+
+Some ways of paying cannot be split. [ACH, a bank transfer in the United States, and iDEAL, its Dutch counterpart in online shops](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method), are two of them. There Balcony has to charge first and refund if the seat is lost.
+
+### The whole purchase in one table
+
+With the new order, the states and the answers to the three questions are these. The later figures use the same names.
+
+| State and limit | What is true | What comes next | If refused, or too late |
+|---|---|---|---|
+| `held`, 10 minutes | The seat is kept for Ana | She pays | Release the seat: `cancelled` |
+| `authorizing`, until the hold ends | The request to reserve £60 is saved with its key; the answer is not known | Reserve, then mark the seat sold | Silence: ask again, same key. Card declined: back to `held`. Hold over: `cancelling` |
+| `sold`, 10 minutes | The seat is sold and the ticket record exists; £60 is reserved | Take the money | Silence: ask again, same key. Refused: `cancelling` |
+| `paid`, 1 hour | The money is taken | Make the file, send the email | Repeat, then a person |
+| `done` | Ana has everything | | |
+| `cancelling`, 10 minutes | Undoing has begun | Cancel the reservation, or refund if the money was taken; release the seat if it is still Ana's | Repeat, then a person |
+| `cancelled` | Ana has no claim on the seat, and no money is reserved or taken | | |
+
+`cancelling` is a state of its own because undoing takes time and can be interrupted like anything else.
+
+## Record progress outside the program that makes it
+
+The server handling Ana's request asks the provider to reserve £60, and its machine loses power. The purchase must not depend on what that server remembered.
+
+Balcony already has what it needs. The purchase's row says `authorizing` and holds the key. The job is in the jobs table, saved in the same transaction. When the server's claim on the job runs out, a worker takes it (<LessonLink id="queues" />), reads how far the purchase has come, and goes on from there. Any worker can continue any purchase.
+
+This depends on three habits.
+
+**Record each step before starting the next**, so that a successor knows where to begin. For a step in Balcony's own database, such as marking the seat sold, the step and its record are one transaction, and there is no gap between them. For a step at another company there always is one. The provider reserves the money, the machine stops, and the record does not say that it was done.
+
+**Make each step safe to repeat**, because the successor will do such a step again.
+
+**Change the state only if it is still the state you read.** A claim can run out while its worker is only slow, and then two workers handle the same purchase. Keys stop them from reserving twice. They do not stop one from taking the £60 while the other gives up and releases the seat, since those are different requests with different keys. So a worker that decides to go back first writes `cancelling`, on the condition that the state has not changed (<LessonLink id="concurrency" />), and only then sends a cancellation. If the provider answers that the money was already taken, the purchase goes forward if the seat is still Ana's, and otherwise she gets a refund.
+
+The figure opens in the gap at the provider. It calls every machine that runs the steps a worker.
+
+<CarryOn />
+
+The figure's record lists only results, so it ends at step 1. Balcony's row says a little more: `authorizing` means that the request may have been sent, and the row holds the key to send again. In both cases the record tells the second worker where to begin, and only the key stops it from reserving another £60.
+
+Netflix has described what happens without a record outside the machine. A service there carries out the changes that a new release needs, such as starting a group of servers. The state of each operation was kept in the memory of the one machine that carried it out. If that machine crashed, the state was gone, and the program that had asked for the operation waited until it gave up. Around 4% of releases failed because of passing faults in these operations, such as network trouble. The service already repeated failed calls, and a saga framework written at Netflix covered some of the operations.
+
+Netflix then moved them to a system that records every step outside the machine doing the work and repeats steps that fail. [The share fell to 0.0001%](https://netflixtechblog.com/how-temporal-powers-reliable-cloud-operations-at-netflix-73c69ccb5953). The move also made the engineers rewrite each step so that it could be repeated. These changes came together, so the improvement cannot be credited to one of them.
+
+### The same rule as a service
+
+The system Netflix chose, Temporal, is one of several that offer <Term id="durable-execution">durable execution</Term>. The programmer writes the steps as ordinary code, one after another, and the service records the result of each.
+
+After a crash, the code is [started again from the beginning](https://docs.temporal.io/workflows) on another machine. Whenever it reaches a step that already has a recorded result, it is given that result and the step is not carried out. In this way it runs quickly through its own past until it reaches the first step without a record. There it begins to do real work.
+
+This works only if the code [makes the same decisions when given the same history](https://docs.temporal.io/workflows). Suppose the program reads the clock at 9:59, decides that sales are still open and reserves the money. It crashes and is started again at 10:01. Now it decides that sales are closed and takes the other branch, while the record says that £60 was reserved. So it has to get the time from the service, which records that too and gives back 9:59.
+
+The gap between an outside step and its record remains, so Temporal [recommends that every outside step be idempotent](https://docs.temporal.io/activities). No such service makes a card charge happen exactly once by itself.
+
+The price is another system to run, and care whenever the code changes while old purchases are halfway through it. For five steps that take a few seconds, Balcony stays with a state column and the jobs table. Many different workflows, waits of days, or runs of many steps would change that (<LessonLink id="design-llm-agent" />). There is no agreed point at which the change pays off, and much of what is written about durable execution comes from companies that sell it.
+
+<Deeper title="What happens to purchases that are halfway when the steps change?">
+
+Suppose a new release adds a fraud check between reserving the money and marking the seat sold. A purchase from a few seconds ago is already `sold` and never had the check. With a state column the new code takes the money, and one purchase has gone unchecked. With durable execution it is worse. The new code starts from the beginning and asks for the result of a fraud check, but the next entry in the record is "seat sold". The code and its own past no longer match, and it cannot continue.
+
+The usual answer is to store the version of the steps with each purchase. Old purchases finish by the old steps and new ones follow the new. The old code can be removed when no purchase uses it any more. With steps that take seconds, that is soon. With a workflow that waits thirty days for a payment, both versions live side by side for a month.
+
+</Deeper>
+
+### One coordinator, or a chain of reactions?
+
+Somebody has to know what comes next. There are two ways to arrange it.
+
+In <Term id="orchestration">orchestration</Term>, one program knows the steps and tells each part what to do. In <Term id="choreography">choreography</Term>, there is no such program. Each part listens for an event and reacts to it: the payment part hears "seat held" and reserves the money, the seat part hears "money reserved" and marks the seat sold, and so on.
+
+A chain suits reactions that do not depend on each other. Search and accounting both want to hear of a sale (<LessonLink id="event-logs" />). Neither has to wait for the other, and the purchase does not fail if one of them is late. A new listener can be added without changing the code that sells tickets.
+
+A purchase is different. In a chain, the order of the steps is written nowhere. It has to be pieced together from what each part listens to. If the payment part never reacts, no other part knows that something is missing. And the way back is spread over all of them, since each has to listen for every failure that should make it undo its own step.
+
+So Balcony uses a coordinator for the purchase, and events for everything that follows from it. The coordinator is a small piece of code: it reads a purchase's state and does the next thing. The server runs it while the buyer waits, and a worker runs it afterwards.
+
+## The hold can end while the payment is under way
+
+One danger remains from the opening. The steps are in a better order now, but the clock on the hold is still running while the provider works.
+
+Ana's hold ends at 19:10:00. She presses "Pay" at 19:09:50. The provider is slow and takes 20 seconds. At 19:10:00 the seat goes back on sale, and at 19:10:05 Ben takes it. At 19:10:10 the answer arrives: £60 reserved. If the code now marks 14C as sold for Ana, the seat has been sold twice.
+
+<Check q="Would a hold of 20 minutes remove this danger?">
+
+No. The hold can run out during a payment whatever its length. A longer hold makes the overlap rarer, and it keeps abandoned seats off sale for longer.
+
+</Check>
+
+Balcony does two things, and they do different work.
+
+**Paying extends the hold, once, by two minutes.** A purchase that is being paid for is no longer abandoned, so it deserves a little more time. This makes the overlap rare. The extension has to be limited, or a provider that never answers would block the seat for ever.
+
+**The seat is marked sold only if the hold is still Ana's.** This is the conditional update from <LessonLink id="concurrency" />, with "held for P-7731, and the hold is not over" as the condition. It makes the overlap harmless. If it changes no row, Ana has lost her claim, and the coordinator cancels the reservation.
+
+Try them separately in the figure, and then make the provider slower.
+
+<HoldRunsOut />
+
+A time limit can run out during any step, so whatever it protected has to be checked again at the moment of the final write.
+
+Now switch on "The first answer is lost". Balcony asks again with the same key and gets the old answer. If no answer ever comes, the coordinator keeps asking until the extended hold ends. Then the seat goes back on sale. The reservation, if there is one, still has to be found and cancelled, so the purchase stays in `cancelling` until the provider has given a definite answer. The nightly comparison with the provider's records catches any that slip through.
+
+## Stuck work needs an owner
+
+Some purchases will match none of these paths. A bug sends one into a state from which the code knows no way on. A refund is refused because the card's account no longer exists. In each case the purchase stops moving and no error is raised, so nobody is told.
+
+One buyer's case shows what that is like from outside. He tried to book two flights with British Airways for £306. The screen said "Unable to complete this transaction at this time", and a second attempt failed too. Later he found four charges on his credit card. He disputed them, and the airline contested three of the four. The refund came after the consumer magazine Which? wrote to the airline, at the end of what it called [an "eight-month ordeal"](https://www.which.co.uk/news/article/british-airways-website-error-cost-me-over-300-but-i-dont-have-a-booking-absHk0b6IuXF). What went wrong inside the airline's systems has not been published.
+
+At Balcony, one purchase in 2,000 is 100 a day. If nobody notices for a month, that is 3,000 buyers.
+
+The limits in the table make such purchases visible. A small program, often called a sweeper, runs every minute and looks for purchases that have been in a state for longer than its limit. It puts their jobs back in the queue. After a few attempts it hands the purchase to a person, together with its history and a short list of permitted repairs: refund, issue again, release the seat. The authors of the 1987 paper had come to the same place. Relying on manual intervention, they wrote, is "definitely not an elegant solution, but it is a practical one".
+
+**The number to watch is the age of the oldest unfinished purchase in each state.** A limit for that age has to be chosen, and the choice can go wrong in both directions. Move the limits in the figure.
+
+<TooOld />
+
+A tight limit raises an alarm about purchases that were only slow, and people learn to ignore it. A loose one is quiet while buyers wait for days. No setting separates the two perfectly. A stuck purchase that began a minute ago looks like any other, and now and then a healthy one takes longer than its limit. The states help, though. Nine minutes in `held` is somebody looking for a credit card. Nine minutes in `sold` is a payment that should have been taken within seconds. One limit for the whole purchase could not make that distinction.
+
+**When is none of this needed?** If all the steps are in one database, use a transaction. It hides the halfway states, undoes them for nothing and needs no sweeper. Balcony's step 3 is such a transaction. Splitting it into two steps would only add a state in which the seat is sold and no ticket exists.
+
+<Deeper title="Could one transaction cover the provider as well?">
+
+There is a method for it, two-phase commit (<LessonLink id="sharding" />). Every participant first promises that it can commit, and then all are told to. Payment providers and email services do not offer their customers this promise. If they did, each participant would have to keep its rows locked from the promise until the final word. A coordinator that crashed in between would leave seats locked at Balcony and money locked at the bank.
+
+Reserving the money is a relative of that promise, in a form that businesses accept: it says "yes, if you ask within seven days", and it ends by itself.
+
+</Deeper>
+
+<Note kind="key">
+
+When no transaction covers a job, store how far it has come. Put the steps that can be refused before the first one that is costly to undo. A definite refusal before that point leads back, and after it the only way is forward. Give every state in between a time limit and somebody who is told when it is exceeded.
+
+</Note>
+
+## Balcony at the end of this section
+
+This section began with a buyer looking at a spinner because an email was slow. The map shows what has been added since. The strong lines are what the buyer still waits for.
+
+<EndOfSectionFive />
+
+Break the workers, the log, the search index and the reports, one after another. Tickets arrive late, search fails, totals stop, and seats go on being sold. Of the new parts, the coordinator is the only one that the buyer waits for, and it is code that runs on Balcony's own servers. Then break the payment provider. Apart from Balcony's own servers and the orders database, it is the one part that every purchase still has to wait for, and Balcony does not run it.
+
+A provider that refuses every request at least does so quickly. One that answers, correctly, after ten seconds instead of a tenth of a second is another matter. <LessonLink id="timeouts">The next lesson</LessonLink> begins there.
+
+<Sources items={[
+  { title: 'Sagas', by: 'Hector Garcia-Molina and Kenneth Salem', year: 1987, url: 'https://www.cs.cornell.edu/andru/cs711/2002fa/reading/sagas.pdf', note: 'Compensation, the airline example, backward and forward recovery, and when to call a person.' },
+  { title: 'Refund and cancel payments', by: 'Stripe documentation', year: 2026, url: 'https://docs.stripe.com/refunds', note: 'Fees that are kept, how long a refund takes, refunds that fail, and cancelling for free.' },
+  { title: 'Place a hold on a payment method', by: 'Stripe documentation', year: 2026, url: 'https://docs.stripe.com/payments/place-a-hold-on-a-payment-method', note: 'How long reserved money stays reserved, and which ways of paying cannot do it.' },
+  { title: 'My order was cancelled. Why am I still being charged?', by: 'Klarna help pages', year: 2026, url: 'https://www.klarna.com/uk/help/delivery-and-returns/my-order-was-canceled-why-am-i-still-being-charged/', note: 'How long reserved money can take to become free again.' },
+  { title: 'Citigroup wins appeal over mistaken Revlon wire transfer', by: 'CNBC', year: 2022, url: 'https://www.cnbc.com/2022/09/08/citigroup-wins-appeal-over-mistaken-revlon-wire-transfer.html', note: 'A payment that was hard to undo.' },
+  { title: 'How Temporal Powers Reliable Cloud Operations at Netflix', by: 'Netflix Technology Blog', year: 2025, url: 'https://netflixtechblog.com/how-temporal-powers-reliable-cloud-operations-at-netflix-73c69ccb5953', note: 'Before and after moving progress out of one machine’s memory.' },
+  { title: 'Workflows', by: 'Temporal documentation', year: 2026, url: 'https://docs.temporal.io/workflows', note: 'Recorded history, starting again from the beginning, and what the code may not do. From a company that sells it.' },
+  { title: 'Activities', by: 'Temporal documentation', year: 2026, url: 'https://docs.temporal.io/activities', note: 'Why the outside steps should be idempotent.' },
+  { title: 'Pattern: Saga', by: 'Chris Richardson', url: 'https://microservices.io/patterns/data/saga.html', note: 'Orchestration, choreography and the missing isolation, on one page.' },
+  { title: 'British Airways website error cost me more than £300, but I don’t have a booking', by: 'Which?', year: 2026, url: 'https://www.which.co.uk/news/article/british-airways-website-error-cost-me-over-300-but-i-dont-have-a-booking-absHk0b6IuXF', note: 'A purchase that failed on the screen and not on the card.' },
+]} />
