@@ -77,7 +77,7 @@ export function EndOfSectionEight() {
   return <Figure title="Balcony after Section 8: what broke before each part?" illustrative
     controls={<Toggle label="Show the agent’s two additions" checked={agent} onChange={v => { setAgent(v); setBroken(false); setId(v ? 'order-shards' : 'orders-db') }} />}
     caption="This section added no part. Select any part to read its reason, or break it. Then show the agent’s additions and compare the first line.">
-    <BalconyMap stage={8} added={[]} extras={agent ? extras : []} label="Balcony after Section 8, unchanged since Section 7" selected={id} onSelect={k => { setId(k); setBroken(false) }} states={states} />
+    <BalconyMap names={{ release: 'Releases' }} stage={8} added={[]} extras={agent ? extras : []} label="Balcony after Section 8, unchanged since Section 7" selected={id} onSelect={k => { setId(k); setBroken(false) }} states={states} />
     <MapReadout>
       <BuyersPage view={f?.view} buy={f?.buy} message={f?.buy === 'stops' ? 'Buying is not possible right now.' : f?.view ? 'The page does not load.' : ''} actions={f?.acts ?? on} title="What a buyer sees" />
       <RecapPanel stage={8} extras={extras} recaps={recaps} selected={part || null} labels={{ broke: 'What broke before it' }} empty={others[part] ?? 'Select a part of the map.'}>

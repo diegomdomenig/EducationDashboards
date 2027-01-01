@@ -88,7 +88,7 @@ export function WholeCourse() {
     controls={<div className="ag-stage"><Slider label="Stage" min={0} max={STAGES.length - 1} value={k} onChange={go} format={n => STAGES[n].title} /><Button primary disabled={k === STAGES.length - 1} onClick={() => go(k + 1)}>Next stage</Button><p aria-live="polite"><b>{s.servers === 1 ? '1 server' : `${s.servers} servers`}.</b> {s.note} {s.load}.</p></div>}>
     <div ref={ref}>
       {small && <div className="ag-pick"><label>One of the five questions<select value={q ?? ''} onChange={e => setQ(+e.target.value)}><option value="" disabled>Choose a question</option>{QUESTIONS.map((x, i) => <option key={x.q} value={i}>{x.q}</option>)}</select></label><p aria-live="polite">{answer?.text ?? 'The selected part is described below the map.'}</p></div>}
-      <BalconyMap stage={s.stage} label={`Balcony, ${s.title}`} selected={q === null ? id : null} onSelect={v => { setId(v); setQ(null) }} focus={answer?.parts} />
+      <BalconyMap names={{ release: 'Releases' }} stage={s.stage} label={`Balcony, ${s.title}`} selected={q === null ? id : null} onSelect={v => { setId(v); setQ(null) }} focus={answer?.parts} />
       {small ? q === null && <div className="bm-readout">{part}</div> : <MapReadout>
         <section className="ag-ask"><h5>The five questions</h5>{QUESTIONS.map((x, i) => <button type="button" key={x.q} aria-pressed={q === i} onClick={() => setQ(i)}>{x.q}</button>)}</section>
         <div className="ag-read"><div data-hide={q !== null || undefined} inert={q !== null}>{part}</div>

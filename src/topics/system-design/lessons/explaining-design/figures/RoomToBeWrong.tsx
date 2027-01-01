@@ -15,7 +15,7 @@ const ROWS = [
 const COUNT = ['None', 'One', 'Two', 'Three', 'All']
 
 export function RoomToBeWrong() {
-  const [f, setF] = useState(2), [ref, W] = useWidth(860), small = W < 620, left = small ? 6 : 246, x = d3.scaleLog([.005, 20], [left, W - 10]), top = 34, h = small ? 142 : 108, bottom = top + h * ROWS.length, height = bottom + 30
+  const [f, setF] = useState(2), [ref, w] = useWidth(860), W = Math.max(w, 280), small = W < 620, left = small ? 6 : 246, x = d3.scaleLog([.005, 20], [left, W - 10]), top = 34, h = small ? 142 : 108, bottom = top + h * ROWS.length, height = bottom + 30
   const rows = ROWS.map(r => { const at = (k: number) => Math.min(r.most, r.known + r.guess * k), lo = at(1 / f), hi = at(f); return { ...r, lo, hi, mid: at(1), open: f > 1 && lo < r.limit && hi > r.limit } }), hold = rows.filter(r => !r.open).length
   return <Figure title="How wrong each guess may be before the conclusion changes" illustrative="Computed from illustrative guesses"
     controls={<Slider label="Every guess may be wrong by a factor of" value={f} min={1} max={6} step={.1} onChange={setF} format={v => v.toFixed(1)} />}

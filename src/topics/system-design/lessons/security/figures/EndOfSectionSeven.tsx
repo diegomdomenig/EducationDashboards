@@ -20,7 +20,7 @@ export function EndOfSectionSeven() {
   const [id, setId] = useState('orders-db'), line = LINES.find(l => l.value === id)!
   return <Figure title="Balcony after Section 7: four lines" illustrative="Illustrative"
     caption="Choose a line to color its parts on the map, and read what broke without it and what it costs.">
-    <BalconyMap stage={7} label="Balcony after Section 7: a main program with five modules, separate search and activity services, a public API, a database for the purchase, and narrow rights" added={line.parts} selected={id} onlySelectable={LINES.flatMap(l => l.parts.filter(p => !p.includes('.')))} onSelect={k => setId(LINES.find(l => l.parts.includes(k))!.value)} />
+    <BalconyMap names={{ release: 'Releases' }} stage={7} label="Balcony after Section 7: a main program with five modules, separate search and activity services, a public API, a database for the purchase, and narrow rights" added={line.parts} selected={id} onlySelectable={LINES.flatMap(l => l.parts.filter(p => !p.includes('.')))} onSelect={k => setId(LINES.find(l => l.parts.includes(k))!.value)} />
     <div className="se-recap"><Segmented label="The four lines" value={id} onChange={setId} options={LINES} /><RecapPanel stage={7} recaps={recaps} selected={id} /></div>
   </Figure>
 }

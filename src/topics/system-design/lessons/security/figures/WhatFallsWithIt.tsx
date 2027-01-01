@@ -8,7 +8,7 @@ import './security.css'
 const EXTRAS = ['control', 'laptop', 'support', 'library']
 const HIDE = ['reports', 'rights', 'target', 'waiting-room', 'time-limits', 'coordinator', 'workers', 'relay', 'partners', 'public-api', 'cdn'], HIDE_SMALL = [...HIDE, 'browsers', 'balancer']
 const STARTS = [{ value: 'laptop', label: 'Engineer’s laptop' }, { value: 'library', label: 'Outside library' }, { value: 'search-service', label: 'Search service' }, { value: 'support', label: 'Support login' }]
-const NAMES = { release: 'Release pipeline' }
+const NAMES = { release: 'Releases', control: 'Hosting\u00a0account' }
 const name = (id: string) => NAMES[id as 'release'] ?? nameOf(id, 7, EXTRAS)
 const CAN = { read: 'can be read', change: 'can be changed, or overwritten', destroy: 'can be destroyed', captured: 'is captured' }
 const USE: Record<string, string> = { payment: 'can be used to send refunds', email: 'can be used to write to every customer' }
