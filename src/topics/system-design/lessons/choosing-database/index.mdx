@@ -1,0 +1,208 @@
+import { EightShapes } from './figures/EightShapes'
+import { StillStanding } from './figures/StillStanding'
+import { AddAReader } from './figures/AddAReader'
+import { EndOfSectionFour } from './figures/EndOfSectionFour'
+
+"We should use Cassandra. Discord did." The sentence names a product and a successful company, and it settles many meetings. It leaves out what Discord was storing.
+
+In 2017 Discord [kept its chat messages in Cassandra](https://discord.com/blog/how-discord-stores-billions-of-messages), more than 120 million new ones a day. (In 2022 it moved them to ScyllaDB, a store of the same kind.) A message is read by channel, newest first, and is never combined with anything else. Soon after the launch, rows turned up with no author. One person had edited a message while another deleted it. Unless it is told to, Cassandra [does not check that a row exists](https://cassandra.apache.org/doc/latest/cassandra/developing/cql/dml.html) before changing it, because checking makes the write slower. So the delete removed the message, the edit put back only the fields it carried, and half a row was left. Discord's remedy was to delete any message without an author when it came across one. For a chat this is a sensible repair, because somebody had wanted the message gone anyway.
+
+Now put Balcony's orders in the same place. Half a row could be a paid order with no buyer. Nobody wants it gone, and deleting it would make things worse. Balcony's record of what visitors look at resembles Discord's messages closely. Its orders do not resemble them at all. The same advice is good for one and wrong for the other, and nothing in the advice says which. What should you know about a piece of data before you decide where it lives? (Balcony's numbers are illustrative.)
+
+## Write down three facts before naming a product
+
+**What must never be false?** These are the <Term id="invariant">invariants</Term>, and what matters is how many rows each one spans. "A seat is sold once" can be checked on a single row. "The seat, the order and its tickets are saved together or not at all" spans several, so it needs a transaction that covers them all. Most databases can protect one row if you ask them to, as Discord could have. The second kind of rule is what separates them.
+
+**What will be asked?** Some data is only ever asked for in ways known beforehand, always by the same key. Other data gets questions nobody has thought of yet. Some questions want one record, and others want a total over millions, or all records that contain a word.
+
+**How much is there?** Three numbers will do: rows written per second at a normal daily peak, bytes kept, and how many seconds old an answer may be.
+
+Here are the facts for two kinds of data at Balcony's national scale.
+
+| | Orders | Activity on seat maps |
+|---|---|---|
+| Must never be false | Seat, order and tickets change together | Nothing. A lost record harms nobody |
+| Asked | Many things, often across buyers, events and venues | Three known questions. The live screens ask one all day long: "this event, the last five minutes". The others are a report for each event and a check on one visitor |
+| Written at peak | About 60 rows a second | 87,000 records a second |
+| Kept | About 0.4 TB a year | About 270 TB a year |
+| May be late | No, when a seat is being sold | Yes, by seconds |
+
+The order of the questions matters. A missing guarantee is the hardest thing to add afterwards. Without a transaction, the application has to notice every purchase that stopped halfway and finish or undo it, in every program that writes. Size comes last because it is the fact people most often guess wrong. In <LessonLink id="sharding" /> the orders team feared that it would outgrow one database, and was wrong by a factor of about 300.
+
+## What each family gave up
+
+[One public catalogue](https://dbdb.io/) lists 510 relational databases and 259 key-value ones, among others. The number of basic shapes is much smaller. The shape decides which facts lie next to each other on disk. That matters because a database reads in blocks: it is cheap to read what lies together and expensive to collect what is scattered.
+
+Take twelve facts, three orders with four facts each. The figure stores them in eight ways. The colour of a fact says which order it belongs to. Choose a question, and every drawing shows how many facts it opens to answer it, and in how many separate rows, strips or files they lie.
+
+<EightShapes />
+
+No drawing does well on every question. For "Total money" the analytical store opens three facts in one strip, because all the prices lie together. Now choose "Order B". For the same reason, it has to visit four strips to put one order back together. Its strength and its weakness are one decision. That holds for the others too, so the most useful thing to know about a family is what it gave up.
+
+| Family | Good at | Gave up |
+|---|---|---|
+| Relational | Rules across many rows, and questions nobody planned | Spreading writes over machines easily |
+| Key-value | One record by its key, very fast, on as many machines as you like | Every other question |
+| Document | A nested record that is read and written whole | Often joins, and cheap rules between documents |
+| Wide-column | A heavy stream of writes, read in order under a known key | Joins, new kinds of question, most rules across rows |
+| Search | Going from words to the records that contain them, best match first | Being up to date, and enforcing rules |
+| Analytical | Totals over very many rows | Quick changes to single rows |
+| Vector | Finding things that are similar in meaning | Being exact, usually: a fast search returns *probably* the nearest |
+| Object | Large files, cheaply | Changing part of a file, asking about its contents |
+
+Two families are left out. Graph databases store records and the links between them. Time-series databases store measurements in order of time, often on top of one of the layouts above, and would be a further candidate for Balcony's activity.
+
+Relational tables, documents and key-value records were compared in <LessonLink id="data-models" />, and <Term id="object-storage">object storage</Term> took the posters in <LessonLink id="stateless-servers" />. The other four need a few words each.
+
+A <Term id="wide-column-store">wide-column store</Term> has two keys. The first decides which machine a record goes to, and the second decides its place in line there. With "event and day" as the first and "time" as the second, the last five minutes of one event are one short unbroken stretch. Cassandra is of this kind. Its documentation says what was left out for the sake of spreading: [no joins, no foreign keys, and no transactions across different first keys](https://cassandra.apache.org/doc/latest/cassandra/architecture/overview.html). (That describes version 5. [Version 6 adds such transactions](https://www.instaclustr.com/blog/apache-cassandra-6-accord-transactions-what-you-need-to-know/), and had no final release when this was written.) Most such stores use the append-and-merge design from <LessonLink id="storage-engines" />, which suits heavy writing.
+
+A <Term id="search-engine">search engine</Term> is built around the <Term id="inverted-index">inverted index</Term>, from each word to the records that hold it, and ranks what it finds. Elasticsearch gathers new records and makes them searchable [about once a second](https://www.elastic.co/docs/manage-data/data-store/near-real-time-search), so a search can miss what was written a moment ago.
+
+An <Term id="analytical-database">analytical database</Term> stores each column together. A question about two columns of a table with a hundred reads two, and values of one kind lying side by side also compress well.
+
+A <Term id="vector-database">vector database</Term> stores a long list of numbers for each item. A trained model produces the numbers so that items with similar meanings get similar lists, and the database finds the nearest ones. (<LessonLink id="design-llm-assistant" /> uses it.)
+
+Search, analytical and vector stores rarely hold the only copy of anything. The version that counts, called the <Term id="system-of-record">system of record</Term>, sits in another store that can enforce rules, and they are filled from it. Data that can be rebuilt from another store is <Term id="derived-data">derived data</Term>. The caches and indexes of earlier lessons were derived data as well.
+
+### The families are first guesses
+
+Products cross these lines all the time. PostgreSQL stores documents, [searches words](https://www.postgresql.org/docs/current/textsearch-intro.html) and, with an extension, [compares vectors](https://github.com/pgvector/pgvector). MongoDB, a document database, [has transactions over several documents](https://www.mongodb.com/docs/manual/core/transactions/), and warns that they usually cost more. DynamoDB, a key-value store, can write [up to 100 records as one](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html), at the price of doing each write twice, once to prepare and once to commit. So the family tells you what to suspect. The documentation of the actual product tells you whether it is so.
+
+When a new kind of store appears, ask whether it is a different layout, or a feature that your present database could have by next year. Storing by column was a different layout. In 2005 the database researchers Michael Stonebraker and Uğur Çetintemel predicted that analysis [would need engines of its own](https://cs.brown.edu/~ugur/fits_all.pdf), and by 2024 [every active vendor of such systems had changed from rows to columns](https://sigmodrecord.org/publications/sigmodRecord/2406/pdfs/04_Surveys_Stonebraker.pdf). Searching vectors was a feature, because it takes only one more index. After ChatGPT made vectors popular in late 2022, several relational databases could search them in less than a year. (The 2024 survey is by Stonebraker and Andrew Pavlo. Both have worked on relational systems, and people who build the alternatives judge differently.)
+
+## Strike out, do not score
+
+A common way to choose is a table of points: speed 4, cost 3, ease of use 5, multiplied by weights and added up. It has a serious flaw. Say one store gets 5 points for saving an order whole and 3 on each of five other criteria, 20 in all. Another gets 0 for saving an order whole and 5 on each of the others, 25 in all. (The scores are invented.) The second store wins, and it will lose orders. Convenience cannot make up for a broken rule, so the two should never be added together.
+
+Instead, take the facts one at a time and let each remove what cannot work, with a reason you could say aloud.
+
+**Orders.** The first fact is a rule across several rows. Search, vector and object stores do not try to keep one. Many analytical databases [do have transactions](https://docs.snowflake.com/en/sql-reference/transactions), but they are built for large loads and handle a steady flow of small changes badly. A wide-column store usually keeps a rule only among rows that share a first key. Some key-value stores can save several records as one, so for them the second fact decides: people ask about orders by buyer, by event and by venue, and a key-value store answers only to its key. A document database may pass both, if its transactions reach across documents, though it is weaker at the varied questions. Size removes nothing: 60 rows a second is a small fraction of what one leader can take. The relational database is left without a mark against it.
+
+**Activity.** There is no rule, so the first fact removes nothing. The most frequent question names an event and wants a stretch of time. Vector and object stores cannot answer that well. The size, 270 TB a year, is more than a single relational leader should hold. Five families are left. A search engine could do it. Many companies keep their server logs in one, and in the maker's own test in 2020 three machines [took in 62,000 events a second](https://www.elastic.co/blog/benchmarking-and-sizing-your-elasticsearch-cluster-for-logs-and-metrics). But Balcony would pay to index fields that nobody searches. A document database would work, although nothing here is nested. Some key-value stores keep records in order under a key, and those would do. An analytical database deserves a serious look, since "live demand" is a total. It takes large batches happily, and many small live questions are its weak side.
+
+So the facts give a short list here, and they do not pick the winner. Balcony takes a wide-column store, because its questions are known in advance and the most frequent one names the event. The check on one visitor stays expensive, since it does not name an event and has to ask every shard. A team that already ran an analytical database could reasonably use that instead. When several stores survive, familiarity is a perfectly good reason to choose between them.
+
+<Check q="Visitors want to search 50,000 events by word. Does Balcony need a search engine?">
+
+Not yet. A relational database can index words, and 50,000 rows is a small table. A search engine would be justified by something the built-in search did badly, such as ranking or misspelt words, and nobody has found that yet.
+
+</Check>
+
+In the figure each family is a line that passes through the five facts in turn and ends at the first one that rules it out. A triangle is a caution to look into. "As a copy only" means that the family is good at the question but should be filled from a system of record. Start with Balcony's data. Then choose the small club and raise one number at a time.
+
+<StillStanding />
+
+With the club's settings, size changes nothing for a long way: from 1 GB to 10 TB, ten thousand times as much. There the relational line gets its first caution, because replacing a lost copy takes about three hours. Raising the writes brings one at 20,000 rows a second, about where the slowest service in the test from <LessonLink id="sharding" /> reached its limit.
+
+The lines are only as good as the thresholds behind them. The ones for writes and size are rough limits of one leader. The others are this course's judgement.
+
+### When the rule spans rows and one leader is too small
+
+Raise the club's writes above 105,000 a second and the relational line changes its name. This is the hardest corner: the rule needs all its rows together, and the load needs them spread.
+
+Some relational databases spread themselves over many machines and still offer transactions and SQL. Google's Spanner is the best-known example. Inside they use the tools of this section: each shard is a group that agrees by majority (<LessonLink id="consensus" />), and a transaction over several shards runs a form of <Term id="two-phase-commit">two-phase commit</Term>. The price is time. Every write waits for a majority, as Balcony's orders already do, and one that touches several shards [typically takes a few milliseconds more](https://docs.cloud.google.com/spanner/docs/whitepapers/life-of-reads-and-writes). So it still pays to choose a key that keeps rows together. The alternative is to divide an ordinary database by hand, with a key that puts all the rows of one rule on the same shard. Figma did that (<LessonLink id="sharding" />).
+
+Either is a large step, to be taken with the number in hand that makes it necessary. Balcony's orders are a long way from it.
+
+## Start with one database, and leave it for a number
+
+The small club is the usual case. For a new system without an extreme fact, one relational database survives every question. So a sound default is: **use one general database that the team knows, and move a piece of data out of it only when you can name the limit it has reached.**
+
+Dan McKinley, who had worked at Etsy, [gave the best-known argument](https://mcfunley.com/choose-boring-technology) for this in 2015. Suppose a company can afford about three unfamiliar technologies, and gets no more for a long while. Then spending one on a database had better be worth it. What he calls boring technology is not bad technology. Its abilities are well understood and so, above all, are the ways it fails. With something new, most of the failures are still waiting to be discovered, usually at a bad moment. His first question is how you would solve the problem without adding anything.
+
+His example is the activity feeds at Etsy, an online marketplace. The team built them on what everything else there already used: MySQL, a relational database, and Memcached, a shared cache in memory. Redis, a store in memory that can also keep ordered lists, might have made the job much less complicated ("or maybe not", he adds), but it would have been one more system to run. Over the next years the feeds grew twentyfold with nobody watching them, because the shared systems underneath were being looked after for everybody's sake. The same company did add a search engine, Solr, because building that kind of text search on the systems it had was not practical. That was a limit it could name.
+
+What counts as a named limit?
+
+- more sustained writes or more bytes than one leader can hold;
+- a kind of question that is still answered badly after proper indexing;
+- heavy reports that slow down customers and have to be kept away from them;
+- large files.
+
+"It will not scale" is not on the list. It becomes a reason when it has a number and a date.
+
+**The default depends on where you stand.** OpenAI keeps its main PostgreSQL database, behind a product with 800 million users, on one undivided leader. In the same post it says that [no new tables may be added there, and that new workloads go to sharded systems by default](https://openai.com/index/scaling-postgresql/). Both follow from the same rule. The data already there would be expensive to divide, and what is left of its load still fits one leader, so it stays. New data costs nothing to place, and at that size the limit of one leader is already known, so it starts somewhere else. When Balcony launched with 1,000 orders a day, no limit was in sight.
+
+There is a fair objection. Moving data later is expensive, often months of work, so why not choose the large solution now? If the sums already fail for the first year, do. Balcony starts its activity stream in a separate store for that reason. If they fail only in an imagined future, you pay every week from now on for a problem you may never have.
+
+<Note kind="contested" title="how strong is the evidence?">
+
+"Start with a relational database" is a widely shared judgement among experienced engineers. It rests on accounts like these, and there are no controlled comparisons. Speed tests between databases do not settle it either, since most are published by somebody who sells one of them.
+
+</Note>
+
+## What a second store costs when it never fails
+
+Etsy also has an example of the other kind. In 2010 a feature called Treasury was built on MongoDB, next to the company's MySQL. McKinley [wrote down what followed](https://mcfunley.com/why-mongodb-never-worked-out-at-etsy): logging, monitoring, graphs, start-up scripts, finding slow queries, copying, splitting, backups, restoring, "probably like 50 other things". All of it already existed for MySQL and had to be done a second time. He says little against MongoDB itself. The trouble was having two. The feature was eventually moved to MySQL.
+
+A second store brings a list of duties that recur for as long as it runs. You can rent it as a <Term id="managed-service">managed service</Term>, where a provider operates the machines. That shortens the list:
+
+| Duty | You run it | A provider runs it |
+|---|---|---|
+| Upgrades, repairs, full disks | You | Mostly the provider |
+| Replacing a dead leader | You | Mostly the provider |
+| Backups | You | The provider makes them. Trying to restore one is still yours |
+| Choosing the key, watching load and cost | You | You |
+| Who may read what | You | You |
+| Knowing it well enough at three in the morning | You | You, with somebody to call |
+| If it is a copy: keeping it in step | You | You |
+| If it is a copy: noticing when it is not | You | You |
+
+Renting is usually right for a small team. The bottom half of the table explains why "it is managed" does not mean that it is somebody else's problem.
+
+The last two rows are the ones people forget. Ordinarily no transaction covers two separate stores. Two-phase commit could, but many stores do not support it, and [a transaction that waits between its two phases keeps its locks](https://www.postgresql.org/docs/current/sql-prepare-transaction.html). Without it, an order can be saved in one while the matching change to the other is lost, and neither store will report an error. <LessonLink id="event-logs" /> shows how to keep copies in step. That machinery, too, is part of the price.
+
+**Leaving costs something as well.** Data is slow to move, and features that exist in one product only have to be rebuilt elsewhere. Neither is a reason to avoid them. It is a reason to know which ones you depend on, and to have tried an export once before you need it.
+
+## When the machines share one storage layer
+
+In <LessonLink id="replication" /> every follower keeps a full copy of the data on its own disks. So adding a follower to a 10 TB database means copying 10 TB first, about three hours at 1 GB a second. Some rented databases have removed that step.
+
+Amazon's Aurora takes the two jobs apart. The database machines run queries and hold no lasting copy of the tables. Underneath is a separate storage layer, itself made of many machines, which keeps [copies of the data in three separate zones, however many database machines there are](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html). A zone is one or more data centres with their own power and network, so that one can fail without the others. This is <Term id="separated-storage">separated storage and compute</Term>, compute meaning the machines that do the work.
+
+<AddAReader />
+
+A new reader connects to data that is already there. When the writer dies, a reader takes over its role, [typically within 30 seconds](https://aws.amazon.com/rds/aurora/faqs/) by Amazon's account, and the number of copies does not fall. With followers that own their disks, a promotion is quick too, but the dead machine's copy is out of reach, and replacing it means another three hours of copying.
+
+The price is on the last button. All the machines depend on one layer. It is built to survive the loss of a whole zone, so losing it is much less likely than losing a disk, but nothing above it survives if it goes. Data that is not in a machine's memory also has to come over the network. And one thing has not changed: in the usual arrangement a single machine still accepts all the writes. More readers do not help with those here either. (Aurora has a variant in which several machines write, [each for its own shard keys](https://aws.amazon.com/rds/aurora/faqs/). That is sharding again, done by the provider.)
+
+## Where Balcony's data lives now
+
+Each placement can be written as one line: the data, the deciding fact, the home.
+
+| Data | The fact that decided | Where it lives |
+|---|---|---|
+| Orders, seats, tickets | One rule spans all three | One relational leader with two followers, not sharded |
+| Venues, events | Small, and joined to orders | The same database |
+| Activity | 270 TB a year, asked by event | A wide-column store in 100 shards, by event and day |
+| Posters | Large files, always whole | Object storage |
+| Listing pages | Many people want the same answer | The cache and the CDN, as copies |
+
+A line like this also says when to reconsider. If the organizers accept 30 days of activity instead of a year, 270 TB becomes about 23, and a simpler home is possible again.
+
+The map shows Balcony before and after this section. Draw the databases by bytes, then lose each of them in turn.
+
+<EndOfSectionFour />
+
+More than 99% of the bytes are in the activity store, and Balcony can lose all of it without missing a sale. The orders would fit on a laptop, and nothing can be sold without them.
+
+<Note kind="key">
+
+Write down what must never be false, what will be asked, and how much there is, in that order. Let each fact strike out the stores that cannot meet it. If a general database you know is still standing, take it, because every further store is one more system to run and often one more copy to keep in step.
+
+</Note>
+
+Each piece of data has a home, and saving an order takes 20 ms. Yet Ana, who has just pressed "Pay" for 14C, is looking at a spinner. Her purchase also charges a card, makes a ticket file and sends an email, one after another, and the page does not answer until the last of them is done. Which of these does she really have to wait for? That is <LessonLink id="queues">the next lesson</LessonLink>.
+
+(Statements about products were last checked on 31 December 2026. Products change, so look up a feature before you rely on it.)
+
+<Sources items={[
+  { title: 'Choose Boring Technology', by: 'Dan McKinley', year: 2015, url: 'https://mcfunley.com/choose-boring-technology', note: 'The argument for few technologies, with Etsy’s activity feeds in a footnote.' },
+  { title: 'Why MongoDB Never Worked Out at Etsy', by: 'Dan McKinley', year: 2012, url: 'https://mcfunley.com/why-mongodb-never-worked-out-at-etsy', note: 'One engineer’s account of running a second database beside the first.' },
+  { title: 'How Discord stores billions of messages', by: 'Stanislav Vishnevskiy, Discord', year: 2017, url: 'https://discord.com/blog/how-discord-stores-billions-of-messages', note: 'Lists the requirements before the choice, and tells the story of the messages without an author.' },
+  { title: 'What Goes Around Comes Around... And Around...', by: 'Stonebraker and Pavlo', year: 2024, url: 'https://sigmodrecord.org/publications/sigmodRecord/2406/pdfs/04_Surveys_Stonebraker.pdf', note: 'Twenty years of database families in one opinionated survey.' },
+  { title: '“One Size Fits All”: An Idea Whose Time Has Come and Gone', by: 'Stonebraker and Çetintemel', year: 2005, url: 'https://cs.brown.edu/~ugur/fits_all.pdf', note: 'The earlier prediction, and a clear account of storing by column.' },
+  { title: 'Scaling PostgreSQL to power 800 million ChatGPT users', by: 'OpenAI', year: 2026, url: 'https://openai.com/index/scaling-postgresql/', note: 'One undivided leader for what exists, sharded systems for what is new.' },
+  { title: 'Amazon Aurora storage', by: 'Amazon Web Services', year: 2026, url: 'https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html', note: 'The shared storage layer, described by its maker.' },
+  { title: 'Amazon DynamoDB Transactions: How it works', by: 'Amazon Web Services', year: 2026, url: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html', note: 'How far a key-value store goes towards rules across records, and at what price.' },
+]} />
