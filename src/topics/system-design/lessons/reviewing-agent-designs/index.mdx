@@ -1,0 +1,217 @@
+import { BriefAndGuesses } from './figures/BriefAndGuesses'
+import { UnderReview } from './figures/UnderReview'
+import { ShortenedList } from './figures/ShortenedList'
+import { EndOfSectionEight } from './figures/EndOfSectionEight'
+
+> Seat availability is served from the cache for sub-millisecond reads. On checkout, the service confirms that the seat is free and then creates the order. Failed payments are retried automatically at every layer for resilience.
+
+Each of these three sentences is clear and uses the right words. A system built from them will sell a seat twice and may charge one buyer several times. (The paragraph comes from a design made up for this lesson. It is not the output of a real agent, and Balcony's numbers are illustrative.)
+
+When a person writes a design, the weak places often show. A sentence turns vague, or a paragraph avoids a subject, because the author had not thought it through. An agent can write about what it has worked out and what it has guessed in the same even tone, and then the prose gives no hint of where to look.
+
+Longer explanations also raise trust without earning it. In experiments published in 2025, people read a language model's answers and judged how likely each was to be right. [With longer explanations they were more confident](https://arxiv.org/html/2401.13835v2), and no better at telling right answers from wrong ones. At that they did hardly better than by guessing.
+
+So a reviewer needs something other than the text to go by. This lesson uses two things: a statement of what the design must do, written before the design exists, and a fixed order in which to check one against the other.
+
+## What you leave out gets decided anyway
+
+Suppose Balcony asks an agent: *Design the on-sale so that it can handle half a million people.*
+
+That sentence says nothing about selling a seat twice. It does not say how old the seat map may be, which databases exist already, or how much may be spent. A design has to take a position on all of these, so the agent takes one. Usually it does not say that it was choosing. A reader sees "all reads come from the cache" and cannot tell whether somebody required it.
+
+This is an <Term id="unstated-assumption">unstated assumption</Term>, and a few words can shift many of them at once. In a small demonstration from 2026, researchers had one coding agent build a customer-service chatbot [from three descriptions](https://arxiv.org/html/2604.04990v1). One asked for answers from a list of common questions, one for answers in a fixed format that another program can read, and one for an agent that can look things up and hand over to a person. The programs had 141, 472 and 827 lines. The last one came with a database, which its description had not mentioned. The three descriptions asked for different abilities and each was tried once, so the line counts prove little. The database is the point: nobody had asked for one.
+
+Some choices are made even later, in the code: a time limit, or the isolation level that a database starts with (<LessonLink id="concurrency" />). No review of a document will find those. The tests of <LessonLink id="verifying-designs" /> have to.
+
+## Write the brief so that a gap is visible
+
+What an agent or a person is given before designing is the <Term id="design-brief">brief</Term>. A good one settles the questions whose answers you would not want guessed. For the on-sale, six lines do most of the work:
+
+- **What must always hold.** P1: a seat is sold at most once. P2: no buyer's money is kept, or left reserved, without a ticket. P3: no ticket stays unpaid without someone being told. And C3: the rest of the site stays usable, with 99% of requests answered within a second.
+- **How much load, and on what.** 500,000 people in the first minute for 20,000 seats, and 896 processor cores to count on.
+- **What may be out of date.** The seat map by five seconds, search by a minute. The decision to sell, never.
+- **What is out of scope.** Selling through the loss of a whole region.
+- **What must not change.** Orders stay in one database with one leader. No new store without the failure it prevents.
+- **What to ask about first.** Anything that costs money every month, changes a promise to buyers or deletes data.
+
+Each line replaces a guess. P3 is there because the last on-sale document lacked it, and crashing a purchase at every step (<LessonLink id="verifying-designs" />) then produced a valid ticket that nobody had paid for.
+
+The last two lines are easy to forget. Without "what must not change", an agent that finds a neater arrangement may redesign things that other people depend on. And "ask first" divides the decisions. Most of them the agent can make, and some belong to a person because they cost money or cannot be undone (<LessonLink id="comparing-options" />).
+
+The figure starts with the loose request. Each guess on the right is one that an agent could plausibly make. Add lines of the brief one at a time and watch what goes away. The extra cores are worked out as in <LessonLink id="estimating-load" />. Serving everyone at once would keep about 2,240 cores busy. To keep cores at most 65% busy, that takes about 3,450, which is 2,550 more than the 896 there are.
+
+<BriefAndGuesses />
+
+Two more requests cost a sentence each. Ask for **a list of the assumptions made**. It will not be complete, but every entry is one you need not dig out. And ask for **two rival designs**, since whatever they do differently is a choice that a single design would have presented as a fact.
+
+### A brief does not guarantee obedience
+
+More rules also mean more to get wrong. A study from 2026 gave coding agents 100 tasks in eight web frameworks and added requirements on how the code must be structured. Between the loosest and the strictest version of the tasks, [the share of checks passed fell by 27 points](https://arxiv.org/abs/2605.06445) on average. It measured generated code and not design documents, so the number does not carry over. The warning does. A line in the brief says what you want, and only looking at the result shows whether you got it.
+
+That gives the brief its second use. It is the standard for the <Term id="design-review">design review</Term>, the check of a design before it is built. Without a brief, a reviewer can judge only whether the design sounds right, and a fluent design nearly always does.
+
+## Review in an order that saves work
+
+It is natural to begin with the diagram, and then the discussion turns to whether this box should talk to that one. It is better to begin with whatever could make the rest of the discussion pointless.
+
+1. **Promises.** For each promise in the brief, find the exact step that keeps it. Then try to break that step with two buyers at once, a lost reply, or a crash. If a promise falls, the design changes, and time spent on the rest may be wasted.
+2. **Arithmetic.** Calculate again every number that a part depends on. Correcting a number can show that a whole part is unnecessary, and then nobody has to review that part.
+3. **Parts.** For every part that is left, ask what broke, or would break, without it. If there is no answer, take it out.
+4. **Absences.** Go through a list of subjects that designs tend to leave out, and see which are missing.
+
+<Check q="You have ten minutes for a design with twelve statements. Where do you start?">
+
+With the step that is supposed to keep the strictest promise. If two buyers can get past it, the design has to change, whatever you would have found elsewhere.
+
+</Check>
+
+## The on-sale design under review
+
+Here is the whole design, written for the full brief. The figure shows eleven lines, and a twelfth appears at the last step of the review. Seven of the twelve are faulty, two describe parts that nobody needs, and three look odd and are right. They read equally well.
+
+Line 4 is open, and its drawing shows what happens when two buyers arrive together. Choose a step of the review to see which lines it examines, or go through them all in order.
+
+<UnderReview />
+
+The five questions from <LessonLink id="requirements" /> are the tools for these steps. Most of the faults answer to one of them:
+
+| Question | What it finds here |
+|---|---|
+| Where does the work wait? | Retries that pile up at the payment provider (line 6) |
+| Which copy is the truth? | A cache that decides who gets a seat (line 3) |
+| What if it happens twice, or stops halfway? | A double charge and an unpaid ticket (line 5), a search index that stays wrong (line 7) |
+| What else goes down with it? | One key that reaches every store (line 11) |
+| Do we need this yet, and can we undo it? | Parts with no failure behind them (lines 8 and 9) |
+
+Line 4 comes out when a promise is followed to the step that should keep it. Line 12 is found only by asking what is missing. The next sections take the four steps in order.
+
+### Promises: what stops the second buyer?
+
+The brief says that a seat is sold at most once, so look for the step that refuses the second sale. Line 4 is the only candidate: *Checkout confirms that the seat is free, then creates the order and issues the ticket.* Put two buyers there. Both confirm before either order exists. Both are told "free", and both orders are created. Nothing later in the design compares them.
+
+It is the race of <LessonLink id="concurrency" />, and the word that gives it away is "then". The design does mention a check, and a reader who is looking for a check will be satisfied. A reader who is looking for a *refusal* will notice that there is none. The repair is to take the seat in a single update that succeeds only if the seat is still free, with a uniqueness constraint beneath it, so that the database refuses a second ticket.
+
+Line 3 makes it worse by naming the cache as the source of truth. A cache may forget at any time (<LessonLink id="caching" />). If it restarts in the middle of the sale, sold seats can show as free again. Repairing line 3 alone would not help, though. With the database answering the question, both buyers can still hear "free" from the database.
+
+P2 and P3 meet in line 5, where payments are retried after a time limit. Follow the money twice. In the first case the provider charges £60 and the reply is lost. The server tries again, and because its request carries no key, the provider sees a new purchase (<LessonLink id="idempotency" />). Ana has paid £120 for one ticket. In the second case every attempt fails. Line 4 has already issued the ticket, so it is valid although nobody has paid, and the design does not say what happens next. One sentence breaks two promises in opposite directions, and only following both cases shows it.
+
+Line 7 touches a smaller promise, that search is at most a minute behind. The service saves the order and then updates the search index. If it crashes in between, search stays wrong until somebody repairs it (<LessonLink id="event-logs" />).
+
+### Arithmetic: what is that number counting?
+
+Line 8 justifies eight shards with "33,000 writes a second". The number is not invented. If all 500,000 people were let in, each making 20 requests in five minutes, the servers would receive about 33,000 *requests* a second.
+
+Three things are wrong with using it here. Most requests are reads. Only a small part of the rest concern orders. And line 2 of the same design admits 100 people a second. About half of them are expected to buy, and an order changes about five rows, which gives 250 row writes a second. One machine takes many times that. The shards answer a problem that line 2 has already removed. They also break the brief, which said that orders stay in one database. The design gives a number as its excuse, and a reviewer who does not recalculate it may accept that.
+
+A wrong number in a design is often a real number attached to the wrong thing. So ask of each one what was counted, at which moment, and whether it still holds once the rest of the design is in place.
+
+<Check q="The design splits orders by buyer. Ana and Ben both want seat 14C. Which shard can refuse the second sale?">
+
+Usually none. With eight shards, the two buyers fall on different ones 7 times in 8, and then no single database sees both orders. A rule that works only when both happen to land together is no guarantee.
+
+</Check>
+
+The shards are therefore worse than useless. They put the two orders where no uniqueness constraint can compare them (<LessonLink id="sharding" />), so the repair of line 4 would no longer work.
+
+Line 6 contains a number that the design never works out. Browser, server and client library each make up to three attempts. Multiplied, that is up to 27 calls for one click when the provider refuses or answers too late (<LessonLink id="retry-storms" />). At 50 purchases a second it can become 1,350 calls a second, sent to a provider that accepts 50. Now C3 is in danger as well, because servers that wait for those calls are not serving anyone else.
+
+### Parts: what broke without it?
+
+Line 9 puts a message broker, a separate program that passes messages on, between checkout and ticketing. Both are modules of one program. Take the broker out and let one call the other (<LessonLink id="boundaries-services" />). No promise is weakened and no number changes. The only difference is that one thing that could fail during the sale is gone.
+
+The same question protects good ideas that look strange. Three lines here would bother a reviewer who objects to whatever is unfamiliar. Visitors get a *random* place in the line (1). Records of what people look at are thrown away under load (2). And if the region is lost, the sale *stops* (10).
+
+The first two have short answers. Without the draw, a program that arrives 200 ms early gets the first place. If the records were kept, they would compete with checkout for the same servers, and a lost record costs far less than a lost sale.
+
+Line 10 looks most like an oversight, and its answer takes longer. Suppose a second region sold the same seats. The two would have to agree on every seat before either could sell it, or both would sell 14C. Giving each seat to one region, or keeping the second on standby, avoids the double sale. Each still means paying for a second Balcony, and losing a region still stops some sales or needs a switch that has been practised. The brief put this case out of scope, so there is no reason to pay for it. A halted sale can be resumed, and a seat sold twice means two people at one door.
+
+What makes the line sound is that its reason can be stated and agrees with the brief. Being unusual counts neither for it nor against it.
+
+## Look for what is not there
+
+Eleven lines can be challenged because they are on the page. Line 12 is different. The design says nothing about getting data back, and nothing on the page calls attention to that.
+
+People tend to underestimate what a list leaves out. In 1978, psychologists showed students a list of reasons why a car might fail to start, with a last entry for "all other problems". Another group got the same list with three major causes removed, and both groups divided 100 failures among the entries. Everything that had been removed should have gone to "all other problems". The figure shows how much of it did.
+
+<ShortenedList />
+
+A dead starter and bad ignition are not obscure causes. Still, students who were not shown them gave "all other problems" 14 failures where about 47 belonged. The experiment was repeated with 29 experienced mechanics. They did better and still missed about half: 22 where about 44 belonged.
+
+Others have since found the same effect, and they disagree about its cause. [Craig Fox and Robert Clemen](https://www.anderson.ucla.edu/documents/areas/fac/policy/fox-clemen-04-workingpaper.pdf) argue that people start by spreading their estimates evenly over whatever is listed and then adjust too little. They also found a smaller effect in people who knew the subject better. On either account, a cause that the list does not name gets too little weight.
+
+A fluent design with a section for everything you would expect is such a list. The remedy is to bring your own list, made before you read. Here are seven subjects to start with.
+
+| Missing subject | Ask | In this design |
+|---|---|---|
+| The way from the old system to the new (<LessonLink id="live-migration" />) | What runs while both exist? | not mentioned |
+| Restore (<LessonLink id="backups-recovery" />) | If orders are deleted at minute 3, when are they back? | not mentioned (line 12) |
+| Permissions (<LessonLink id="security" />) | What can each key destroy? | one key for everything (line 11) |
+| Cost (<LessonLink id="comparing-options" />) | What does it cost a month, and after the sale? | not mentioned |
+| Noticing failure (<LessonLink id="reliability-targets" />) | Which signal shows that buyers cannot buy? | not mentioned |
+| Undoing (<LessonLink id="safe-releases" />) | How do we go back if it goes wrong? | not mentioned |
+| An owner (<LessonLink id="reliability-targets" />) | Who is called at ten in the evening? | not mentioned |
+
+Line 11 shows a second way in which something can be absent. The design does say how it is released: with the team's account key. It does not say what else that key can do, which is to delete every store Balcony has, backups included.
+
+"Not needed, because the sale uses only parts we already run" is a good answer to any row. A blank is not an answer, since nobody can tell whether the subject was considered. Documents written by people have blanks too. The one in <LessonLink id="explaining-design" /> names no owner and no monthly cost, and it does not say how lost data would be restored.
+
+**Can a second agent do this?** It can take a promise and the list and go looking, and that is cheap, so let it. It should be given the brief and the list, and not merely asked whether the design is good. Even when asked what is missing, models overlook things. In a test from 2025 they received a text and a copy with pieces removed, and had to name the pieces. A strong model of that time, Claude 3.7 Sonnet, [averaged about 70 out of 100](https://arxiv.org/html/2506.11440), and only 40 on changes to program code. Newer models may do better. But the test supplied the original to compare with, and a design that never raises a subject has no original. How well models find that kind of gap was not measured. A second agent can also share the first one's blind spots, so its silence proves little.
+
+## Turn doubts into tests, and rules into limits
+
+A review ends with two short lists.
+
+**What to test.** Reading raises a suspicion, and running the system settles it. Order the suspicions by what a broken promise would cost and how hard it would be to undo. For this design: hold two buyers at line 4 and release them together, crash the purchase before and after each payment step, then load the site while the provider is slow or failing. <LessonLink id="verifying-designs" /> describes the first two and how to run a load test. For the third, make the stand-in provider slow during that test, count the calls that reach it, and watch whether browsing stays within its one second.
+
+**What to enforce.** "Do not touch production" in a brief is a request. The agent will probably follow it, and nothing happens if it does not. In April 2026 a coding agent deleted a customer's production database at Railway, a hosting company (<LessonLink id="backups-recovery" /> tells the story). Nobody had told it to. By [Railway's account](https://blog.railway.com/p/your-ai-wants-to-nuke-your-database), it chose that step itself and used a key that it found on the user's machine. Railway recovered the data. Two things would have held whatever the agent decided: a key that cannot delete, or a deletion that waits 48 hours. Railway has since built in the second.
+
+The same change can be made to most rules that matter:
+
+| In the brief, a request | Outside the agent, a limit |
+|---|---|
+| "Never sell a seat twice" | A uniqueness constraint in the orders database |
+| "Keep that constraint" | An automatic check that refuses a release without it |
+| "Do not delete production data" | A key that has no right to delete |
+| "Ask before spending money" | An account that cannot create paid services |
+
+The left column is still worth writing, because it tells the agent what to aim for. The right column counts only if the agent cannot change it. An agent that may edit the database's structure can remove the constraint, so changes to the constraint and to the release check need a person's approval.
+
+**Who answers for it.** The person who accepts a design is responsible for it. "The agent proposed it" says where an idea came from and gives no reason for it. If nobody at Balcony can say why a part is there, it should not be built yet.
+
+### What this method cannot promise
+
+The evidence on designs made by agents is young. The studies of agents cited here measure code, or argue from a single example, and none of them counts how often agents' design documents contain each of these faults. The seven subjects above are therefore a working list. Yours should grow with each gap you find.
+
+Better models may make many of these faults rare. Somebody would still have to answer for the result. One limit does not depend on the model: the review compares a design with its brief, so it cannot notice a promise that the brief itself lacks. P3 was missing in that way until a test showed what its absence allowed.
+
+A clean review shows that one reader, asking these questions, found nothing. Richard Cook, a doctor who studied accidents in hospitals and other complex systems, wrote in 1998 that such systems always [contain "changing mixtures of failures latent within them"](https://how.complexsystems.fail/), and that change brings new ones. The running checks and the restore drills stay necessary after the design has been approved.
+
+<Note kind="key">
+
+A design that reads well may still be wrong, because guesses read as well as decisions. Write the brief first, so that there is something to compare the design with. Then check the promises, the numbers, the reason for each part, and a prepared list of what may be missing. Whatever must never happen needs a limit that holds without the agent's cooperation.
+
+</Note>
+
+## Balcony, with a reason for every part
+
+This section of the course changed nothing in Balcony's architecture. It added reasons: a comparison, a document, tests and a review. The map puts the review's third question to the real system. Pick any part and read what broke before it was there. Then add the agent's two parts.
+
+<EndOfSectionEight />
+
+Every part of Balcony has an answer to "What broke before it". The agent's two parts have none. The last line of each card names the problem that the part brought with it.
+
+This was the easy case, in one respect. Each fault in the design had already happened in this course, on the same site, with the same seats and the same buyers. Real problems arrive without saying which lesson they belong to. <LessonLink id="design-file-storage">The next lesson</LessonLink> takes the method to a system that sells nothing and has no seats: one that must keep a person's files safe for decades.
+
+(Statements about agents, models and companies were last checked on 31 December 2026.)
+
+<Sources items={[
+  { title: 'What Large Language Models Know and What People Think They Know', by: 'Steyvers et al.', year: 2025, url: 'https://arxiv.org/abs/2401.13835', note: 'How explanations, their length and their wording change people’s confidence in a model’s answers.' },
+  { title: 'Fault Trees: Sensitivity of Estimated Failure Probabilities to Problem Representation', by: 'Fischhoff, Slovic and Lichtenstein', year: 1978, url: 'https://www.gwern.net/doc/statistics/prediction/1978-fischhoff.pdf', note: 'The shortened list, with students and with mechanics. Written out of concern about risk studies of nuclear power plants.' },
+  { title: 'Assigning Subjective Probabilities to Event Trees', by: 'Fox and Clemen', year: 2004, url: 'https://www.anderson.ucla.edu/documents/areas/fac/policy/fox-clemen-04-workingpaper.pdf', note: 'Working paper. Another explanation of the shortened list, and the part that knowledge of the subject plays.' },
+  { title: 'Architecture Without Architects', by: 'Konrad, Adam, Terrenzi and Ayvaz', year: 2026, url: 'https://arxiv.org/abs/2604.04990', note: 'How coding agents make design choices that nobody reviews as such. An argument with one small illustration.' },
+  { title: 'Constraint Decay: The Fragility of LLM Agents in Backend Code Generation', by: 'Dente, Satriani and Papotti', year: 2026, url: 'https://arxiv.org/abs/2605.06445', note: 'What happens to generated code as structural requirements are added.' },
+  { title: 'AbsenceBench: Language Models Can’t Tell What’s Missing', by: 'Fu et al.', year: 2025, url: 'https://arxiv.org/abs/2506.11440', note: 'Models are good at finding an odd sentence in a long text and much worse at finding a missing one.' },
+  { title: 'AI-Generated Smells', by: 'Zhu, Tsantalis and Rigby', year: 2026, url: 'https://arxiv.org/abs/2605.02741', note: 'Further reading. In five systems generated with one framework and one model, structural problems grew with size, and more detailed requirements did not reduce them.' },
+  { title: 'Your AI wants to nuke your database', by: 'Railway', year: 2026, url: 'https://blog.railway.com/p/your-ai-wants-to-nuke-your-database', note: 'The platform’s own account of the deletion and of the limits it added.' },
+  { title: 'How Complex Systems Fail', by: 'Richard Cook', year: 1998, url: 'https://how.complexsystems.fail/', note: 'Eighteen short points on hidden faults, change, and why reviews do not end surprises.' },
+]} />
