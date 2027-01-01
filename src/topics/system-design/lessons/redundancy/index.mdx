@@ -1,0 +1,214 @@
+import { ChainOfPairs } from './figures/ChainOfPairs'
+import { PromisedYears } from './figures/PromisedYears'
+import { YearOfCards } from './figures/YearOfCards'
+import { LoseABuilding } from './figures/LoseABuilding'
+import { OneBadRequest } from './figures/OneBadRequest'
+
+On 4 June 1996 the first Ariane 5 rocket veered off its path about 30 seconds after lift-off, broke up and exploded. It steered with the help of a unit that measured its position and movement, and it carried two of them. The second was running all the time, ready to take over. When the first unit failed, the flight computer turned to the second. That one [had failed less than a tenth of a second before, for the same reason](https://www-users.cse.umn.edu/%7Earnold/disasters/ariane5rep.html).
+
+Neither unit was damaged. They had identical hardware and identical software, and both met the same number, which was too large for the space that the program had reserved for it. Both reported an error and stopped, as they had been told to. The board of inquiry wrote that the designers had been thinking of random hardware failures, for which switching to a backup is a sensible answer.
+
+Balcony can now turn people away and stay up (<LessonLink id="overload" />), as long as its machines, its building and its payment provider are there. The obvious protection against losing one is to have two. This lesson is about why two copies fail together far more often than a simple calculation suggests, and what has to come with the second copy.
+
+(Balcony's figures are illustrative. The results are calculated from them.)
+
+## What two of everything promises
+
+Start with one of each. To sell a ticket, Balcony needs five parts to work at the same moment: the balancer, the servers, the cache, the database and the payment provider. Say that each has an <Term id="availability">availability</Term> of 99.9%, which means about 43 minutes of failure in 30 days (<LessonLink id="requirements" />).
+
+A purchase succeeds only when all five work, so the shares multiply: 0.999 five times over is 99.5%. That is 3.6 hours of failure in 30 days. Every part that a purchase cannot do without adds its own failures to the total. This is one more argument for having few of them.
+
+Now put a second copy beside the first, so that the purchase needs only one of the two. The copies are both down when the first is down, 0.1% of the time, and the second is down as well, 0.1% of *that* time. Together that is one millionth. Five such pairs in a row fail for 13 seconds in 30 days.
+
+<ChainOfPairs />
+
+From hours to seconds, for twice the machines. The weak step is the multiplication. Two chances may be multiplied only if one event says nothing about the other. So the calculation assumed that when the first copy is down, the second is no more likely to be down than on any other day.
+
+For a worn-out fan that is a fair assumption. For the two units on the rocket it was wrong: once the first had failed, the failure of the second was almost certain.
+
+## Copies fail through what they share
+
+When several copies fail together because of something they have in common, engineers speak of a <Term id="correlated-failure">correlated failure</Term>. A small chance of one is enough to spoil the arithmetic.
+
+Take a part that is down 1% of the time by itself. Two independent copies would be down together 0.01% of the time. Now add one cause that stops every copy at once, for 0.1% of the time. It may be the power supply that they share, or the program that they both run. The group now works only while that cause is absent, which is 99.9% of the time, and at least one copy is up. So each number in the middle column is multiplied by 0.999, and no result can be higher than 99.9%.
+
+| Copies | If failures were independent | With a shared cause, 0.1% of the time |
+|---|---|---|
+| 1 | 99% | 98.90% |
+| 2 | 99.99% | 99.89% |
+| 3 | 99.9999% | 99.90% |
+| 10 | 99.99…% (twenty nines) | 99.90% |
+
+<Check q="In the table, what is the third copy worth, and what would be a better use of the money?">
+
+It moves the result from 99.89% to 99.90%, and no number of further copies gets past that. Making the shared cause rarer, or making it stop only one copy, is the only thing that still helps.
+
+</Check>
+
+The second copy did most of what copies can do. From then on **the availability of the group is set by what its members share**.
+
+### How far off the usual calculation is
+
+Real measurements of this are rare, because few companies publish them. Google did in 2010, for the clusters of thousands of machines that stored its data. Over a year, [37% of machine failures](https://www.usenix.org/legacy/event/osdi10/tech/full_papers/Ford.pdf) came in bursts, within two minutes of another one. The large bursts tended to hit machines in the same rack, the metal frame in which servers share a power supply and a network switch.
+
+The authors then calculated how long a piece of data, stored in several copies, would last until no copy of it could be reached. (Usually that is an outage. The data comes back when one of the machines does, and only sometimes is it lost for good.) They did the calculation twice with the same number of failures: once as if each failure came alone, and once with the bursts that they had measured.
+
+<PromisedYears />
+
+The first calculation was too hopeful by a factor of 3 with two copies, about 200 with three, and nearly 4 million with five. Further copies did still help, because a burst rarely hit all of them. They helped far less than promised.
+
+Thousands of years sounds like enough either way. But that is the time for one piece. A store with a million pieces, three copies each, would see one of them become unreachable about every week, usually until a machine returns.
+
+Placing copies in a second data centre did more. In the same model, two copies in each of two centres lasted about 80 times as long as four copies in one, for the same amount of storage and with a day allowed for restoring a copy from the other centre. This figure again assumes that the two centres share nothing that can stop both. For a power cut that is reasonable. For a bad new version that is sent to both it is not.
+
+### Six things that two copies can share
+
+| Shared | How it stops both of Balcony's copies |
+|---|---|
+| A place | One building loses power or cooling, and both balancers are in it. |
+| A change | The same new version, or the same wrong setting, goes to all servers at once. |
+| A date | Both balancers prove the site's identity with a certificate, a file that stops being valid on a fixed day. It is the same day for both. |
+| A password | All servers log in to the database with the same password. If it is withdrawn, none of them can, and whoever steals it can stop them all. |
+| A supplier | Two payment accounts belong to the same provider. |
+| The load | One of two servers dies, the other gets all the traffic, and it cannot carry it. |
+
+People usually think of the first row. The date is easy to overlook. A browser asks a site for its certificate before it sends anything private, and refuses to go on if the end date has passed. If both balancers were given theirs on the same day, browsers refuse both on the same day.
+
+In December 2018 mobile networks in several countries failed on the same day. In Britain [about 32 million people](https://www.theregister.com/2018/12/06/ericsson_o2_telefonica_uk_outage/) who used O2's network were affected. Ericsson, which supplied the equipment, named as the main cause [an expired certificate in the software](https://news.cision.com/ericsson/r/update-on-software-issue-impacting-certain-customers,c2694397) that these customers had installed. Every machine with that version had the same last day.
+
+Disks can have one too. In 2019 HPE warned that some of its solid-state disks would [fail for good after 32,768 hours of use](https://ncsc.gov.ie/pdfs/HPE_Advisory.pdf), about three years and nine months, and that disks installed together might fail at about the same time. A server that keeps two copies of its data on two such disks, bought and switched on together, would lose both.
+
+### A year at Balcony
+
+The map shows a Balcony that has two of each part, one in building A and one in building B. The orders database is the exception. It has a third machine in building C, because two of its three machines must be running to elect a leader (<LessonLink id="consensus" />).
+
+Below the map is one year with eight events. Each strikes everything that has a certain property: one disk, or all that stands in building A, or every certificate that ends on 3 November. If too few copies of a part are left, sales stop until the repair.
+
+<YearOfCards />
+
+At the start this Balcony is closed for 216 minutes in the year. The calculation with independent failures promised 2.6 minutes, which is the 13 seconds in 30 days added up over a year. The disk, the server and even the building cost almost nothing, because these are what the second copies were bought for. The four long closures are the four things that both copies share, and none of them needs a machine at Balcony to break.
+
+Give the other parts a third copy as well, and the year does not change by a minute. Make the copies differ, and it shrinks to 10.5 minutes with only two of each.
+
+It does not shrink to nothing, because a difference only leaves a working copy to turn to. Something still has to notice the bad one. A balancer with an expired certificate looks healthy to its partner, since it runs and answers. Only a check that connects as a browser does, and looks at the certificate, will take it out of service.
+
+### Make the copies differ where it is cheap
+
+Most of these differences cost little more than attention. New versions can go to one building, and to the next after some hours. Settings can go the same way. Certificates can be renewed on different days. Amazon, whose cloud is divided into groups of data centres, writes that two of its groups in one region [receive a new version on different days](https://builder.aws.com/content/3K9SiqiJ369TGkkGzqPM95BuYWI/static-stability-using-availability-zones). How to release in stages is a subject of its own, in <LessonLink id="safe-releases" />.
+
+A second payment provider is more expensive. It has its own contract, its own fees and its own ways to fail, and the code must be able to deal with both. In the year above it shortens the September closure from 60 minutes to the 2 that it takes to switch. Whether those 58 minutes are worth the cost is a business decision.
+
+The most thorough difference would be two programs written separately by different people. In a well-known experiment in the 1980s, 27 programmers each wrote a program for the same task, and all 27 went through a million tests. Individually they were extremely reliable. But [more than one failed on the same test](https://www.kth.se/social/files/564df871f2765419e306178d/KnightLeveson.pdf) far more often than independence would predict. Working separately did not stop them from stumbling at the same places. So even this very costly step only reduces what is shared. Outside aircraft and similar cases it is seldom worth it.
+
+Two problems remain after all this. When one copy is lost, the others have to be able to carry on without it. And some things, such as Balcony's own program, will always be shared. The next two sections take them in turn.
+
+## The spare has to be running already
+
+A second copy also has to take over. Between 2009 and 2015, 32 well-known internet services had 597 outages that reached the news. Researchers who [went through the reports](https://www.ece.iastate.edu/%7Emai/docs/papers/2016_SoCC_COS.pdf) asked how so many could happen in systems full of spare parts. They found a common thread. Somebody or something has to notice the failure, the switch has to work, and the spare has to work as well. In many of the outages one of the three did not.
+
+A spare that waits in a corner is tested on the day it is needed. A copy that carries traffic every day has been tested a moment ago. That is a good reason to let all copies work all the time. But then the remaining ones must have room for the whole load.
+
+### How much room three buildings need
+
+At its daily peak Balcony has work for 575 cores. To keep each server at about 65% busy, it runs 56 servers with 896 cores (<LessonLink id="timeouts" />). Its buildings correspond to what cloud providers call <Term id="availability-zone">zones</Term>: near enough to work as one system, and far enough apart not to lose power together. Balcony has three of them because of the database: when one building is lost, two of its three machines remain. Now the servers are to be spread over all three as well.
+
+<Check q="Balcony needs 56 servers at the peak and wants to be able to lose any one of three buildings. How many servers should it run in total?">
+
+84, with 28 in each building. Whichever one is lost, the other two hold 56.
+
+</Check>
+
+That is 50% more than it needs. With two buildings, each would have to hold all 56, which is 100% more. So a third building makes the spare capacity cheaper. Amazon gives the same figure for its own services: with three zones they [run 50% more than they need](https://builder.aws.com/content/3K9SiqiJ369TGkkGzqPM95BuYWI/static-stability-using-availability-zones).
+
+With all 84 running, the peak keeps only 43% of the cores busy. On a chart of costs this looks like waste. It is the capacity that carries the site when a building is gone. The on-sale of the last lesson also fits. It adds 100 cores of work to the 575, and the 56 servers left after losing a building have 896. That keeps them 75% busy.
+
+### The cheaper plan and its hidden condition
+
+There is another plan. Run 56 servers, and start replacements when a building is lost. It costs a third less every day, and on paper it ends in the same place.
+
+To start a server, something has to choose a machine for it, load the program, give it settings and an address, and tell the balancer about it. The part that does this is the <Term id="control-plane">control system</Term>. It takes no part in selling tickets. When it stops, the servers that are already running go on as before. (This was the December event in the year above.)
+
+The cheaper plan turns this side part into one that every purchase depends on, and does so at the worst moment. A lost building may take a part of the control system with it. Balcony rents its servers from a cloud provider, and the other companies with servers in that building ask for new ones in the same minutes. And it is a complicated system: Amazon's article remarks that a control system has more moving parts than the thing it controls, and is more likely to fail for that reason alone.
+
+<LoseABuilding />
+
+Spread over three buildings, 56 servers lose 19 and keep 37. Those have 592 cores for 575 cores of work, so they are 97% busy. The site stays up, with room to lose one more server. A second failed server, or 3% more traffic, is too much, and then the line grows until help arrives. If the control system does not answer, no help arrives.
+
+The plan with 84 servers never asks. A system that keeps working on what is already running, with nothing to start or change at the moment of failure, has <Term id="static-stability">static stability</Term>.
+
+The outage of October 2025 at Amazon (<LessonLink id="retry-storms" />) showed the difference. For about eight hours that morning, [new virtual machines](https://aws.amazon.com/message/101925/) in the region could not be started or came up without a working network. Starting them was unreliable for about fourteen hours in all. Machines that were already running "remained healthy". A customer whose plan was to start more could not carry it out. Customers with spare machines were not safe from everything, since other services failed too, but they did not have to wait for new machines.
+
+Two numbers show whether such protection is real. One is how busy the servers would be if the largest building were lost now. The other is how long ago a building was last switched off on purpose to test this.
+
+### The same rule for small things
+
+Balcony's servers fetch their settings from a central place. If that place does not answer, a server can stop, or it can keep the last settings that worked. The second is static stability on a small scale, and usually right.
+
+It has a price. A server that keeps old settings also misses the change that was meant to stop something, such as a blocked user or a withdrawn password. So decide for each setting how old it may become, and raise an alarm before that.
+
+## When the cause cannot be removed, limit whom it reaches
+
+One thing all the copies share by design: Balcony's own program. It has bugs that nobody has found yet, and they are in every building.
+
+Suppose an organizer writes an event description that contains an odd character, and the code that formats the page crashes the whole server process. The visitor's browser shows an error, and the visitor reloads. Others open the same page. The balancer has noticed that a server is gone and sends the next request to another. That one crashes too. Each part does its job, and together they bring the page to every server there is.
+
+More servers only give it more to visit. What helps is to limit which servers it may be sent to. Balcony has 280 organizers in this example, and its servers can be divided into eight groups. To serve an organizer means to handle every request for that organizer's pages. If any group may serve any organizer, the bad request reaches all eight. If each group serves its own 35 organizers and never anyone else's, it can reach only one group.
+
+<OneBadRequest />
+
+In the first arrangement the bug stops 280 organizers, and in the second 35. A slice that serves some of the customers, and shares as little as possible with the other slices, is called a <Term id="cell">cell</Term>. **Cells do not make failures rarer. They decide how many people each one reaches.**
+
+### What the division costs
+
+Each group has its own busy evenings and needs its own spare room, because it can no longer borrow from the others. An uneven customer makes this worse: the famous artist would fill a cell alone (<LessonLink id="hot-spots" />). Someone has to run eight things where there was one. And whatever sends each organizer to the right cell is itself shared by all, so it has to be small and hardly ever change.
+
+A cell also protects only what is inside it. Balcony's orders stay in one database, by a decision with good reasons (<LessonLink id="sharding" />). Cells of servers contain a server's crash and do nothing about a fault in that database.
+
+How far to divide is open. More cells mean fewer people harmed by each fault, more idle capacity and more work to operate them. There is no general rule, and published advice comes mostly from very large companies.
+
+### A cell can also be a place
+
+Slack divided its system along its buildings. On 30 June 2021 the network link of one zone failed on and off. Seen from inside that zone, the servers in the other zones seemed to be failing. Seen from the other zones, the servers in that one did. Requests from everywhere passed through servers in every zone, so users everywhere saw errors, and the parts of the system disagreed about which of them were working. Its engineers asked why the loss of one zone was visible to users at all.
+
+Their answer was to [keep each request within the zone it enters](https://slack.engineering/slacks-migration-to-a-cellular-architecture/). These cells are not tied to particular customers. A fault in one harms the requests that happen to enter it, and the harm ends when new requests are sent to the other zones. Slack wanted to be able to empty a zone in less than five minutes, and to bring traffic back in steps as small as 1%. Nobody has to understand the fault first. It is enough to see which zone it is in.
+
+<Deeper title="Two groups for each customer: shuffle sharding">
+
+In the last figure, choose "Two of eight each". Now every organizer is served by two of the eight groups, and the pairs are dealt out so that few organizers share both. Eight groups form 28 different pairs, so with 280 organizers there are ten to a pair.
+
+The bad request kills both groups of the pair it belongs to. The ten organizers with exactly that pair are down, 3.6% instead of 12.5%. Another 120 have lost one of their two groups. They stay up, provided that their visitors' requests are tried again at the other group and that this group has room for them.
+
+Amazon calls this [shuffle sharding](https://builder.aws.com/content/3F06NpJ8YeoIGP8VHTw4n81pFn8/workload-isolation-using-shuffle-sharding) and uses it in the service that turns names such as example.com into addresses. There the fault to contain is an attack on one customer's name. The service has 2,048 virtual name servers, and each customer's name is given four of them. That makes about 730 billion possible sets. Amazon also makes sure that no two names have more than two servers in common, so an attack that takes out all four servers of one name leaves every other name at least two.
+
+</Deeper>
+
+## Is a second region worth it?
+
+Balcony's three buildings stand in one <Term id="region">region</Term>, and trouble can spread through a whole region, as in October 2025. A complete second Balcony, far away, would protect against that.
+
+The costs are these. All servers and data are paid for twice, every day. Because of the distance, either each purchase waits until the far copy has confirmed it, or some orders are lost at the switch (<LessonLink id="replication" />). The switch has to be practised, or it will not work. Taking orders in both regions at once avoids the switch, but then both can sell the same seat before they hear from each other (<LessonLink id="failover" />).
+
+A second region also does nothing about most of the shared causes in this lesson. A bad version sent to both regions, a stolen password or a failed payment provider stops both, however far apart they are.
+
+For Balcony three buildings are enough. A second region becomes reasonable when several hours of outage cost more than running it, or when a law or a contract demands it. People argue about where that point is for a middle-sized business, and the answer depends on what an hour is worth. A copy of the data kept in another region, without the servers, costs a small part of this.
+
+<Note kind="key">
+
+A second copy protects against failures that hit one copy at a time. What remains is set by what the copies share, so before adding a third, list what the first two have in common and make it differ. Keep enough running that a loss needs no action. Where a cause must be shared, such as your own program, divide the customers so that it reaches few of them.
+
+</Note>
+
+Balcony now has three buildings, and three copies of its orders that agree to within a moment. At 14:07 on a weekday a script that was meant for a test system deletes every order on the leader. The followers receive the deletion and carry it out faithfully. A second later all three copies agree again, and the orders are gone from each. <LessonLink id="backups-recovery">The next lesson</LessonLink> is about getting them back.
+
+<Sources items={[
+  { title: 'Ariane 5 Flight 501 Failure', by: 'Inquiry Board, chaired by J. L. Lions', year: 1996, url: 'https://www-users.cse.umn.edu/%7Earnold/disasters/ariane5rep.html', note: 'Short and very readable. Section 2.2 on why the backup did not help.' },
+  { title: 'Availability in Globally Distributed Storage Systems', by: 'Ford et al., Google', year: 2010, url: 'https://www.usenix.org/legacy/event/osdi10/tech/full_papers/Ford.pdf', note: 'Bursts of failures measured over a year, and Table 3, drawn above. One company, more than a decade ago.' },
+  { title: 'Static stability using Availability Zones', by: 'Mike Furr, Amazon', year: 2019, url: 'https://builder.aws.com/content/3K9SiqiJ369TGkkGzqPM95BuYWI/static-stability-using-availability-zones', note: 'Running systems and the systems that control them, and the 50% of spare capacity.' },
+  { title: 'Workload isolation using shuffle-sharding', by: 'Colm MacCárthaigh, Amazon', year: 2019, url: 'https://builder.aws.com/content/3F06NpJ8YeoIGP8VHTw4n81pFn8/workload-isolation-using-shuffle-sharding', note: 'The case of the bad request and eight workers, with pictures.' },
+  { title: 'Slack’s Migration to a Cellular Architecture', by: 'Cooper Bethea, Slack', year: 2023, url: 'https://slack.engineering/slacks-migration-to-a-cellular-architecture/', note: 'A fault that looked different from each side, and a button to empty a zone.' },
+  { title: 'Why Does the Cloud Stop Computing?', by: 'Gunawi et al.', year: 2016, url: 'https://www.ece.iastate.edu/%7Emai/docs/papers/2016_SoCC_COS.pdf', note: 'Outages of 32 services, taken from news and public reports, so small ones are missing. Section 4 asks why spare parts did not prevent them.' },
+  { title: 'Update on software issue impacting certain customers', by: 'Ericsson', year: 2018, url: 'https://news.cision.com/ericsson/r/update-on-software-issue-impacting-certain-customers,c2694397', note: 'The expired certificate, in the company’s first statement.' },
+  { title: 'Advisory on HPE solid-state disks', by: 'CSIRT-IE, Ireland’s National Cyber Security Centre', url: 'https://ncsc.gov.ie/pdfs/HPE_Advisory.pdf', note: 'Disks that all stop after the same number of hours.' },
+  { title: 'An Experimental Evaluation of the Assumption of Independence in Multiversion Programming', by: 'Knight and Leveson', year: 1986, url: 'https://www.kth.se/social/files/564df871f2765419e306178d/KnightLeveson.pdf', note: 'The link leads to the abstract and a two-page summary of the experiment.' },
+  { title: 'Summary of the Amazon DynamoDB Service Disruption in the Northern Virginia (US-EAST-1) Region', by: 'AWS', year: 2025, url: 'https://aws.amazon.com/message/101925/', note: 'See the part on EC2 for the machines that kept running.' },
+]} />
