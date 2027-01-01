@@ -1,0 +1,216 @@
+import { RoomToWait } from './figures/RoomToWait'
+import { SameRefusals } from './figures/SameRefusals'
+import { TenOClock } from './figures/TenOClock'
+import { WhoGoesFirst } from './figures/WhoGoesFirst'
+import { GreedyClient } from './figures/GreedyClient'
+
+At ten o'clock a very famous artist's 20,000 seats go on sale, and 500,000 people arrive within a minute. Count one seat per buyer to keep the sums simple. Then at least 480,000 of them will leave without a ticket, and no number of servers can change that.
+
+What the design does decide is when those people find out, and how much work is spent on them first. If Balcony tries to serve everybody, it runs out of processor time, and even the 20,000 people who could have had a seat get nothing.
+
+In <LessonLink id="retry-storms" /> engineers had to turn people away by hand, in the middle of an outage. This lesson is about a system that does it by itself, early, and chooses whom. (Balcony's figures are illustrative.)
+
+## A shorter line finishes more
+
+Start small, with the search service from the last lesson. It has 10 workers and can finish 200 requests a second. A caller waits one second and then leaves. Now 400 requests arrive every second, and to keep this case simple nobody tries again.
+
+Half of the requests cannot be served in time, whatever happens. If the service accepts them all, the line grows by 200 a second. After about one second there are 200 requests in it, which is a full second of work, so whoever joins the line now will be gone before their turn comes. From then on every answer goes to somebody who has left. The workers are busy all the time, and the number of useful answers is zero.
+
+Now give the line room for 100 requests and refuse anyone who finds it full. A hundred requests are half a second of work, so everybody who gets in is answered in time. About 200 people a second get their answer, and about 200 are told at once that they will not.
+
+<RoomToWait />
+
+The workers do the same amount of work in both cases. Refusing work on purpose so that the rest is finished in time is called <Term id="load-shedding">load shedding</Term>.
+
+A line is useful for absorbing the small bunches that random arrivals bring (<LessonLink id="queueing" />). With no places in the line at all, some workers stand idle while callers are being refused. But places beyond what the callers' patience allows add no useful answer. To find the limit, multiply the wait you can accept by the number of requests finished per second: half a second × 200 is 100 places.
+
+<Check q="The service gets 20 workers instead of 10, so it finishes 400 a second. The longest acceptable wait is still half a second. How much room should the line have?">
+
+200 places. The same line now moves twice as fast. A limit written as a number of requests has to be revised whenever the speed changes.
+
+</Check>
+
+A limit on waiting time does not need that revision. When a worker takes the next request, it first looks at how long it has waited, and drops it if that is too long. The limit has to be shorter than the caller's patience, because the work itself takes time as well. In this model, dropping requests after 0.8 seconds gives about 200 useful answers a second even with an endless line. Dropping them after exactly one second gives almost none. Under overload there are always more requests waiting than can be finished, so the one at the front is always about as old as the limit permits. With a limit of one second, nearly every request that passes has waited almost a full second, and is finished a moment too late.
+
+An [article by an Amazon engineer](https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload) describes both rules and adds two more. Callers should say how long they are willing to wait, which is the deadline of <LessonLink id="timeouts" />. And where possible, an overloaded server should take the newest request first, since its caller is the most likely to be still there. That raises the number of useful answers, at the expense of the people who have waited longest.
+
+### Saying no has to be cheap
+
+So far a refusal cost nothing. In reality the server has to receive the request, look at it and reply. If that takes 1 ms of processor time and an answer takes 50, one refusal costs a fiftieth of an answer, and a server can afford a great many.
+
+If the answer is only a quick lookup in memory, most of its cost is in receiving and replying. Google's engineers point out that refusing such a request is [almost as expensive as answering it](https://sre.google/sre-book/handling-overload/). A server can then be overloaded by the refusals alone. The refusing has to happen earlier, in a layer in front of the server or in the caller itself.
+
+<Deeper title="A caller that refuses its own requests">
+
+At Google, the caller itself does the refusing. It counts how many requests it has sent in the last two minutes and how many were accepted. As long as nearly all are accepted, it sends everything. Once it has sent more than twice as many as were accepted, it starts to refuse some of its own requests without sending them, and more of them the worse the ratio gets.
+
+It keeps sending some, because it has no other way to find out that the server has recovered. With a factor of two, a server under heavy overload still spends about one refusal for each request it accepts. A smaller factor would save it more of that work, and callers would notice a recovery later.
+
+</Deeper>
+
+## Refuse people, not requests
+
+Search was easy, because one request was the whole job. Buying a ticket takes a visit of about 20 requests: the event page, the seat map, a choice, a hold on the seat, the payment. The visit is worth something only if all of them succeed.
+
+Suppose a site is slightly overloaded and refuses 5% of requests, picked at random. That sounds mild.
+
+<Check q="Each request succeeds with a chance of 95%, and a visit needs 20 of them. If nobody tries again, what share of visits is completed?">
+
+About 36%, since 0.95 multiplied by itself 20 times is 0.36. Nearly two visits in three are broken by refusing one request in twenty.
+
+</Check>
+
+The alternative is to decide once per visit. Turn away 5 visits in 100 at their first request, and answer every request of the other 95. The figure compares the two.
+
+<SameRefusals />
+
+Both ways refuse the same share of the requests. Chosen by visit, the refusals fall on a few people, who get nothing at all, and everyone else finishes. Chosen at random, they are spread over most visits, and every answer given during a visit that later breaks was wasted work.
+
+WeChat met this problem at scale. In 2018 its engineers described a system of [more than 3,000 services on over 20,000 machines](https://arxiv.org/abs/1806.04075). A task there may call the same overloaded service twice. If that service refuses half of its requests at random, only a quarter of the tasks succeed, although half of them could have. With more calls per task, success falls towards zero, and the authors say they had seen this happen. So among requests of the same kind, WeChat's servers decide by person. (Some kinds go before others, which is the subject of a later section.) A calculation on the user's identifier gives everyone a rank, and an overloaded service refuses the lowest ranks. Someone who is let through once is then likely to be let through for the following calls as well. Every hour the ranks are dealt again, so that the same people are not always the unlucky ones.
+
+## What the crowd would cost
+
+Real visitors do try again, so for Balcony's sale the 36% is not the result. To see what happens instead, compare the work the crowd brings with the work the servers can do.
+
+Each request needs 50 ms of a processor core, so a visit of 20 requests needs one second of it. Half a million visits need 500,000 core-seconds. Balcony has 56 servers with 896 cores, and the evening's ordinary traffic keeps 575 of them busy (<LessonLink id="timeouts" />). The other 321 would need 500,000 / 321 seconds for the crowd, about 26 minutes.
+
+Nobody plans for a visit to last 26 minutes. A normal one takes about five. If everyone moved at that pace, the crowd would keep about 1,700 cores busy, and there are 321.
+
+To serve everyone at the normal speed, with some room to spare, Balcony would need more than three times as many machines. That is a lot for one evening, and there would still be 20,000 seats. The most popular ones would each have thousands of people asking for the same row in the database, where only one of them can succeed (<LessonLink id="hot-spots" />).
+
+So consider three things Balcony could do with the machines it has.
+
+**Let everyone in.** Requests pile up in line, and within half a minute the wait is longer than people's patience. They reload, each reload is one more request, and every answer goes to someone who has stopped listening. This is the collapse of the last lesson. It lasts as long as the crowd does.
+
+**Refuse requests at random.** The line stays short, and the requests that get through are answered quickly. Everyone who is refused tries again until it works. So half a million people move forward together, at about a fifth of the normal pace. The first ones finish after 24 minutes. Then hundreds of thousands want to pay at once, and the payment provider has agreed to take only 50 charges a second. The seats are gone after 31 minutes. By then nearly the whole crowd has been served from the first page to the last, and 96% of that work went to people who leave without a ticket.
+
+**Admit people at a set rate.** Let 100 people in per second, and give those inside everything they need. Everybody else waits outside, where they cost next to nothing. The first visits finish after 5 minutes, and the last seat is paid for after 12.
+
+The figure runs all three. It assumes that nobody gives up, that half of those who get to the end of a visit want to buy, and that refusing costs nothing. People reload after waiting 5 seconds. Once the line is longer than that, the figure counts every answer as too late, although a real site would still get a few through. Inside, a dot darkens as its visit progresses.
+
+<TenOClock />
+
+The third way sells the same seats in less than half the time, with a twelfth of the work. Admitted visitors get their pages at the normal speed.
+
+In reality random refusal would do worse, because refusals are not free. At 1 ms each, half a million people trying again every five seconds take 100 of the 321 free cores for refusals alone. If they try every second, refusing them would need 500 cores, and the sale might never finish.
+
+## Where the 100 a second comes from
+
+Set the slider in the figure to 200. The seats do not sell any faster. The first buyers finish at the same moment as before, and after that payments go through at 50 a second, as they did with 100. The extra people wait inside, at the checkout, instead of outside.
+
+The servers could handle a faster door. What sets its speed is the slowest step on the way to a ticket. In Balcony's case that is the payment provider, with its 50 charges a second. If half of those who come in end up buying, 100 people a second keep the checkout exactly busy. At 50 a second the checkout is half idle and the sale takes 18 minutes.
+
+A visit lasts 300 seconds, so at most 100 × 300 = 30,000 people are inside at once. Each visit needs one second of a core, so 100 visits started per second keep 100 cores busy. That brings the site to 675 of 896, or 75% busy.
+
+After 400 seconds the door has let in 40,000 people. If half of them buy, that is every seat, and the door can close. But the half is a guess. If only 40% of them buy, closing at that moment leaves 4,000 seats unsold.
+
+Counting payments shows this too late. The first one arrives at minute 5, when 30,000 people are already inside. Holds on seats come earlier in a visit, so they give an earlier count. Balcony should keep the door open, or open it again, until holds and payments together cover every seat. And if the site slows down for any reason, the door is the first thing to turn.
+
+## A place for the crowd to wait
+
+Outside, 460,000 people are still looking at something. The page that holds them, and lets them in at the rate the site can serve, is a <Term id="waiting-room">waiting room</Term>.
+
+It has to be so cheap that half a million people cannot overload it. If each browser asks every 30 seconds whether its turn has come, that is about 17,000 questions a second. If each cost as much as an ordinary page, the asking alone would keep more than 800 of Balcony's 896 cores busy. So the page is a small fixed file, delivered by the CDN (<LessonLink id="cdn" />), and so is the answer to the question. It is one number, the same for everybody: "now admitting up to place 12,300". Each browser compares that with its own place. The questions are spread at random over the 30 seconds, so that they do not arrive together.
+
+Each visitor's place is signed by Balcony, like the tokens in <LessonLink id="stateless-servers" />, and checked at the door. Changing the number does not help, and reloading the page neither loses the place nor gains a better one.
+
+Waiting rooms are common enough to be sold ready-made. Cloudflare [introduced one in January 2021](https://blog.cloudflare.com/cloudflare-waiting-room/), first offered to sites where people were booking COVID-19 vaccinations. A customer had to set the total number of active users and the number of new users per minute. Those are the two numbers worked out above: 30,000 inside, and 100 a second through the door.
+
+They do not make a sale painless. For Taylor Swift's tour in November 2022, Ticketmaster had registered 3.5 million people beforehand and gave codes to about 1.5 million, so much of its refusing was done days in advance. Bots and people without codes came anyway. The company [slowed down some sales and postponed others](https://business.ticketmaster.com/press-release/taylor-swift-the-eras-tour-onsale-explained/) to keep its systems stable, which made the lines longer, and estimated that about 15% of interactions had problems. It also sold more than two million tickets that day.
+
+### What to tell the people outside
+
+A blank page or a spinner invites a reload, and a reload is a retry. A true sentence costs nothing: "About 460,000 people are ahead of you, and roughly 20,000 seats remain." Many will decide to leave, and they have lost a minute instead of half an hour. When the door closes, the page can say that all remaining seats are being paid for, and that a few may come back.
+
+Someone also has to decide who goes first. Going by order of arrival sounds fair, and it rewards fast connections and programs that click within a millisecond. A draw among everyone who is there at ten o'clock does not reward speed, and it annoys the person who came at six. It still favours whoever holds many places in it, so a place has to be tied to something that is hard to multiply, such as a verified account (<LessonLink id="security" />). There is no agreed answer, and <LessonLink id="explaining-design" /> makes the choice for this sale.
+
+On an ordinary evening the waiting room should not be there at all. In front of a site with capacity to spare, it only makes people wait.
+
+## Decide in advance what goes first
+
+The waiting room protects against a crowd that is expected at a known time. Overload also comes unannounced: servers fail and the rest take over their share, or a release makes every request slower. Something inside then has to be refused, and it should be the work whose loss costs least.
+
+For Balcony that gives an order:
+
+1. **Health checks.** They cost almost nothing. A server that is too busy to answer its check is taken out of service (<LessonLink id="load-balancing" />), and its share falls on the others. The Amazon article calls this check the most important request a server receives.
+2. **Finishing a purchase.** The person has chosen, a seat is being held, and most of the work on the visit has been done.
+3. **The other pages of people who are already inside.**
+4. **New visits.** Nothing has been spent on them yet.
+
+The general rule in that list is to finish what has been started before starting more. The article makes the same point about any job with a beginning and an end: a system that favours beginnings fills up with work that nobody can complete.
+
+The figure assumes that 40% of the arriving work is new visits, 50% pages for people inside, 9% purchases and 1% health checks. With the order, new visits are refused first, and the others lose nothing until their 60% alone exceeds what the servers can do.
+
+<WhoGoesFirst />
+
+Stripe, whose service takes card payments for other companies, [described its own arrangement in 2017](https://stripe.com/blog/rate-limiters). One rule keeps a share of the capacity, 20% in its example, for critical requests such as creating a charge. When other requests use more than their 80%, the excess is refused even though machines are free. Another rule acts when the workers are getting full, and drops the least important traffic first, starting with test requests.
+
+Ordering work by importance has two costs. A reserve stands idle most of the time. And somebody has to say what is critical, in a company where every team believes that its own work is. Google settled on [four levels](https://sre.google/sre-book/handling-overload/) for all its services. WeChat has one short central list, in which logging in comes first and payments come before messages. It once also let each team adjust the priorities for its own service, and gave that up as hard to manage and prone to error.
+
+The order also tells you what to watch. New visits refused at a peak mean that the design is working. A refused checkout should wake somebody up.
+
+## One client that takes far more than its share
+
+Sometimes there is no crowd at all. A partner's program has a mistake in a loop, or somebody copies every event page, and one client sends 100 requests a second. A visitor sends 20 in five minutes, or one every 15 seconds, so this client counts for 1,500 visitors and keeps five cores busy by itself. Balcony can carry one such client. Sixty-five of them would fill all 321 free cores, and nothing so far stops a single client from sending far more than 100.
+
+Priorities do not help much, because each request looks ordinary. What stands out is their number. Restricting how much one client may ask for is <Term id="rate-limiting">rate limiting</Term>.
+
+A plain rule such as "at most 10 requests a second" is too strict. Someone who opens a dozen event pages in new tabs sends more than that in a moment, and then nothing for a minute. They have done nothing wrong, so the rule should allow a burst and still limit the long run.
+
+The usual method does this with an allowance. Each client has a bucket that holds up to 50 tokens. Every request takes one out. Ten are put back each second, until the bucket is full again. A request that finds the bucket empty is refused. This is a <Term id="token-bucket">token bucket</Term>, and its two numbers do different things: the size, 50, is the largest burst, and the refill, 10 a second, is the rate that can be kept up. The server needs to store very little for each client, only the number of tokens and the time it was last updated.
+
+### What counts as one client
+
+By network address, everybody in an office may look like one client, since they often share an address. By account, one person can open many. And requests differ in cost: a search is more work than a cached page.
+
+So real services combine several. GitHub allows programs that do not log in [60 requests an hour for each network address](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), and 5,000 for a logged-in user. Every reply states how much of the hourly allowance is left and when it is renewed, so a well-written program can slow down in time. A second limit counts points per minute, where most requests that read cost one point and most that change something cost five. A third allows at most 100 requests in progress at the same time. For these two there is no such count, and the program finds out when it is refused.
+
+### Where the count is kept
+
+Balcony has 56 servers, and a client's requests are spread over all of them. If each server keeps its own count, a client is allowed 10 a second on every one of them, up to 560 in total.
+
+Dividing the limit by 56 fixes the total and creates a new fault. Each server may now accept one request about every six seconds. An honest client that sends 5 a second, half of what it is allowed, is refused whenever two of its requests happen to reach the same server too soon after each other.
+
+The third way is one count for all servers, in the shared in-memory store of <LessonLink id="caching" />. Stripe keeps its counts in such a store.
+
+<GreedyClient />
+
+The shared count gets both clients right. In exchange, every request makes one more trip over the network, about a millisecond here, and every request now depends on one more thing. So decide in advance what happens when the store does not answer. If requests are let through, the site works as before, without a limit. This is called <Term id="fail-open">failing open</Term>, and a balancer does the same when every server fails its check. If requests are refused (failing closed), a part that was added to protect the site has taken it down. Stripe made sure that errors in its limiters let requests through.
+
+<Check q="A limit of five password attempts a minute protects accounts against guessing. Its counter becomes unavailable. Should attempts be let through?">
+
+Here there is a good case for refusing. Without the limit an attacker can guess freely, and the damage may be worse than a few minutes in which nobody can log in. Which way to fail depends on what the limit protects.
+
+</Check>
+
+### When the count may be wrong
+
+The shared count can still be off by a few. If a server reads the count, decides, and then writes the new value, two servers can read the same last token before either has written, and both let a request through. That is harmless. The limit is there to stop a client at ten times its share, and it makes no difference if one gets 10.2 requests a second.
+
+"At most four tickets per person" looks like the same kind of rule. It is a promise to the artist and the other fans, so five is a broken promise and not a small error. That count belongs in the orders database, inside the purchase transaction, with the buyer's row locked before counting. Otherwise two purchases by the same person can each see three tickets and add a fourth (<LessonLink id="concurrency" />).
+
+## Slow the sender, or refuse
+
+There is one alternative to refusing. If the work can wait and the sender will listen, ask it to send more slowly. This is <Term id="backpressure">backpressure</Term>.
+
+Balcony's browsers report which parts of the seat map people are looking at, in batches every two seconds. When the program that collects these reports falls behind, it can answer "send every ten seconds from now on". The batches get bigger, there are fewer of them, and no visitor notices. A worker that takes its next job from a list only when it is free has the same effect without a message (<LessonLink id="queues" />).
+
+It works as long as each part that is told to slow down can slow the part that feeds it. At the end of the chain stands somebody who cannot be slowed. Half a million people decide by themselves to click at ten o'clock. At that point the choice is again between refusing early and failing late.
+
+<Note kind="key">
+
+Under overload something will go unfinished, and the design can choose what. Refuse before the work is done, not after. Decide once for a whole visit, so that those who get in can finish. Put work that is nearly complete ahead of work that has not begun. Limit each client's share with an allowance, and accept that this count is approximate. Tell the people you refuse the truth.
+
+</Note>
+
+With these rules the ten o'clock sale takes 12 minutes, and the rest of the site hardly notices. All of it assumes that the 56 servers are there, along with the building they stand in and the provider that takes the payments. <LessonLink id="redundancy">The next lesson</LessonLink> asks what happens when one of them is gone, and why having two of everything often fails to help.
+
+<Sources items={[
+  { title: 'Using load shedding to avoid overload', by: 'David Yanacek, Amazon', year: 2019, url: 'https://builder.aws.com/content/3Eun1EEyX6p2e3VYNyRLSJzLuMV/using-load-shedding-to-avoid-overload', note: 'Limits on waiting, newest first, health checks above everything, and finishing before starting.' },
+  { title: 'Overload Control for Scaling WeChat Microservices', by: 'Zhou et al., Tencent and National University of Singapore', year: 2018, url: 'https://arxiv.org/abs/1806.04075', note: 'Why random refusal fails for tasks of several calls, and how ranking people repairs it. Sections 3 and 4 are readable without the rest.' },
+  { title: 'Handling Overload', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/handling-overload/', note: 'The cost of refusing, callers that refuse their own requests, and four levels of importance.' },
+  { title: 'Scaling your API with rate limiters', by: 'Paul Tarjan, Stripe', year: 2017, url: 'https://stripe.com/blog/rate-limiters', note: 'Four limiters in use together, with what each refused in a month.' },
+  { title: 'Taylor Swift | The Eras Tour Onsale Explained', by: 'Ticketmaster', year: 2022, url: 'https://business.ticketmaster.com/press-release/taylor-swift-the-eras-tour-onsale-explained/', note: 'The seller’s own account of an on-sale that went over its limits.' },
+  { title: 'Rate limits for the REST API', by: 'GitHub documentation', url: 'https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api', note: 'A complete set of limits as its users see it. The numbers may change.' },
+  { title: 'Cloudflare Waiting Room', by: 'Cloudflare', year: 2021, url: 'https://blog.cloudflare.com/cloudflare-waiting-room/', note: 'Announcement of a ready-made waiting room.' },
+]} />
