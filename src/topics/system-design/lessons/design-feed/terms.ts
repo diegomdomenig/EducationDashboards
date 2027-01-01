@@ -9,14 +9,14 @@ export default {
   },
   "prepared-feed": {
     "term": "Prepared feed",
-    "def": "A stored list of references to posts for one reader, which can be thrown away and rebuilt."
+    "def": "A stored list of references to posts for one reader, kept ready for when they look. It can be thrown away and rebuilt."
   },
   "lossy-fan-out": {
     "term": "Dropped updates",
-    "def": "Skipping some deliveries on purpose where nobody is likely to notice."
+    "def": "Skipping some deliveries on purpose, where the reader is unlikely to notice."
   },
   "ranking-step": {
     "term": "Ranking",
-    "def": "Scoring a few hundred candidate items for one reader at one moment and keeping the best."
+    "def": "Scoring a few hundred candidate items for one reader at one moment and showing the best first."
   }
 }

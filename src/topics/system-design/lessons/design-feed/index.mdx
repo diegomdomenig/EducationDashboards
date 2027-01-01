@@ -1,0 +1,225 @@
+import { BehindThePhoto } from './figures/BehindThePhoto'
+import { ByColumnOrByRow } from './figures/ByColumnOrByRow'
+import { ThePostComesBack } from './figures/ThePostComesBack'
+import { OneFeed } from './figures/OneFeed'
+
+A singer with 20 million followers posts a photo. In the same second, somebody with 160 followers posts that the village school is closed today. (A follower here is a person who has chosen to see an account's posts.)
+
+On this service every person has a list of new posts, kept ready for the moment they open the app. So there are now 20,000,160 lists to change. The workers that do this take jobs from one queue, and the photo got there first. They manage a million changes a second. The 160 parents, neighbours and teachers wait 20 seconds for news about the school, while the workers deliver a picture that has nothing to do with them.
+
+The lists exist for a good reason: opening one is fast. Is it still right to prepare them, and for whom?
+
+(The service and its numbers are made up for this lesson. Facts about real companies carry links and were last checked on 31 December 2026. Most of them describe systems as they were years ago.)
+
+## The same work can be done at either end
+
+First, what the service has to do. 50 million people use it every day. Each opens their feed 20 times a day and follows 200 accounts.
+
+- A feed opens in well under a second.
+- A new post shows up within about five seconds.
+- A feed need not be complete, and the order need not be exact.
+
+One thing must always hold, and this is the <Term id="invariant">invariant</Term>: **from one second after a delete or a block is accepted, no newly opened feed shows the hidden post.**
+
+A feed answers the question "what did the accounts I follow post lately?". Two facts go into it, who follows whom and who posted what, and at some point they have to be brought together. That can happen when somebody looks, or earlier, when somebody posts.
+
+**When somebody looks.** The server asks for the latest posts of each of the 200 accounts and merges the answers. This is <Term id="fan-out-on-read">fan-out on read</Term>. Posting is cheap, since a post is stored once. Opening is expensive: a billion opens a day, at 200 lookups each, are 200 billion lookups. It is also at the mercy of the slowest answer (<LessonLink id="latency-throughput" />). If one lookup in a hundred is slow, 87% of opens meet at least one slow lookup.
+
+**When somebody posts.** The post is added to a stored list for each follower. This is <Term id="fan-out-on-write">fan-out on write</Term>, and each stored list is a <Term id="prepared-feed">prepared feed</Term>. Posting now causes a lot of work, and opening a feed means reading one list.
+
+Ten million posts are made each day. With 200 followers each, that gives 2 billion list changes a day, a hundredth of the 200 billion lookups. The reason is a ratio. Take one reader and one account they follow. Preparing does one piece of work each time the account posts, here 0.2 times a day. Assembling does one each time the reader looks, 20 times a day. That is a hundred to one, and most of those looks repeat work that an earlier one has done.
+
+An agent asked for a design reaches the same conclusion. (This draft was written for the lesson.)
+
+> 1. When a post is made, a worker adds it to the stored list of every follower.
+> 2. The lists live in the shared in-memory store.
+> 3. Opening the feed reads one list.
+> 4. Posts by accounts with more than 100,000 followers go through a second queue, which has 80% of the workers.
+> 5. Load: 10 million posts × 200 followers = 2 billion list changes a day, about 23,000 a second.
+
+Most of this will survive. One line is wrong, and the mistake reaches into another. Line 4 looks like the sort of extra part that a reviewer should strike out.
+
+## A few accounts do most of the writing
+
+<Check q="10 million posts a day, 200 followers on average. Is 2 billion list changes a day a safe estimate?">
+
+No. Multiplying the two averages assumes that how often an account posts has nothing to do with how many followers it has. If the most-followed accounts also post most, the real number is far higher.
+
+</Check>
+
+Work on write is the sum, over all accounts, of posts times followers. So count it by group.
+
+| Accounts | How many | Followers each, on average | Posts a day each | List changes a day |
+|---|---|---|---|---|
+| Ordinary | 50 million | 160 | 0.2 | 1.6 billion |
+| Popular | 8,000 | 200,000 | 5 | 8 billion |
+| Famous | 20 | 20 million | 5 | 2 billion |
+| **All** | | | | **11.6 billion** |
+
+The true load is nearly six times the draft's: about 134,000 changes a second. And 8,020 accounts, fewer than one in 6,000, cause 86% of it. The average of 200 followers is correct, but the average *post* goes to about 1,160 people, because the accounts that post most are the ones with the large followings. This is the uneven popularity of <LessonLink id="hot-spots" />, where the average load hid the one shard that was overloaded.
+
+Real networks are uneven in the same way. Researchers at Yahoo who copied the follow lists of 200,000 Twitter users [for a study in 2010](https://sns.cs.princeton.edu/assets/papers/2010-sigmod-silberstein.pdf) found both the number of followers and the rate of posting strongly skewed. Their paper names the largest case of the day: whenever the actor Ashton Kutcher posted, the update went to 4.6 million people.
+
+### One large job holds up all the small ones
+
+A total of 134,000 a second sounds comfortable for workers that can do a million. But the work does not come evenly. One famous post is 20 million changes in a single job, and for 20 seconds whatever arrives behind it has to wait. That is the school post's problem, and it is the effect of mixing large and small work in one line from <LessonLink id="queueing" />.
+
+In the figure, height is the share of the workers and width is time, so the area of a block is its work. A job that gets fewer workers is lower and lasts longer.
+
+<BehindThePhoto />
+
+With its own queue, the school post goes out at once. **Line 4 of the draft is right.** It answers something that breaks without it, which is the test a part has to pass.
+
+It does nothing for the photo. With 80% of the workers, large jobs get 800,000 changes a second, so the photo now takes 25 seconds, and only the first 4 million followers have it within the five seconds allowed.
+
+Twitter had this problem in public. According to [a write-up of a talk](https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/) by Raffi Krikorian, then a vice president of engineering there, the company aimed to deliver within five seconds. Reaching a million followers took 3.5 seconds at the median and up to five minutes in the slowest hundredth of cases. Lady Gaga had 31 million. Some of her followers received her post minutes before others, and answered it. The answers were then delivered to people whose lists did not yet contain the post they were answering.
+
+## A deadline forces twenty accounts out
+
+How many workers would the photo need? 20 million changes in five seconds is 4 million a second, thirty times the average load, and they would stand idle most of the day.
+
+The alternative is to leave those accounts out of the lists. A famous post is stored once, in the author's own list of recent posts. When a follower opens the feed, the server reads their prepared list, fetches the recent posts of the famous accounts they follow, and merges the two. The photo is then visible to all 20 million as soon as it is stored and the servers have heard of it.
+
+Where is the line? If 4 million followers can be reached in five seconds, a larger account is always late. In this service that means the 20 famous accounts, which have between 10 and 50 million followers. They have to be fetched, whatever it costs.
+
+## Cost justifies eight thousand more
+
+For the other 8,000 large accounts there is no such force. A post to 200,000 people takes a quarter of a second. So the question is which way is cheaper.
+
+Take one reader and one author. Preparing costs one list change for each post. Fetching costs one lookup for each time the reader opens the feed. The author's number of followers does not matter: with a thousand times as many followers, both sides grow a thousandfold.
+
+For a popular account that is 5 list changes a day against 20 lookups. **Fetching is more operations, even for the busiest accounts.** It can win only if a lookup costs less than a quarter of a list change.
+
+It can, because of who shares it. A list change is a write, over the network, to a store that every server uses. But the recent posts of a popular account are the same for everybody who asks, so each server can keep them in its own memory and look there (<LessonLink id="caching" />). Fifty recent references for each of the 8,020 large accounts, at 20 bytes each, take about 8 MB. To stay current, a server asks once a second what these accounts have posted since it last asked. Together they post about once every two seconds.
+
+For all 50 million accounts the same memory would be 50 GB on every server. So an ordinary account's posts would have to be looked up in the shared store, over the network, which costs about as much as a list change.
+
+Suppose that a lookup in the server's own memory costs a twentieth of a list change, and that reading a stored list, or looking up one account in the shared store, costs the same as a list change. These are assumptions to be measured.
+
+Popular accounts are then cheaper to fetch: 20 lookups at a twentieth cost 1, against 5 list changes. Should the line be lower still, at 10,000 followers, say? Those accounts would also fit in memory. But they post once in five days, so preparing costs 0.2 a day, and fetching would still cost 1.
+
+This is how the number of followers comes back in. Cheap lookups exist only for accounts few enough to fit in every server's memory, and they pay only for accounts that post often. Here the accounts with many followers are also the ones that post often, so one threshold on followers picks out both.
+
+Now the whole service. Of the 200 accounts an average person follows, 8 are famous, 32 are popular and 160 are ordinary. (Multiply the accounts in a group by their followers, and divide by 50 million people.) A billion opens with 8 lookups each, at a twentieth, come to 0.4 billion. With 40 each they come to 2 billion. Fetching every account adds 160 lookups per open at the full price, which is 160 billion more. Here is the day's bill, in billions of list changes:
+
+| What is fetched on read | List changes | List reads | Cost of lookups | Total |
+|---|---|---|---|---|
+| Nothing | 11.6 | 1 | 0 | **12.6** |
+| The 20 famous accounts | 9.6 | 1 | 0.4 | **11.0** |
+| The 8,000 popular ones too | 1.6 | 1 | 2.0 | **4.6** |
+| Every account | 0 | 0 | 162 | **162** |
+
+The two reasons move different accounts. The deadline moves twenty and hardly changes the bill. Cost moves eight thousand and cuts it by more than half.
+
+In the figure, each column of the upper part is an account and each row is a reader. A marked cell means that this reader follows this account. (It is a sketch. At the true proportions most columns would be almost empty.) Preparing works down a column, when its account posts. Fetching works along a row, when its reader looks.
+
+The curve below it is the bill for every possible threshold. Only accounts above 100,000 followers are kept in the servers' memory here, so the bill jumps as soon as the threshold falls below that.
+
+<ByColumnOrByRow />
+
+Raise the cost of a lookup under "More settings". At a quarter of a list change, the popular accounts cost the same either way. Above that, it is cheaper to prepare them, and only the deadline still argues for fetching. The threshold of 100,000 followers is a result of these assumptions and not a rule to copy.
+
+The comparison leaves out some work that is the same in every design, such as loading the posts themselves. It also leaves out savings. Lists need not be prepared for people who stay away for weeks, and Twitter [skipped those](https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/) who had not logged in for about 30 days.
+
+The Yahoo study tested this choice on real machines, with the follow lists from Twitter and visit rates from a Yahoo service. Neither pure method won everywhere. When posting was frequent, preparing everything loaded the system 47% more than fetching everything. When reading was frequent, fetching everything loaded it 23% more than preparing. [The mixture was better than both](https://sns.cs.princeton.edu/assets/papers/2010-sigmod-silberstein.pdf) throughout.
+
+The authors also proved that each pair of reader and author can be decided on its own, as in the calculation above, if the feed shows a few recent posts from each author. Compare how often the one looks with how often the other posts, and the total comes out lowest. For a feed that is strictly newest first, the proof compares how often the reader looks with how much all the followed accounts post together, which gives one decision per reader.
+
+Twitter was moving the same way. Under the heading "The Future", the write-up describes merging in its most-followed accounts at read time, and says that this saves ["10s of percents of computational resources"](https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/). It does not say how far the change had got.
+
+The price is complexity. There are two ways for a post to reach a feed, and a threshold that accounts cross in both directions. An account that grows past it may have a post in both places, so the merge has to drop repeats. One that shrinks below it leaves a gap in the lists unless its recent posts are added.
+
+## The stored list can be thrown away
+
+The prepared feed is a copy. What counts as the truth is the table of posts and the table of who follows whom. Two decisions follow from keeping it that way.
+
+**Store references, not posts.** An entry holds the post's id, the author's id and a few flags, about 20 bytes. Twitter's entries had the same three parts, and it kept [at most 800 for each person](https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/). At that length a list is 16 KB, and the lists of all 50 million people are 800 GB, which fits in the memory of a modest group of machines. The text and pictures are loaded when the page is put together. If an author corrects a typing error, one row changes, and not 200,000 copies.
+
+**Be able to rebuild any list.** If a machine of the in-memory store dies, its lists are gone. To rebuild one, ask for the latest posts of the accounts that this person follows, and store the result. That is fan-out on read, once. So the slow method does not disappear from the design. It becomes the way to recover, and it also serves the person who returns after two months. Somebody who follows a new account gets that account's recent posts merged in by the same lookup.
+
+A list that can be rebuilt needs no backup and no careful protection. It also must never hold anything that exists nowhere else.
+
+The table of who follows whom has to answer two questions. Posting needs "who follows this account?", and rebuilding needs "whom does this person follow?". With 50 million people following 200 accounts each, it has 10 billion rows, so it is sharded (<LessonLink id="sharding" />). One shard key suits only one of the questions: if the rows are divided by follower, the followers of one account are spread over every shard. So each follow is stored twice, once arranged by follower and once by the account followed, and each question reads one shard. Twitter's store for follows, FlockDB, [did exactly this](https://raw.githubusercontent.com/twitter-archive/flockdb/master/doc/blog.md), with over 13 billion links. The cost is a second copy that has to be kept in step with the first.
+
+## A deleted post must not come back
+
+Mia has 160 followers. She notices that her photo of the garden gate shows the house number, and deletes it. By the rule at the start, it must be gone from every newly opened feed a second later.
+
+Suppose the lists hold whole posts and a page shows whatever its list contains. Deleting then has to work like posting: a job goes through all the lists and removes the entry. That job is as slow as the one that added it. And it can lose a race (<LessonLink id="concurrency" />). One worker adding the post was held up. The delete job passes the list, finds nothing to remove, and moves on. Then the slow worker resumes and adds the post. Every part did what it was told, and the deleted post stays in the list until newer posts push it out, days or weeks later.
+
+<ThePostComesBack />
+
+The remedy is to stop relying on the lists for this. If they hold only references, every open has to load the posts anyway. A deleted post is marked as deleted in the one place where it is stored, so the load finds the mark and the page leaves it out. However many old references are still lying about, none of them can show it.
+
+<Check q="A block takes effect. Must the blocked author's posts be removed from the reader's stored list at once?">
+
+No. They must not be *shown*, and a check when the page is put together can ensure that. The entries can stay until the list is trimmed.
+
+</Check>
+
+A block works the same way (the second story in the figure). Before the page goes out, the authors on it are compared with the list of people this reader has blocked or been blocked by. If an author has made their account private, the page also checks that this reader is still allowed to see it. Each check can empty a few places, so the server loads a few more candidates than the page needs.
+
+**The servers' own memory could undo all this.** It would be easy to keep the whole posts of famous accounts there, since they are asked for most. If the singer then deleted her photo, it would go on being shown by every server that held it, and hers are the posts that most people see. The third story in the figure shows this. So that memory holds references only, and the posts come from one shared store that the delete itself updates. A famous post is then asked for thousands of times a second. Requests that arrive together can share one answer, as in <LessonLink id="caching" />, as long as no answer is kept longer than a fraction of a second. That delay is the reason the promise says one second and not zero.
+
+Additions and removals have been treated differently throughout. A post that arrives late is a small disappointment. A removal that arrives late may do harm. So additions travel through a queue and are allowed to lag, and removals are looked up in the truth every time.
+
+## The order is decided at the last moment
+
+So far the newest post came first. Many services order posts by how much they expect this reader to care, which is called <Term id="ranking-step">ranking</Term>. How the score is calculated is a subject of its own. What matters here is where the step fits.
+
+Opening a feed now has four steps. **Gather** a few hundred candidates, from the prepared list and the fetched accounts. **Filter** out what is deleted or blocked. **Score** the rest. **Take** the top of the result as a page.
+
+<OneFeed />
+
+The gathering can be done ahead. The final order cannot, because it depends on the moment: what has been posted since, what this reader has already seen, how many replies a post has by now. So ranking puts some work back at the moment of opening, though only for a few hundred candidates.
+
+It also complicates the second page. If the feed is ranked afresh when the reader scrolls, posts can appear twice or never. The server has to remember the ranked result for a while and continue from a <Term id="cursor">cursor</Term> into it (<LessonLink id="api-design" />). That result is one more copy. So it too holds only references, and each further page is checked for deletes and blocks again before it is sent.
+
+The further ranking goes, the weaker the case for preparing. Facebook took the other side of this lesson's question. It wrote in 2013 that a feed's content was customized so much, and changed so often, that it was ["impossible to generate the views presented to users ahead of time"](https://engineering.fb.com/2013/06/25/core-infra/tao-the-power-of-the-graph/). The data had to be fetched and assembled for each view within a few hundred milliseconds. Its store for such data, TAO, answered over a billion reads a second and took millions of writes.
+
+## Some updates need not arrive
+
+Until now the trouble came from accounts with many followers. There is a mirror image: people who follow hundreds of thousands of accounts. Each post by any of them changes this one person's list. On Bluesky, which had about 32 million users in 2025 and made [over a million list changes a second](https://jazco.dev/2025/02/19/imperfection/) at busy times, such lists were being written to [hundreds of times a second](https://jazco.dev/2025/02/19/imperfection/) and trimmed as fast. A list lives on one shard, together with tens of thousands of others, and all of those slowed down too.
+
+It was felt far away from that shard. Bluesky delivers a post to followers in groups of 10,000, and each group has to be finished before the next begins, so one slow list delays everyone after it. For accounts with around two million followers, a single post could take five minutes.
+
+Nobody can read a feed that moves so fast. So in 2025 Bluesky began to leave updates out on purpose. These are <Term id="lossy-fan-out">dropped updates</Term>. Take a limit of 2,000 follows, the example its engineer gives. Somebody who follows more keeps each update with a probability of 2,000 divided by the number they follow. At 8,000 follows, three quarters of the updates are never written. However many accounts a person follows, their list now gets about as many writes as that of a person who follows 2,000.
+
+For the slowest hundredth of posts, delivery to all followers now takes [over 96% less time](https://jazco.dev/2025/02/19/imperfection/), by the engineer's own report. Jobs for large accounts went from 5 to 10 minutes to under 10 seconds.
+
+The requirements allow this, since a feed need not be complete. The only person affected follows more accounts than they can read, and still finds something new every time they look. The same step would be wrong for a message written to one person.
+
+## Prepare for most, fetch a few, check every removal
+
+The draft's estimate in line 5 was several times too low, and because of it line 1 prepared lists for the followers of every account, however many there were. Here is what became of each line.
+
+| Draft | Now |
+|---|---|
+| 1. A worker adds every post to every follower's list | Only for accounts below the threshold. The job is recorded in an <Term id="outbox">outbox</Term> together with the post, so that a crash cannot lose it |
+| 2. Lists in the shared in-memory store | Kept. They hold references, can be rebuilt, and accept fewer updates for people who follow very many |
+| 3. Opening reads one list | Reads one list, adds the large accounts from the server's memory, checks for deletes and blocks, then ranks |
+| 4. A second queue for large accounts | Kept, with little to do. It protects small posts when the threshold is wrong, as when a quiet account becomes famous overnight |
+| 5. 2 billion list changes a day | 1.6 billion, and about 40 lookups in memory for each open. The draft as written would have needed 11.6 billion |
+
+**What still fails.** If a large part of the in-memory store is lost in the evening, everyone whose list is gone needs a rebuild at the same moment, and a rebuild costs about 160 lookups in the shared store. This is the emptied cache of <LessonLink id="retry-storms" />. So rebuild only as many at a time as the store can bear, and show the others the large accounts' posts meanwhile.
+
+**What would change the answer.** With a few thousand users, 200 lookups through an index are quick and few people look at once. Then none of this is needed: query when somebody looks. If people opened their feed once a week, most prepared entries would be trimmed unread. And if every feed were ranked afresh from everything available, there would be little to prepare, which was Facebook's position.
+
+Three of the course's five questions carried the design. *Where does the work wait?* Behind the largest delivery. *Which copy is the truth?* The posts and the follows, never the list. *Do we need this yet?* Only once asking on every open has become too slow or too expensive.
+
+<Note kind="key">
+
+Work can be done when something is written or each time it is read. Compare how often the two happen for each pair of writer and reader, and how much each operation costs. Most feeds are worth preparing. A few accounts are not, because one delivery takes too long or because a shared lookup is cheaper. Whatever is prepared is a copy, so check at reading anything that must never be shown.
+
+</Note>
+
+A feed may be seconds late, slightly out of order and short of a few items, and nobody is harmed. Most of this design relied on that. A conversation allows none of it. If a friend writes "Not at the station" and then "Come to the café", both have to arrive, once each and in that order. <LessonLink id="design-chat">The next lesson</LessonLink> designs for that.
+
+<Sources items={[
+  { title: 'Feeding Frenzy: Selectively Materializing Users’ Event Feeds', by: 'Silberstein, Terrace, Cooper and Ramakrishnan, Yahoo Research and Princeton', year: 2010, url: 'https://sns.cs.princeton.edu/assets/papers/2010-sigmod-silberstein.pdf', note: 'This lesson’s question treated formally, with measurements. “Push” and “pull” are its words for preparing and fetching.' },
+  { title: 'The Architecture Twitter Uses to Deal with 150M Active Users', by: 'Todd Hoff, High Scalability', year: 2013, url: 'https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/', note: 'A detailed write-up of the talk below, and the source of every Twitter number here.' },
+  { title: 'Introducing FlockDB', by: 'Twitter', year: 2010, url: 'https://raw.githubusercontent.com/twitter-archive/flockdb/master/doc/blog.md', note: 'The store for who follows whom, and why each link was written twice.' },
+  { title: 'Timelines at Scale', by: 'Raffi Krikorian, Twitter', year: 2012, url: 'https://www.infoq.com/presentations/Twitter-Timeline-Scalability/', note: 'The talk itself, on video, published in 2013.' },
+  { title: 'When Imperfect Systems are Good, Actually: Bluesky’s Lossy Timelines', by: 'Jaz, Bluesky', year: 2025, url: 'https://jazco.dev/2025/02/19/imperfection/', note: 'Why one reader’s list can slow down everybody’s, and what dropping updates achieved.' },
+  { title: 'TAO: The power of the graph', by: 'Mark Marchukov, Facebook', year: 2013, url: 'https://engineering.fb.com/2013/06/25/core-infra/tao-the-power-of-the-graph/', note: 'The case for assembling on read, and the store that made it possible.' },
+]} />
