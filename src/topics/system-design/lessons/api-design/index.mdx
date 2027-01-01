@@ -1,0 +1,201 @@
+import { FourCallsOrOne } from './figures/FourCallsOrOne'
+import { TwoWaysToSayNo } from './figures/TwoWaysToSayNo'
+import { MovingList } from './figures/MovingList'
+import { FiveCallers } from './figures/FiveCallers'
+import { OldForms } from './figures/OldForms'
+
+The screen above the door of a small theatre shows what starts next. On Thursday evening it ought to say "The Paper Boat, 19:00". It says "Mara Kell, Saturday 20:00", and people with tickets for the play wonder if they have come on the wrong day.
+
+The screen is run by a few lines of code that the theatre's technician wrote a year ago. They ask Balcony for the theatre's shows and display the first one in the list. Until Thursday that had always been the next to start. That morning Balcony began to put popular shows first. No field in the answer changed, no request failed, and the documentation had never said how the list was sorted.
+
+Did Balcony break a promise? If so, where was it written? If not, why is the theatre right to be angry? This lesson is about what an interface promises, and how to choose the promises so that they can be kept for years. (Balcony and its callers are illustrative, as always.)
+
+## Callers rely on more than you promise
+
+Inside Balcony, one team could have searched the code for everything that reads this list, and corrected it. The theatre's program is out of reach. Balcony does not know that it exists. This is the difference a public <Term id="api">API</Term> makes: the other side cannot be edited.
+
+What such a caller may count on is the <Term id="api-contract">contract</Term>. It covers the requests that are accepted, the answers and errors that come back, the limits, and guarantees such as "the same order number is never used twice". Measured against it, Balcony did nothing wrong. It had never promised to sort the list by time.
+
+The harm is real all the same. The technician looked at the answers, saw that they came in order of time, and built on that. Anything that callers can observe can be built on: the order of a list, the speed of an answer, the wording of an error, the fact that order numbers go up. Hyrum Wright, who changed shared code at Google for years, saw it so often that colleagues named the observation after him. <Term id="hyrums-law">Hyrum's law</Term> says that with enough users the contract stops mattering, because ["all observable behaviors of your system will be depended on by somebody"](https://www.hyrumslaw.com/).
+
+GitHub met it on 30 January 2023. Anyone can download a public project there as one compressed file. That day a new version of a tool began to compress those files slightly differently. The contents were identical, and only the packed bytes had changed. But many build systems keep a fingerprint of each download, to detect tampering, and they now [refused files that no longer matched](https://github.blog/open-source/git/update-on-the-future-stability-of-source-code-archives-and-hashes/). GitHub undid the change. Its engineers had long believed that these bytes should not be guaranteed, and admitted that they had not always been clear about it. Three weeks later GitHub promised to keep them stable for at least a year. Use had turned an accident into a promise.
+
+If every observable detail counted as a promise, nothing could ever change. So it helps to keep two questions apart. *Does the change keep the contract?* This can be answered by reading what was promised. *Whom will it hurt anyway?* This is a risk, like that of any release, and is handled like one: find out who uses what, and go in stages (<LessonLink id="safe-releases" />).
+
+How much the second question should count is disputed. Some owners of APIs feel bound only by what they wrote down. Google's rules for its own APIs go further and forbid even undocumented changes that are ["likely to break reasonable user code"](https://google.aip.dev/180). They admit that this takes judgement, since read broadly it would forbid almost everything. Such a rule would probably have stopped Balcony from sorting the list anew.
+
+The gap between contract and observation can also be made smaller beforehand. One way is to say plainly what is not promised. A firmer way is to make it impossible to rely on. The programming language Go has maps, which store values under keys and promise no order when a program goes through them. To keep programs from relying on one, Go [starts each pass through a map at a random place](https://go.dev/doc/go1.3#map). One version forgot to do this for small maps, and people soon wrote programs that depended on their order.
+
+The best way is to have less to observe. That depends on the shape of the requests.
+
+## Let the caller say what it wants done
+
+A partner, say a hotel that sells theatre evenings, wants to sell seats 14C and 14D to a guest. Balcony keeps holds, orders, payments and tickets in four tables. The quickest API to build is one that offers those tables: create a hold, create an order, create a payment, create the tickets.
+
+The hotel's program then has to know the right sequence. It has to cope with a crash between any two steps, which is hard enough for Balcony itself (<LessonLink id="workflows" />). And when Balcony redesigns one of the tables, the hotel's program breaks.
+
+The alternative is one request that states the task: sell these two seats to this person. In the figure the hotel's program stops at the same moment in both versions. Choose the moment, and look at what is left ten minutes later.
+
+<FourCallsOrOne />
+
+If the program stops after the third call, the guest has paid £120 and has no tickets, and the seats are on sale again. The API had handed Balcony's most delicate piece of work to a stranger's program. With one request the sequence stays where it can be finished, tested and changed. This is the hiding of decisions from <LessonLink id="boundaries-services" />, applied to people you have never met.
+
+Stripe, which processes payments for other companies, learned how long a first shape can hold. [Its first API](https://stripe.dev/blog/payment-api-design), in 2011, was made for American cards, where the answer comes at once. A shop sent a card and an amount, and got back a "charge". Then came ways to pay that work differently. Some take days to settle. In others the customer has to approve the payment at the bank. Each was fitted onto the charge, which grew from 11 fields to 36 in seven years.
+
+It also grew a gap. With iDEAL, a Dutch way to pay, the customer approved at the bank, returned to the shop, and only then did the shop's server create the charge. If the customer closed the tab in between, no charge existed, although the customer believed that they had paid. Stripe gave the money back a few hours later.
+
+The redesign started from the task. One object now stands for the intention to collect a payment, from beginning to end, and says what has to happen next. Five people designed it in three months. Bringing it to Stripe's users took almost two years. The design was the short part, because the old promise was built into other people's programs.
+
+Shaping an API around tasks has a price. It serves the uses you thought of. A partner who wants to hold seats for an hour without buying will ask for that, and each such addition is another promise. That is still the better direction to err in, since a promise can be added later and can hardly be taken back.
+
+## Every answer should decide the next step
+
+The reader of an error is a program, and a program cannot guess what was meant. After a failed request it has four options: repeat it at once, wait and then repeat it, change something in it, or stop and call a person. A good error makes clear which.
+
+Every HTTP answer starts with a three-digit status code. 400 says only that something is wrong with the request, 409 that it conflicts with the present state, and 429 that there were too many requests.
+
+<TwoWaysToSayNo />
+
+The two vague answers are the same text, so no program could treat both situations correctly. One author will decide to try again on every error, and another never to. The first kind joins the crowd in <LessonLink id="retry-storms" />, and the second loses sales that a 20-second wait would have saved.
+
+So limits belong in the contract, along with what happens at the limit. HTTP has a field for it: [`Retry-After`](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) gives a number of seconds or a date. The rules for repeating belong there too. A request to sell seats carries an <Term id="idempotency-key">idempotency key</Term>, and the contract has to say how long Balcony remembers it and what a repeat returns. The same key helps when no answer arrives at all. The outcome is then unknown, and the caller asks again with the same key (<LessonLink id="idempotency" />).
+
+The wording for humans is the one part that should be free to change. If the contract says so, and there is a fixed code such as `seat_taken` beside it, nobody has to search the sentence for the word "taken".
+
+## Work that outlives the request
+
+An organizer cancels a big show, and its program asks Balcony to refund 20,000 tickets. At 50 refunds a second this takes 400 seconds, nearly seven minutes. Somewhere along the way a time limit will cut the connection (<LessonLink id="timeouts" />), and the organizer's program will not know if all, some or none of the buyers got their money.
+
+The remedy is to promise less at first. Balcony saves the job, returns its number at once, and lets the caller ask how far it has come: 7,200 of 20,000 done, 3 refused. HTTP has a reply for this, 202, "accepted". Its definition calls it ["intentionally noncommittal"](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.3). Accepted does not mean done, and the contract has to say how a caller learns the rest.
+
+For a hundred refunds, which take two seconds, the plain answer is simpler for everybody. Google's rules for its own APIs put the line at [roughly 10 seconds](https://google.aip.dev/151).
+
+## Lists that move while they are read
+
+A large venue's accounting program reads all of the venue's orders, newest first. There are far too many for one answer, so they come in pages. It asks for page 1, then page 2. Meanwhile people go on buying.
+
+<Check q="The program has read page 1. Two new orders arrive. Then it asks for page 2. What are the first two orders on it?">
+
+The last two of page 1. The new orders went to the top and pushed everything down by two places.
+
+</Check>
+
+A page number means "skip so many from the top and give me the next few". The top moves. New orders push the list down, so the program sees some old ones twice. A deletion pulls it up: the order that stood first on page 2 moves to the end of page 1, which has already been read, and is never seen. In neither case is there an error. The venue's total for the day is a little wrong.
+
+A <Term id="cursor">cursor</Term> names an item where a page number counts places. Say a page holds four orders, and the last one received was number 1009. "Give me the four orders after 1009" means the same whatever has happened above it. Switch between the two in the figure, with each of the three events.
+
+<MovingList />
+
+The cursor is also cheaper. To skip 100,000 rows a database [has to read them and throw them away](https://use-the-index-luke.com/no-offset). With an <Term id="index">index</Term> on the order number, it goes straight to 1009.
+
+A cursor gives up two things. There is no jumping to page 57. And the list is still not a frozen picture: the two new orders are missing from this pass and have to be fetched by the next one. That next pass should start a little before the newest order already seen, and skip the repeats. A database hands out a number before the order is finally saved, so 1015 can become visible a moment before 1014 (<LessonLink id="event-logs" />). A program that asked only for orders above 1015 would never see 1014.
+
+A cursor also needs a sort value that stays put. In a list sorted by "last changed", an order that is changed before the program reaches it jumps to the top, and the program never meets it. Sort by something that does not change, such as the time of purchase, and let the order number decide between two orders with the same time.
+
+Two rules follow for the contract. Return pages from the first day, even while the list is short. A list that always came whole and one day stops at 50 is missing items, and [old callers have no way to know](https://google.aip.dev/158). And do not hand out the plain number 1009 as the cursor. Encode it as a string that means nothing to the caller. Google's rules demand this, because users who can take a cursor apart will do so, and its inside then becomes one more thing that cannot change.
+
+## Which changes can be made without asking
+
+Contracts still have to grow. Balcony will want new fields and new rules, and the callers will not all adapt on the same day. A <Term id="compatible-change">compatible change</Term> keeps every promise made so far, so a caller who relied only on those promises need do nothing. A <Term id="breaking-change">breaking change</Term> withdraws or alters one.
+
+Which is which depends on the direction in which the data travels.
+
+**In a request, the caller writes and Balcony reads.** Balcony may ask for less or accept more. A new optional field is safe, provided that leaving it out means what it meant before. Requiring a new field is breaking: a request that was correct yesterday is refused today.
+
+**In an answer, Balcony writes and the caller reads.** Balcony may say more, never less. A new field is safe if callers skip what they do not recognize, and the contract has to tell them to. Removing or renaming a field is breaking.
+
+One rule covers both: whoever reads must be able to handle everything the other side may still send. Old callers still send old requests, so Balcony must go on accepting them. Old callers still look for the old fields in an answer, so every answer must go on containing them, whatever else is added.
+
+A new value in an existing field sits on the edge. Suppose an order has always been `confirmed` or `failed`, and Balcony adds `pending_review` for orders that look suspicious. A caller that believed the list to be complete has no branch for it. GitHub [counts new values among the harmless additions](https://docs.github.com/en/rest/about-the-rest-api/api-versions), and Google [asks for caution](https://google.aip.dev/180). Stripe settles it in advance. Its documentation [marks each such list as open or closed](https://docs.stripe.com/api/enums), and tells callers to have an answer ready for values they do not know.
+
+Balcony's documentation had said that a status is `confirmed` or `failed`, and nothing about more to come. So for Balcony the new value breaks the contract. Had the list been marked open, the same change would have been compatible.
+
+Marking the list open may not be enough, because a caller that ignores the warning runs perfectly well until the first new value arrives. The designers of TLS, which encrypts connections to websites, found a remedy. Each side may now [send meaningless values at random](https://www.rfc-editor.org/rfc/rfc8701.html), so a program that wrongly rejects unknown values fails on its first day, while its author is still looking. Balcony could do the same in a test system for its partners.
+
+Last comes the change that looks smallest. The name stays, the type stays, and the meaning is different.
+
+<Check q="Balcony keeps the field `total` in every order, but it no longer includes the booking fee. Which caller is the first to get an error?">
+
+None of them. A ticket for £56 with a fee of £4 used to give a total of 60 and now gives 56. Both are valid numbers. The mistake comes to light when somebody compares the books with the bank.
+
+</Check>
+
+The figure releases one change at a time to five programs written before it: a venue's website, an old release of the phone app, the theatre's screen, a venue's accounting, and the hotel's ordering program. It starts with the change from the opening, popular shows first. The five marks on each button show how the callers fare, in that order. After looking at a few changes, turn on "Add beside the old".
+
+<FiveCallers />
+
+Changes that take something away are usually loud. The website and the app in the figure were written to stop when `start` is missing, so somebody gets a message and the cause is found the same day. That depends on the caller, though. Many programs do not check, and would show "Today, undefined" and carry on.
+
+Changes of meaning and order are silent: the program runs and is wrong. Checking the form of an answer finds nothing, because every value in it is valid. A changed meaning was also behind Knight Capital's loss, where an old mark on an order had been given a new use (<LessonLink id="safe-releases" />).
+
+The new status is loud in one program and silent in another. The phone app stops at a word it does not know. The hotel's author wrote "if the status is not `confirmed`, it failed, so order again", which was right as long as there were only two. `pending_review` is not `confirmed`. The idempotency key does not help, because the program believes that the first order is over and sends the second as a new one, with a new key. The guest now has two orders, and nobody has seen an error.
+
+## Put the new beside the old
+
+With the switch on, the red disappears. Each change has become an addition: `starts_at` is sent beside `start`, and the total without the fee gets a field of its own. The popular order, which broke no promise but did harm, is now an option for those who ask. The old promise stands, and newcomers use the new one. This is the normal way to change an API.
+
+Three buttons now carry a diamond, though. There all the callers work, and Balcony's wish is not met. If the phone number is optional, the old callers never send it. If the lower limit is only for new callers, the old load stays. And an order that must wait for review has to be reported to old callers as something. `failed` would make them order again. `confirmed` would be untrue.
+
+An addition helps when Balcony has something new to *offer*. When it *needs* something new from its callers, they have to change. That takes a date, a conversation, and a list of who has changed already.
+
+### Keeping several forms alive
+
+Additions pile up. After some years every answer carries two names for the time and three kinds of total, and newcomers wonder which to use. At that point it helps to let each caller stay with a named form of the whole interface, an <Term id="api-version">API version</Term>.
+
+As Stripe described its system in 2017, a new customer [was fixed to the version current at its first request](https://stripe.com/blog/api-versioning) and stayed there until it decided to move. (Today most of its libraries [bring a fixed version with them](https://docs.stripe.com/api/versioning).) Inside, most of the code knows only the newest form. Small modules each undo one change, and an answer passes backwards through them until it has the form the caller knows. By then Stripe had made almost a hundred breaking changes in six years, and it still served every version back to its first, from 2011.
+
+In the figure Balcony does the same with one show. Version 2 renamed the time, and version 3 replaced "sold out, yes or no" with a status. Change the status and read what the oldest callers are told.
+
+<OldForms />
+
+"Few left" becomes "not sold out". Old callers learn less than new ones, and what they learn is true. "Postponed" has no true translation, since tickets are neither available nor gone. This is the limit of every such scheme. A translator can rename and rearrange what the old form could already express. It cannot make the old form say something new.
+
+Every old version has to be tested, kept secure and explained to new staff. How long to do that is a business decision, and practice varies widely. GitHub supports a version [for 24 months](https://docs.github.com/en/rest/about-the-rest-api/api-versions) after the next one appears. During the last part of that time its answers carry the date on which the old form ends. Where you can edit every caller yourself, as inside one program, it is cheaper to change them all and keep no versions.
+
+### Events are remembered longer
+
+Everything so far concerned a question and its answer, and an answer is used once. An <Term id="event-record">event</Term> in the log of <LessonLink id="event-logs" /> stays there. It may be read next year by a program that nobody has thought of yet, and it will still have the form it was written in.
+
+So the rule runs in both directions. A new reader has to understand every old form that is still in the log. And while a release is under way, old readers must survive events written in the new form.
+
+Suppose ticket events gain a field `channel`, for where the ticket was bought. A new reader that meets an old event finds no `channel` and assumes "website", the only place there used to be. An old reader that meets a new event skips the field. So an addition with a sensible default satisfies both.
+
+How long the old forms matter depends on the log. In a log that is kept for seven days, an old form is gone after a week. In a log that is kept as the permanent record, it has to be understood for as long as the record exists.
+
+## Who waits for whom
+
+So far a caller asked and Balcony answered. There are two other ways to pass on news, and they follow from who needs to wait.
+
+| | Fits when | What the promise must also cover |
+|---|---|---|
+| **Call**: ask and get an answer | The caller cannot go on without the answer | How long it may take, what the errors mean, how to repeat safely |
+| **Event in a log** | Many readers, now or later, and the sender need not know them | What is kept in order, how long entries are kept |
+| **Callback**: Balcony calls the partner | An outside program waits for something slow, such as 20,000 refunds | Repeats, late arrival, proof of who is calling, and a way to ask for the present state |
+
+A callback is usually called a <Term id="webhook">webhook</Term>. The partner registers an address, and Balcony sends a request there when something happens. It spares both sides thousands of questions of the kind "is it done yet?". But the roles are now reversed, and Balcony is the caller that may get no reply. So it has to repeat, and the partner has to expect repeats. Stripe's contract says so openly: events [may arrive twice and in any order](https://docs.stripe.com/webhooks), and each is signed, because anybody could send a message that claims a payment has succeeded. Since a message may be late or never arrive, the partner also needs a request that returns the present state, and should trust that over the last message it received.
+
+**Some callers are now AI agents.** An ordinary program was written once by someone who had read the documentation. An agent reads the descriptions every time and picks a request from them. Anthropic, which sells such models, [published advice in 2025](https://www.anthropic.com/engineering/writing-tools-for-agents) on what works for them: a few requests shaped around tasks in place of one for every existing function, errors that say how to correct the request, and answers of limited length. That is close to what this lesson has recommended for programs. One difference matters for change. An agent may well cope with a renamed field, because it reads names as a person would. If `total` changes its meaning, the agent will be as wrong as the accounting program, because nothing in the answer shows the change.
+
+<Note kind="key">
+
+Let one request state a whole task, and let every answer tell the caller what to do next. Promise little, and promise it clearly. Add freely, and never change what an existing name means, because a caller that is quietly wrong will not tell you.
+
+</Note>
+
+## The theatre's screen
+
+Balcony returned the list to its old order the same evening. Then it wrote down what it should have said from the start: without a `sort`, shows come in order of their starting time, and `sort=popular` is there for those who want it. The technician's program did not change. What it had relied on all along is now in the contract.
+
+A contract that stays fixed is also useful to Balcony itself, because everything behind it is free to move. Soon a great deal has to. Orders still share one database with everything else, and another team's heavy query can slow down ticket sales. The orders need a database of their own, while tickets are being sold and partners keep calling. <LessonLink id="live-migration">The next lesson</LessonLink> moves them without closing the shop.
+
+<Sources items={[
+  { title: 'Hyrum’s Law', by: 'Hyrum Wright', url: 'https://www.hyrumslaw.com/', note: 'One page, by the person it is named after. It is an observation from experience, not a measured result.' },
+  { title: 'Update on the future stability of source code archives and hashes', by: 'GitHub', year: 2023, url: 'https://github.blog/open-source/git/update-on-the-future-stability-of-source-code-archives-and-hashes/', note: 'What happened when bytes that were never guaranteed changed.' },
+  { title: 'Stripe’s payments APIs: The first 10 years', by: 'Michelle Bu, Stripe', year: 2020, url: 'https://stripe.dev/blog/payment-api-design', note: 'How the charge grew, the redesign, and why the rollout took so much longer than the design.' },
+  { title: 'APIs as infrastructure: future-proofing Stripe with versioning', by: 'Brandur Leach, Stripe', year: 2017, url: 'https://stripe.com/blog/api-versioning', note: 'Fixed versions and the modules that translate backwards. Since late 2024 Stripe collects its breaking changes into two releases a year.' },
+  { title: 'AIP-180: Backwards compatibility', by: 'Google', year: 2019, url: 'https://google.aip.dev/180', note: 'A full set of rules. Its neighbours 151 and 158 cover long work and lists.' },
+  { title: 'API Versions', by: 'GitHub documentation', year: 2026, url: 'https://docs.github.com/en/rest/about-the-rest-api/api-versions', note: 'A contract about change, as its users see it: what counts as breaking and how long old versions live.' },
+  { title: 'We need tool support for keyset pagination', by: 'Markus Winand', year: 2014, url: 'https://use-the-index-luke.com/no-offset', note: 'Why skipping rows is slow and gives wrong lists. “Keyset” is the database word for reading on from a named item.' },
+  { title: 'RFC 8701, GREASE', by: 'David Benjamin', year: 2020, url: 'https://www.rfc-editor.org/rfc/rfc8701.html', note: 'Sending nonsense on purpose, so that room for change is not lost.' },
+  { title: 'Writing effective tools for agents', by: 'Anthropic', year: 2025, url: 'https://www.anthropic.com/engineering/writing-tools-for-agents', note: 'Agents as callers. Recent advice, from a company that sells the models.' },
+]} />
