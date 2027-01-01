@@ -1,0 +1,205 @@
+import { SixteenWorkers } from './figures/SixteenWorkers'
+import { CutTheTail } from './figures/CutTheTail'
+import { StillWorking } from './figures/StillWorking'
+import { MissingParts } from './figures/MissingParts'
+
+The page that lists concerts in Leeds usually answers in 50 ms. Tonight it takes nine seconds, and the delay is growing by about ten seconds every minute. It reads a few rows from Balcony's own database, which is fast and has spare capacity.
+
+One minute ago the company that handles Balcony's card payments became slow. It used to answer in 100 ms and now needs 10 seconds. Its answers are still correct, and it has not refused a single payment. The Leeds page has never called this company. So how did the delay get there, and what would have kept it out?
+
+(Balcony's figures in this lesson are illustrative. The results are calculated or simulated from them.)
+
+## Six seconds until the last free worker
+
+A buyer who presses "Pay" waits for the answer of the payment provider, because whether the payment worked is what they want to know (<LessonLink id="queues" />). If the answer does not come, Balcony can show a page that says "we are confirming your payment" and finish in the background. But nobody wrote down how long to wait before showing it. While the provider answered in 100 ms, nobody noticed that the number was missing.
+
+To see what its absence costs, count <Term id="worker">workers</Term>. Here a worker is a place in a web server that handles one request at a time, from start to finish. (The background workers of <LessonLink id="queues" /> are separate programs that no buyer waits for.) Balcony now receives 11,500 requests a second at its daily peak, and each needs 50 ms of processor time. That is 575 processor cores' worth of work. To stay at about 65% busy, Balcony runs 56 servers with 16 cores each, 896 cores in all. Give each core one worker, and there are 896 workers, of which 575 are busy. The other 321 are free.
+
+A popular sale adds 50 purchases a second. <Term id="requests-in-progress">Requests in progress</Term> are the rate times the time each takes, so the provider normally occupies 50 × 0.1 = 5 workers. When it needs 10 seconds, the same 50 purchases a second would occupy 50 × 10 = 500. Together with the 575 that makes 1,075, and there are 896.
+
+The change takes a moment to arrive. Fifty more workers are taken each second and none comes back for ten seconds, so the 321 free ones last a little over six seconds.
+
+After that, whoever needs a worker has to stand in line, and the line does not ask what they came for. The Leeds page needs a worker for 50 ms. It waits behind purchases, and behind thousands of other pages that are waiting for the same reason. **The Leeds page does not need the payment provider. It shares workers with requests that do, and that is enough.**
+
+The figure shows one of the 56 servers, with its share of the traffic: 205 ordinary requests a second and about one purchase a second.
+
+<SixteenWorkers />
+
+Having no free worker is not yet a disaster. The line has to grow first. The site now wants 1,075 workers and has 896, so it can serve only about five requests in six. The sixth stays in line, which adds about 1,900 waiting requests every second. After a minute more than 100,000 are waiting, about eleven seconds of work for the whole site. A page that is answered at that moment joined the line earlier, when it was shorter, and has waited about nine.
+
+In the run shown here the last free worker is gone after about 5 seconds. The average ordinary page takes half a second at second 10 and nine seconds at second 60. One server is a small sample, so other runs differ, but the calculation for all 56 servers gives nearly the same.
+
+Real sites fill up this quickly too. Netflix's engineers wrote that one slow dependency can [use up everything "in seconds on all servers"](https://github.com/Netflix/Hystrix/wiki).
+
+### The processors have less to do than before
+
+A worker that waits for the provider uses no processor time. Only five in six ordinary requests are being served, so the 575 busy cores become about 479, and processor use falls from 64% to 53% while the site becomes unusable. An alarm on busy processors stays silent, and someone who looks at that graph first will conclude that the servers have room.
+
+The number that shows the problem is the count of calls in progress to each dependency. Here it climbs from 5 into the hundreds within seconds, before a single error has been reported.
+
+### More workers move the limit
+
+If waiting costs no processor time, why not have more workers than cores? Many sites do. With four times as many, 3,584, the 575 and the 500 fit easily, and a 10-second provider is survivable.
+
+A provider that never answers is not. The 3,009 spare workers are then gone in 60 seconds instead of six. Some servers avoid tying a worker to each request and keep thousands of waiting requests on one core. Each of those still occupies memory and usually a connection, and both run out as well. A larger supply buys time. The number of waiting requests stays without a limit until somebody sets one.
+
+## An outage that answers is easier to survive
+
+<Check q="Compare two bad evenings. On one, the provider answers every call correctly after 10 seconds. On the other, it refuses every call within 5 ms and no payment succeeds. Which is worse for the page that lists concerts?">
+
+The slow, correct one. Refusals occupy 50 × 0.005 = 0.25 of a worker in total. Correct answers after 10 seconds would occupy 500.
+
+</Check>
+
+Choose "refuses in 5 ms" in the figure. Purchases fail, and every other page is as fast as before.
+
+Programs are often prepared for only one of the two. On 11 October 2024 the photo-editing company Photoroom lost its image services [for about 45 minutes](https://www.photoroom.com/inside-photoroom/post-mortem-photoroom-api-incident-october-11-2024). The cause was a call to an auxiliary internal service that collected monitoring data. The code handled errors from that service. But when the service was slow, nothing cut the call off soon enough, so the workers waited for it and could not take other requests. A limit had been specified before the code was written. Nobody had tested whether it worked.
+
+So the aim for the rest of this lesson is to turn slowness into a quick "no answer". The tool is a <Term id="timeout">timeout</Term>, a limit on how long the caller waits. When it expires, Balcony gives the worker back and shows the buyer the "confirming" page. It may not say that the payment failed. No answer means not knowing (<LessonLink id="failover" />), and a background job finds out later.
+
+## How long is long enough?
+
+Do not assume that somebody has already chosen a limit. The manual of Requests, a popular Python library for calling other services, says: ["If no timeout is specified explicitly, requests do not time out."](https://requests.readthedocs.io/en/latest/user/quickstart/) gRPC, a widely used system for calls between servers, also [sets no limit by default](https://grpc.io/docs/guides/deadlines/). The Node library of the payment company Stripe does have one: [80 seconds](https://github.com/stripe/stripe-node) for each attempt (as of December 2026). If no answer comes, it makes a second attempt by itself, so a silent provider can hold a purchase for about 160 seconds. At 50 purchases a second that allows 8,000 calls in progress, almost nine times all of Balcony's workers.
+
+A limit makes two kinds of mistake. Too short, and it cuts off calls that were about to succeed. Too long, and it lets a silent dependency hold too many workers. Both can be calculated once you have measured how long the call normally takes.
+
+Amazon's teams [start from the first mistake](https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter). They decide what share of good calls they are willing to cut off, for example one in a thousand, and look up the time within which all the others finish. That is the 99.9th <Term id="percentile">percentile</Term> of the measured times.
+
+For Balcony's provider on a normal day, half of all calls finish within 100 ms, 99% within 400 ms and 99.9% within 800 ms. In the figure each dot stands for 100 of a day's 200,000 payment calls. The bar below shows the other side of the choice: how many workers would be held if the provider stopped answering and each call were made once. Drag the limit.
+
+<CutTheTail />
+
+Balcony chooses one second, a little above the 99.9th percentile. That cuts off about 100 good calls a day, each of which becomes a payment to look up. If the provider falls silent, 50 × 1 = 50 workers are held, and 575 + 50 leaves plenty free.
+
+Ten seconds would save those 100 calls and hold ten times as many workers. **A generous limit is generous with workers that other requests need.** In the other direction, 400 ms would cut off 2,000 good calls a day to free 30 workers that nobody is short of.
+
+Switch the limit on in the first figure and run the slow provider again. The purchases do not go any faster. Almost every one now ends on the "confirming" page. The limit protects everybody else.
+
+### Two ways to get it wrong with good data
+
+**The normal day may not include the first call.** One of Amazon's teams had set a limit of about 20 ms, and saw a few timeouts whenever new servers were started. The first call from a new server also has to open a secure connection, and that alone took longer than 20 ms. They raised the limit, and later made servers open the connections before taking traffic.
+
+**The setting may not measure what you think.** The limit in Requests is not a limit on the whole answer. It restarts whenever some data arrives. A provider that sends one byte every half second never reaches a limit of one second, and holds the worker as long as it likes. A limit may also apply to each attempt. A library that tries again by itself turns a limit of one second into two seconds or more.
+
+Two more cautions concern the measured times. If they lie very close together, add some room, because a small slowdown would otherwise cut off a great many calls at once. And one limit cannot suit callers spread over the whole world, such as buyers' phones, because their distances and networks differ too much. Balcony's servers all call the provider from the same place, so their measured times can be used.
+
+<Deeper title="Why not give every payment to a background job?">
+
+The buyer's request would then end at once, and a slow provider could not hold any of the servers' workers. It is a reasonable design, and it moves the problem. The background workers fill up with slow calls instead, so they need the same limit.
+
+It also has a price on good days. Every buyer would see "we are confirming your payment", although the answer is usually there in 100 ms. Balcony keeps the call in the request for the sake of the 99.9% who get their answer at once.
+
+</Deeper>
+
+## Working for someone who has left
+
+One limit on one call does not cover a whole purchase. A purchase makes several calls, and passes through several programs, each written by different people with a limit of its own. Go back to the time before Balcony chose its one second, and suppose that each program has the limit its own authors gave it. Four parties are involved:
+
+- the buyer's browser, which gives up after 5 seconds;
+- the Balcony server, which gives up after 10;
+- the payment company's library, a piece of code that runs inside the server and makes the call, which gives up after 15;
+- the payment provider itself, which tonight needs 12.
+
+<Check q="The browser gives up after 5 seconds. Who benefits from what the server and the library do after that?">
+
+Nobody. The answer has no reader any more, and the worker is not available to anyone else.
+
+</Check>
+
+At 5 seconds Ben sees an error and leaves. His browser has closed its connection, but unless the server is written to check for that, it does not notice. Its worker waits until second 10. The library still holds its connection to the provider. Shortly after second 12 a correct answer arrives, for a request that no longer exists.
+
+This server is one that can abandon a call and give the worker back while the library's connection stays open. In many servers the worker is stuck until the library returns, whatever limit was set further out. There the limit has to reach the innermost call to have any effect.
+
+Each limit looks reasonable by itself. The fault is that each party starts its own clock and decides alone. The remedy is to decide once, at the top, by when the whole job must be finished. That moment is its <Term id="deadline">deadline</Term>. Every party tells the next one how much time is left.
+
+Google's book on running large systems [gives an example](https://sre.google/sre-book/addressing-cascading-failures/). A request arrives with 30 seconds to go. The first server works on it for 7 seconds and then calls a second one. It passes on 23 seconds, not a fresh 30.
+
+The figure shows Ben's purchase, first with separate limits. Then choose "One deadline of 5 s". The server passes on the 4.6 seconds that are left, and all the hatched time, which was spent for nobody, disappears.
+
+<StillWorking />
+
+What travels is the time that remains, and not "until 19:04:05". The clocks of two machines may disagree, and a length of time can be measured on each of them alone (<LessonLink id="failover" />). gRPC, for example, [converts a deadline into the time left](https://grpc.io/docs/guides/deadlines/) before it sends it on.
+
+A caller that gives up early can also send word down the chain that the work is no longer wanted, and Google's book advises passing such a cancellation through the whole chain. But the message can get lost on the way. The deadline has already arrived with the request.
+
+The deadline and the limit from the last section answer different questions. The limit of 1 second comes from the provider: after that time an answer is unlikely to come soon. The deadline of 5 seconds comes from Ben: after that time an answer is of no use. **Each call waits for whichever is shorter, its own limit or the time remaining.** With 4.6 seconds left, the payment call gets 1 second (the third setting in the figure). If the earlier steps have been slow and 0.4 seconds are left, it gets 0.4.
+
+A server should also look at the remaining time before it starts anything expensive. Google describes a request with a 10-second deadline that spends 11 seconds in the line. By the time a worker picks it up, there is nothing left to do for it except to drop it. A server without that check does the full work. When the line is long everywhere, it can be busy with nothing but work of this kind, which <LessonLink id="retry-storms" /> takes further.
+
+### The deadline ends at Balcony's door
+
+The payment provider belongs to another company and may never see the deadline. In the figure its bar runs on past second 12 whatever Balcony does. It may still complete the payment.
+
+So a purchase that reaches its deadline is not cancelled. It is in the state that <LessonLink id="workflows" /> calls `authorizing`: asked for, answer not known. A background job asks again with the same key, which cannot charge Ben twice (<LessonLink id="idempotency" />). The server should finish slightly before Ben's browser gives up, for example after 4.8 seconds, so that he reads "we are confirming your payment" and not an error. That sentence is true whatever the provider does. (The figure leaves out the small margin.)
+
+## Give the slow part its own workers
+
+A time limit decides how long one call may hold a worker. It does not decide how many calls may do so at once. If a sale brings 500 purchases a second instead of 50, a 1-second limit allows 500 held workers, as many as the slow provider wanted at the start, and the site is full again. And some calls need a long limit because the work itself is slow, for example a fraud check that normally takes several seconds.
+
+So set a second limit, on the number. Balcony reserves 2 of each server's 16 workers for purchases, 112 across the site, and purchases may use no others. The other 14 have 10.3 workers' worth of ordinary requests to do. They are 73% busy, and nothing the provider does can change that. If both purchase workers are taken, the next buyer is told at once that payments are delayed and that the seat is still held.
+
+Such a reserved share is called a <Term id="bulkhead">bulkhead</Term>, after the walls that divide a ship's hull so that a leak floods one compartment and not the ship. Netflix's library Hystrix kept a small pool for each dependency, and [tens of billions of calls a day](https://github.com/Netflix/Hystrix/wiki) passed through such pools.
+
+You can see it in the first figure: let the provider never answer, and reserve the two workers. Purchases stop. The other pages do not notice.
+
+The price is the one that <LessonLink id="load-balancing" /> gave for separate lines: a worker can stand idle on one side while somebody waits on the other. With two workers, about 4 in 1,000 purchases of a popular sale find both taken by chance, even when the provider is fast. A third would nearly end that, and would leave 13 workers for the ordinary requests, which would then be 79% busy.
+
+### Stop calling for a while
+
+Even with the limit, every purchase waits a full second for an answer that is not going to come. A caller can save that second too. After a certain number of failures it stops calling the dependency, and every request gets "no answer" immediately. After a pause it lets one call through to see whether the dependency has recovered. This rule is a <Term id="circuit-breaker">circuit breaker</Term>. It also spares a dependency that is overloaded, which may need the pause to recover (<LessonLink id="retry-storms" />).
+
+Opinions differ on it. Many libraries include one, and Shopify's, for example, [switches it on by default](https://github.com/Shopify/semian). Amazon's article is wary. A system with a breaker has two ways of behaving, and the second is rarely used and [hard to test](https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter). It can also lengthen the recovery, since calls are still refused after the dependency is well again, until the next trial call succeeds. The article's author adds elsewhere that breakers [turn partial failures into complete ones](https://brooker.co.za/blog/2022/02/16/circuit-breakers.html). If one of the dependency's twenty machines fails, a breaker that counts failures for the whole dependency may stop the calls to the other nineteen as well. None of these sources measures which view is right in general.
+
+The three tools are not equally urgent. A time limit is needed on every call that leaves the program. A separate pool is worth its idle workers when a dependency serves only some of the requests. A breaker can usually wait until the other two are in place, though that order is a judgement and not a measured result. It earns its extra way of behaving when failures last long, or when the dependency needs relief to recover.
+
+## A page can answer with less
+
+For some calls there is a better reply than "no answer": leave the part out.
+
+Look at the event page for Friday at Varley Hall. It takes its seats and prices from the orders database, its description from a separate store of event texts, a row called "Popular near you" from the search index, and reviews of the hall from an outside company. If the page waits for all of them, it is as slow as the slowest one, and it fails whenever any one of them fails. But hardly anyone came to read the reviews.
+
+So each part gets a limit and a rule for what happens when it expires. "Popular near you" gets 100 ms, and then the page goes out without it. The description can be an older copy that the server kept. Answering with less in this way is called <Term id="graceful-degradation">graceful degradation</Term>.
+
+<MissingParts />
+
+One part has no substitute. A buyer who is shown a guessed price or an old seat map is not being served a reduced page. They are being told something false. For seats and prices the honest reply is that they cannot be shown at the moment.
+
+<LessonLink id="cdn" /> divided this page by how old each part may be. Here the question is whether a part may be missing, and it cannot be answered from the code. Somebody has to decide that a sale without reviews is better than no sale, and it should be decided before the evening on which it matters (<LessonLink id="requirements" />).
+
+Test the reduced page on purpose, by making each dependency slow. Photoroom had specified its limit and never tried it.
+
+## When a single limit is enough
+
+Not every program needs all of this. A report that one worker prepares overnight can wait several minutes for an answer, since nobody stands behind it. It still needs some limit, or a silent dependency stops it for ever. And a program whose every request needs the same dependency gains little from separate pools: when that dependency is slow, there is nothing else to protect.
+
+<Deeper title="When only one call in twenty hangs">
+
+The payment provider in this lesson was slow for everybody. Often only some calls hang, for example those that need one broken machine. The average then misleads.
+
+Google's book works through a case. A service has 1,000 workers and gets 1,000 requests a second that take 100 ms each, so 100 workers are busy. Now 5% of the requests hang until a limit of 100 seconds. Those 50 a second would need 50 × 100 = 5,000 workers. The healthy 950 a second need another 95. There are 1,000 workers for a demand of 5,095, so [only 19.6% of requests can be served](https://sre.google/sre-book/addressing-cascading-failures/). One request in twenty was affected, and four in five fail. The average time would be about 5 seconds, although no request takes 5 seconds: most take a tenth of a second and a few take 100.
+
+The remedies are the same: a limit near the normal time, and a cap on how many workers one troubled part may hold. To notice it, look at the distribution of times, where the hanging calls form a separate group far from the rest.
+
+</Deeper>
+
+<Note kind="key">
+
+A request that waits still holds a worker, so slowness spreads to everything that shares the workers. Limit how long each call may wait, using measured times. Give the whole job one deadline and pass on what is left of it. Limit how many workers one dependency can hold. Decide in advance which parts of the answer may be missing.
+
+</Note>
+
+Back to the slow provider. The limit is one second, the listing page takes 50 ms again, and purchases end on the "confirming" page.
+
+Ben does not have his ticket yet. The purchase has a key that makes it safe to ask again, so Balcony asks again. In the same second it does so for the 49 other purchases that were cut off, and the provider, already too slow for one call each, now gets two. <LessonLink id="retry-storms">The next lesson</LessonLink> shows where that leads.
+
+<Sources items={[
+  { title: 'Addressing Cascading Failures', by: 'Mike Ulrich, Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/addressing-cascading-failures/', note: 'Deadlines and how to pass them on, the case with 5% of requests hanging, and much on how failures spread.' },
+  { title: 'Timeouts, retries, and backoff with jitter', by: 'Marc Brooker, Amazon', year: 2019, url: 'https://builder.aws.com/content/3EumjoZascWd1oZiEgL8ORlv3qE/timeouts-retries-and-backoff-with-jitter', note: 'Choosing a limit from a percentile, the 20 ms case, and doubts about circuit breakers.' },
+  { title: 'Will circuit breakers solve my problems?', by: 'Marc Brooker', year: 2022, url: 'https://brooker.co.za/blog/2022/02/16/circuit-breakers.html', note: 'Why a breaker can make a partial failure complete.' },
+  { title: 'Post-mortem: Photoroom API incident, October 11, 2024', by: 'Photoroom', year: 2024, url: 'https://www.photoroom.com/inside-photoroom/post-mortem-photoroom-api-incident-october-11-2024', note: 'A short, frank account of an unimportant dependency that stopped everything.' },
+  { title: 'Hystrix wiki', by: 'Netflix', url: 'https://github.com/Netflix/Hystrix/wiki', note: 'The library that made separate pools and circuit breakers widely known. Netflix no longer develops it.' },
+  { title: 'Semian', by: 'Shopify', url: 'https://github.com/Shopify/semian', note: 'Its manual explains why slow is worse than down, and how to size a pool.' },
+  { title: 'Deadlines', by: 'gRPC documentation', url: 'https://grpc.io/docs/guides/deadlines/', note: 'How one system passes the remaining time from server to server.' },
+  { title: 'Quickstart: Timeouts', by: 'Requests documentation', url: 'https://requests.readthedocs.io/en/latest/user/quickstart/', note: 'What the limit in a popular library measures, and that it is off by default.' },
+  { title: 'stripe-node', by: 'Stripe', url: 'https://github.com/stripe/stripe-node', note: 'The defaults of 80 seconds and one repeated attempt, in the table of settings. They may change between versions.' },
+]} />

@@ -1,7 +1,7 @@
 export default {
   "deadline": {
     "term": "Deadline",
-    "def": "The moment by which a whole job must be finished. Each layer is told how much time remains, instead of applying its own limit."
+    "def": "The moment by which a whole job must be finished. Each program involved is told how much time remains, instead of applying only its own limit."
   },
   "bulkhead": {
     "term": "Separate pool (bulkhead)",
