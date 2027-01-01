@@ -1,0 +1,286 @@
+import { AgentDraft } from './figures/AgentDraft'
+import { WhichBlocksMove } from './figures/WhichBlocksMove'
+import { StopAnywhere } from './figures/StopAnywhere'
+import { TwoDevices } from './figures/TwoDevices'
+import { LoseDisks } from './figures/LoseDisks'
+import { TwoOrders } from './figures/TwoOrders'
+
+A laptop shows a green tick beside `season-plan.pptx`. An hour later its owner opens the same file on her phone. The name is right, and so are the size and the date. The file will not open, because the service has no contents to send. The laptop's lid was closed partway through the upload, after the service had already written down that a new version existed.
+
+If the laptop is opened again, the upload can finish. If it was dropped into a river on the way home, the service will list that file for as long as it exists and never be able to produce it.
+
+This is a service that keeps people's files and makes them appear on all their devices. It has little in common with selling seats, but it can fail in familiar ways: work that stops halfway, two people changing one thing, copies that are lost together. What follows is a full design, starting from a draft with a flaw in it. (The service is invented and its numbers are illustrative. Facts about real systems were last checked on 31 December 2026.)
+
+## Two kinds of data with opposite needs
+
+People should be able to store any file, up to many gigabytes, and find the same contents on each of their devices within seconds while they are online. They should be able to work without a network, and to share a folder. Two promises must hold whatever goes wrong:
+
+- **Readable.** Every version the service lists can be read back in full, for as long as it is listed.
+- **No silent loss.** No edit disappears from the current files without its author seeing it.
+
+Another device may be late to hear of a change. Two people typing into one document at the same moment, and searching inside files, are left out.
+
+Next, the size. Ten million people store 50 GB each, which is 500 PB (a petabyte is a million gigabytes). If the average file is 2 MB, that makes 250 billion files. Each person saves 20 changes a day, so about 2,300 changes arrive every second on average. If the busiest times bring five times as many, that is 11,600.
+
+Those numbers describe two different things:
+
+| | The contents | The list of files |
+|---|---|---|
+| What it is | the bytes inside the files | for each version: its folder, name, size, date, and where its bytes are |
+| Size | 500 PB | about 50 TB for the current versions, at 200 bytes an entry |
+| Changes | written once, then only read or deleted | 11,600 times a second at peak |
+| What it needs | cheap space that does not lose anything | exact, all-or-nothing updates |
+
+The contents are ten thousand times larger, and nobody ever asks a database question about the middle of a photograph. In a database they would make every copy and every restore enormous and bring nothing in return. They belong in <Term id="object-storage">object storage</Term>, where the posters went in <LessonLink id="stateless-servers" />.
+
+The list of files does belong in a database, and at this size in a divided one (<LessonLink id="sharding" />). The <Term id="shard-key">shard key</Term> is one person's whole private collection, or one shared folder with everything inside it, because whatever must change together usually lies inside one of these. From here on, "folder" means such a unit.
+
+Dropbox made the same separation. A [description from 2014](https://dropbox.tech/infrastructure/streaming-file-synchronization) has one set of servers for users, folders and file versions, and another that stores pieces of contents with "no knowledge of users/files/how those blocks fit together".
+
+The separation has a price: one save now has to write to two systems. The file that would not open was a save that reached only one of them.
+
+### A draft
+
+Here is a design for the save, of the kind an agent might propose (constructed for this lesson):
+
+1. The device sends the file's name, its size and a list of its pieces to the server.
+2. The server records the new version and notifies the other devices.
+3. The device uploads the pieces to object storage in the background, so that saving feels instant.
+4. A lock service holds a lock on each file while it is open, to prevent conflicts.
+5. Object storage keeps three copies of every piece.
+
+<AgentDraft />
+
+Every line has a reason, and the first three run in an order that seems natural. One decision will be reversed, one removed, and one kept only in part. To see why, we need to look at the pieces first.
+
+## Name each piece by what is in it
+
+Sending a whole file for every change is wasteful, and a large upload that breaks off near the end should not have to start again. So a file is cut into <Term id="file-block">blocks</Term>. Dropbox's were 4 MB each, with a shorter one at the end. `season-plan.pptx` has 18 MB, which makes four blocks of 4 MB and one of 2 MB.
+
+Each block needs a name. It could be "block 3 of season-plan.pptx", but then the name would say nothing about which version of block 3 is meant. The better choice is to calculate the name from the bytes. A hash function turns any amount of data into a short fingerprint. With the one Dropbox used, SHA-256, the same bytes always give the same fingerprint, and nobody has ever found two different inputs that share one. Naming data in this way is called <Term id="content-addressing">content addressing</Term>.
+
+A version of a file is now a short list of block names, in order.
+
+- **Blocks are never overwritten.** An edited block has different bytes, so it has a different name and is stored beside the old one. Old versions stay whole, since the names in their lists still lead to the same bytes.
+- **The device sends only what is missing.** It gives the server the list of names, and the server answers which ones it does not have.
+- **An interrupted upload resumes by asking the same question again.** The blocks that arrived are no longer missing. Sending one twice does no harm, because it is stored under the same name with the same contents. The operation is <Term id="idempotent">idempotent</Term> without anyone having arranged it.
+- **Damage can be detected.** Whoever reads a block can calculate its name again and compare.
+
+The figure cuts the file and names its blocks. Choose an edit, move it along the file, and see how much has to be sent.
+
+<WhichBlocksMove />
+
+Changing a few bytes in place usually costs one block, 4 MB in place of 18, or two if the edit lies across a cut. Inserting near the beginning costs everything, because all later bytes move along and fall differently between the cuts. Some systems cut at places chosen from the contents, such as after a certain pattern of bytes, so that the cuts move along with the data. That repairs the insertion case, at the price of blocks of uneven size and more calculation.
+
+How much is gained depends on the files. A file compressed as one stream, such as a `.tar.gz` archive, can change everywhere after the point of a small edit, and then no way of cutting helps. A `.pptx` is a package whose parts are [compressed one by one](https://en.wikipedia.org/wiki/ZIP_(file_format)). After a small edit most parts are the same as before, though they may have moved. Fixed cuts handle that badly, and cuts chosen from the contents handle it well.
+
+One more consequence follows. If two people store the same video, its blocks have the same names and need to be kept only once. This is <Term id="deduplication">deduplication</Term>. It saves space and can give away a secret: if the service says "I already have that block" when only a stranger has stored it, you have learned that somebody owns the file. In 2011 researchers showed worse. Against services that took a correct hash as proof of possession, [knowing the hash was enough to download the file](https://eprint.iacr.org/2011/207). So the question "which are missing?" is answered only from the blocks that this person may already read (<LessonLink id="login-permissions" />). A video that a stranger has already stored is then uploaded again in full, and storage still keeps it once. The space is saved and the sending is not.
+
+## Bytes first, then the name
+
+Follow the draft through a bad moment. The laptop sends the list of blocks. The server records version 8 of `season-plan.pptx` and tells the phone. The laptop has uploaded two blocks of five when its lid closes. From then on the service lists a version it cannot deliver, and the first promise is broken. If the laptop never comes back, it stays broken.
+
+A transaction would prevent this if the version and the blocks were in one database. They are in two systems, which cannot share one (the two-writes problem of <LessonLink id="event-logs" />). So one of the two is written first, and a crash can always fall in between. The choice that remains is which half-finished state to have.
+
+<Check q="A crash will sometimes fall between storing the bytes and recording the name. Which leftover would you rather have?">
+
+Bytes that nothing names. They waste some space and can be removed later. A name without bytes is a file that the user can see and cannot open.
+
+</Check>
+
+The save is therefore turned around: first the blocks, then the version. Writing the version is one database transaction, and its commit is the moment at which the save becomes true. Before it, every device sees version 7, complete. After it, every device can have version 8, complete.
+
+Both orders are below, for a save that changed all five blocks. Drag the handle to choose when the laptop dies.
+
+<StopAnywhere />
+
+**Write the thing that is referred to before the reference to it.** The same rule applies outside file storage. A web page is published after the images it shows have been uploaded. An email with a link to an order is sent after the order has been committed. Every crash then leaves something unused, and never a reference that leads nowhere.
+
+### The server checks
+
+It is not enough to ask every device to follow this order. Devices crash, old versions of the program stay installed for years, and some clients are written by strangers. The promise is made by the service, so the service has to check it.
+
+Dropbox's protocol does this in the plainest way. The device tries to commit at once, sending the list of names. If any of the blocks is absent, or this person has no right to it, the server refuses and answers ["need blocks"](https://dropbox.tech/infrastructure/streaming-file-synchronization), with the names of those blocks. The device uploads them and tries again. The same message serves a first upload, an edit of one block and a resumed upload. A version gets into the list only when all its blocks are there and its author may use them. Without the second condition, somebody who knew the names of a stranger's blocks could list them in a file of their own and then download it.
+
+The bytes need not pass through your servers on their way. The server checks once that this person may write to this folder, and then hands out a <Term id="upload-permission">short-lived upload permission</Term>, good for these blocks and for a few minutes. Amazon's storage offers this as a [presigned URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/PresignedUrlUploadObject.html). The device then sends the blocks straight to storage. At the commit, the server still looks for itself whether they arrived. And the storage has to calculate each block's name again on arrival, or a faulty device could store the wrong bytes under a right name.
+
+### What the safe order costs
+
+Saving no longer feels instant. An 18 MB file takes nine seconds at 2 MB a second, and until the commit the file is safe only on the laptop. The interface has to say "uploading" for those nine seconds. A green tick that appears earlier is a false statement, and the one in the opening was exactly that.
+
+Interrupted uploads also leave blocks that no version uses, and something has to clear them away. That cleaner is the most dangerous program in the system, because deleting is its job.
+
+<Deeper title="How a cleaner can delete a block that is needed">
+
+The cleaner looks for blocks that no version names. A block uploaded a moment ago is in that position too, since its version has not been committed yet. So the cleaner leaves recent blocks alone, for a day perhaps.
+
+That is not enough, because of deduplication. Suppose an unused block has been lying there for a year. Today a device is about to save a file that contains the same bytes. It asks which blocks are missing and is told that this one is already stored. The cleaner deletes it. Then the device commits, and the version names a block that is gone.
+
+So the server reserves every block that it reports as present, and accepts the commit only while the reservation holds. That leaves one gap: the cleaner could look, find no reservation, and delete just after one was made. To close it, looking and deciding must be a single step in the database that keeps the records of blocks and reservations: remove this block's record only if no version names it and nothing reserves it. If the reservation came first, the record stays. If the removal came first, the server answers "missing" from then on, and the device sends the block.
+
+The bytes are erased only after the record is gone. A new upload of the same block is stored in a fresh place, so the late erasure cannot hit it.
+
+</Deeper>
+
+<Deeper title="Downloading before the save is complete">
+
+"Bytes first" does not mean that the phone must wait for the last byte before it receives the first. In 2014 Dropbox began to let other devices fetch the blocks of a large new file while it was still being uploaded. In [its own test](https://dropbox.tech/infrastructure/streaming-file-synchronization), a 100 MB file reached the second machine in 64 seconds where it had taken 89.
+
+The order of the promise stays the same. The blocks fetched early are not shown as a file until the version has been committed.
+
+</Deeper>
+
+## Notify, then fetch from a position
+
+Version 8 is committed. How does the phone find out?
+
+Each folder has a journal: a list of changes that only grows at its end, as in <LessonLink id="event-logs" />. Every save adds one entry, and two numbers in it must be kept apart.
+
+- The **position** counts entries in the folder. It goes up with every change to any file. The phone remembers the last position it has applied, and uses it to ask for what is new.
+- The **file version** counts changes to one file. It goes up only when that file changes. It will be needed when two edits meet.
+
+When an entry is added, the server sends a notice to the devices that are connected. The notice says only that something has changed. The phone then asks for everything after its own <Term id="log-position">position</Term>, receives the new entries, fetches the blocks it lacks, and moves its position forward.
+
+Because the notice carries no facts, losing it costs nothing but time. The next notice, or the next routine check, makes the phone ask the same question, and the answer covers everything it missed. A notice that arrives twice leads to an empty answer. And a phone that was off for a month needs no special treatment: its position is older, and the answer is longer.
+
+In [Dropbox's 2014 design](https://dropbox.tech/infrastructure/streaming-file-synchronization), an idle device kept a connection open to a separate notification server, so that a notice could reach it at once.
+
+## Two devices, one file, no network
+
+On Friday the owner boards a train. Laptop and phone both have version 7 of `season-plan.pptx`, and neither has a connection. On the laptop she rewrites the second section. In the evening, on the phone, she corrects a date in the fourth. Neither device has done anything wrong, and neither can know of the other. There are now two true successors of version 7.
+
+Then both connect. The laptop is first, and its version 8 is committed. Now the phone arrives.
+
+<Check q="What does the phone have to tell the service, so that the service can see that somebody else has changed the file?">
+
+The version its edit started from: 7. The file is now at 8, so there is an edit that the phone did not know about. How many other files in the folder have changed does not matter.
+
+</Check>
+
+So every commit says which version it is based on, and the server accepts it only if that is still the current one. This is the <Term id="conditional-update">conditional update</Term> of <LessonLink id="concurrency" />, with hours between the reading and the writing in place of milliseconds. A refusal here is information. It is how the service learns that there are two edits.
+
+### What to do with the second edit
+
+There are three answers. The figure lets you try the first two on the same day's events, and the draft's lock as well. It begins just before the phone returns. The strip in the middle is the folder's journal, and the squares are the five blocks of the file. The colour shows who edited a block. Someone has also changed another file, `budget.xlsx`, to show that the position can move without causing a conflict. (Each edit is shown as changing one block, to keep the drawing readable.)
+
+<TwoDevices />
+
+**The last arrival wins.** The phone's file becomes version 9. It was made from version 7, so the laptop's section is not in it. This is <Term id="last-write-wins">last write wins</Term>, and for a person's documents it is a bad rule. The laptop reports that all is in order, then receives version 9 and replaces its own good copy. Nobody is told. The laptop's version is still in the history, because blocks are only added. But its author has no reason to look there, and old versions are usually deleted after a time.
+
+**Keep both.** The server refuses to put the phone's edit on top of version 8. The phone then saves it as a second file beside the first, a <Term id="conflicted-copy">conflicted copy</Term>. Dropbox puts [the editor's name, the words "conflicted copy" and the date](https://help.dropbox.com/organize/conflicted-copy) into the file name. People find these files annoying, and somebody has to open both and combine them by hand. It is still the right rule here, because it meets the second promise: both edits are in the folder, where their author will see them.
+
+**Merge.** If a program understands the contents it can sometimes combine the edits, as programmers' tools do with lines of text. A file service sees only bytes. It cannot know that a changed date and a rewritten section fit together.
+
+### Why the lock does not help
+
+The draft had a lock service to prevent all this. A laptop on a train cannot ask for a lock. Either the program forbids the edit, and working offline is gone, or it lets the edit happen without the lock, and the conflict is back. The last two rules in the figure are these two cases. A device that took the lock and then ran out of battery makes things worse, because nobody else can edit until someone decides that it is not coming back.
+
+The lock cannot supply the thing it was added for, so it is removed. A visible note, "open on another device", is still a kindness in a shared folder. It is allowed to be wrong, and nothing depends on it.
+
+### A move can be half-done
+
+Renaming a file or moving it to another folder is a change too, and it can stop halfway like any other. Dropbox's first sync program recorded a move as two entries, a deletion in the old place and an addition in the new one. If a network fault let the first through and not the second, [the file vanished](https://dropbox.tech/infrastructure/rewriting-the-heart-of-our-sync-engine) from the server and from the other devices, although its owner had only moved it. When Dropbox rewrote the program, it gave every file a permanent identity of its own, so that a move became one change to one entry. As with the save, one change needs one commit.
+
+## Keeping a block for decades
+
+So far "store the block" has been a single step, done by object storage. Most teams should buy that step and never build it. The promise of decades rests on it, though, so here is what happens inside.
+
+On the scale of this service, disks fail all the time. Backblaze, a storage company that publishes its records, counted [1.36% of its drives failing in 2025](https://www.backblaze.com/blog/backblaze-drive-stats-for-2025/). Our 500 PB will need tens of thousands of drives, so one or two die every day. Each block must survive that, and the drive must be replaced and refilled before others with the same data fail.
+
+### Spread pieces in place of copies
+
+The draft keeps three copies, on three disks in different machines. Any two can be lost. For 500 PB of files it takes 1,500 PB of space, or about 58,000 drives of 26 TB.
+
+There is a way to survive more losses with less space. Take ten pieces of data, and calculate four extra ones from them. The calculation is arranged so that *any* ten of the fourteen are enough to work out the rest. Put the fourteen on fourteen different disks, and any four may die. The space is 14/10 of the data, 700 PB, on about 27,000 drives. This is <Term id="erasure-coding">erasure coding</Term>.
+
+The figure stores the same ten blocks in both ways. On the left, each block is on three disks. On the right, each block is one of the ten pieces, on a single disk, and four more disks hold the calculated ones. Repair the failed disk on each side and compare how many others are read. Then start again and keep failing disks until something is lost.
+
+<LoseDisks />
+
+The price is paid when something is lost. To replace a lost copy, you read one other copy. To replace a lost piece, you read ten others, each of the same size. In a data warehouse at Facebook that used ten plus four, rebuilding lost pieces moved [more than 180 TB a day](https://www.usenix.org/system/files/conference/hotstorage13/hotstorage13-rashmi.pdf) between the racks of machines, on a typical day in February 2013. In 98% of the cases where something was missing, it was a single piece out of the fourteen, so the usual repair read ten pieces to restore one.
+
+Reading ten disks matters because disks have become large without becoming quick. A hard drive still manages [about 120 reads or writes at random places per second](https://www.allthingsdistributed.com/2023/07/building-and-operating-a-pretty-big-storage-system.html), roughly as in 2006. The capacity behind those 120 has grown many times over. So a drive can be half empty and still be unable to take more work, because its 120 operations a second are used up. A repair that reads ten disks spends those operations on all ten.
+
+That suggests using both methods. A new file is small in total and likely to be read soon, by the owner's other devices above all. Three copies give three disks to read from. A coded block is normally read from the one disk that holds it, so that disk has to serve every request, and if it has failed, a read needs ten others. An old file is mostly left alone and should take little space. Dropbox's storage system [copies recent blocks and codes them later](https://dropbox.tech/infrastructure/inside-the-magic-pocket). It first gathers them into containers of 1 GB, since managing the pieces of every 4 MB block separately would be far too much bookkeeping.
+
+Where the disks stand matters too. Three copies in three buildings survive the loss of one building. Fourteen pieces in one building do not, and protection against that takes more space. Facebook's store for older photos and videos used this same ten-plus-four scheme and added a further copy or a further calculated piece in other buildings. In total it kept [2.8 or 2.1 bytes for each byte of data](https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-muralidhar.pdf), where the older store had kept 3.6. By 2014 it held 65 PB and took 53 PB less space than the same data would have taken before. So the 700 PB above is the cost before any protection across buildings.
+
+<Deeper title="How can any ten of fourteen be enough?">
+
+Two points determine a straight line. In the same way, ten points determine a curve described by a polynomial of degree nine.
+
+Take ten numbers from the data, and lay the one such curve through them, at positions 1 to 10. Then read off its height at positions 11 to 14. Those four heights are the extra pieces. Now there are fourteen points on one curve, and any ten of them determine it. From the curve, the missing heights can be read off again.
+
+Real systems do this for every few bits, with a kind of arithmetic on a finite set of numbers, so that nothing is ever rounded. The idea is that of Irving Reed and Gustave Solomon, from 1960.
+
+</Deeper>
+
+### Damage that no one reports
+
+A disk that dies is easy to notice. A disk can also return wrong bytes and report success. In a study of [1.53 million drives over 41 months](https://www.usenix.org/legacy/event/fast08/tech/full_papers/bairavasundaram/bairavasundaram_html/index.html), published in 2008, more than 400,000 blocks did not match their checksum, a short number calculated from the bytes when they were written and stored with them. Among the cheaper kind of drive, 0.86% were affected. Eight percent of the damaged blocks were discovered only while another disk was being rebuilt, when the spare copies are already fewer. (The drives are old, and today's rates will differ. That it happens has not changed.)
+
+A spare copy that is damaged protects nothing, and nobody knows until it is needed. So storage systems read everything back on a schedule, compare it with its checksum and repair what does not match. This is <Term id="scrubbing">scrubbing</Term>. Dropbox goes over each disk [about every one to two weeks](https://dropbox.tech/infrastructure/pocket-watch). In 2016, all its checks together made up more than half of the work of its storage disks and databases.
+
+### What the calculation leaves out
+
+With a few assumptions, the safety of both schemes can be worked out. Suppose each disk has a 1% chance of dying before it can be replaced, whatever happens to the others. That is far too pessimistic, and it makes the numbers easy to read. Then the chance of losing any of ten blocks' worth of data is 1 in 100,000 with three copies, and about 1 in 5 million with ten plus four. The coded data is fifty times safer in less than half the space.
+
+With realistic failure rates the results become absurd. Dropbox calculated 27 nines: a given block is safe with a probability of 99.999…%, with 27 nines in all. The engineer who reported it asked at once whether to trust the model, and answered ["Of course not."](https://dropbox.tech/infrastructure/pocket-watch)
+
+The words "whatever happens to the others" are the weak point. The calculation covers disks that die independently. A fire, a bad batch of drives or a faulty release takes many at once (<LessonLink id="redundancy" />). And it says nothing at all about data that is deleted by mistake, because every copy and every coded piece of it is deleted correctly.
+
+That is how people really have lost files. In April 2014 Jan Čurn used Dropbox's Selective Sync, which removes chosen folders from one computer and is supposed to leave them in the service. By his account, a fault in the desktop program [deleted 8,343 of his files from the service as well](https://www.itpro.com/cloud/cloud-storage/363163/dropbox-bug-deletes-8000-photos-belonging-to-one-user). He noticed two months later. Deleted files were kept for 30 days, and 1,463 could be brought back. That October Dropbox confirmed that [some older versions of its program](https://www.engadget.com/2014/10/13/dropbox-selective-sync-bug/) had deleted files of people who used the feature. No disk had failed in any of this. To the storage, it was a valid request.
+
+Against such losses the only protection is time. Deletions wait before they become final (<Term id="soft-delete">delayed deletion</Term>), and somebody is told about unusual ones. Inside Dropbox's storage a deleted container first goes to a "trash" area. A separate program checks that every block in it was really meant to go, and then it [stays another day](https://dropbox.tech/infrastructure/pocket-watch), in case that program has a fault of its own.
+
+So there are three protections against three kinds of loss. Spreading covers disks that die, checking covers disks that lie, and slow deletion covers mistakes. None can stand in for another.
+
+## The design, with one order reversed
+
+A device asks to save. The server checks its permission and says which blocks are missing. The device sends those directly to storage. The server confirms that they are there and that this person may use them, and commits the new version on the condition that the file is still at the version the edit was based on. Then it sends a notice, and the other devices fetch everything after their position. Underneath, new blocks are kept as copies and older ones as coded pieces, all of them read back every week or two.
+
+<TwoOrders />
+
+Only the lock service is gone. Sending the bytes first keeps the first promise. The version check at step 2 keeps the second, which the lock was meant to do.
+
+Some things can still go wrong:
+
+- **The owner deletes a folder by mistake,** and every device faithfully deletes it. Only the waiting period helps, and after it the files are gone.
+- **Somebody steals a login.** To the service, the thief is the owner (<LessonLink id="security" />).
+- **A folder is shared by thousands of people.** Its journal is one sequence, which cannot be divided, so it becomes a <Term id="hot-key">hot key</Term>.
+
+**Other needs would change the answer.** If people must write in one document together, conflicts arise every second, and the program has to merge inside the document. If the service is small, one ordinary database and bought object storage are enough, and everything in the section on decades is somebody else's work.
+
+**The list of files could even live in object storage.** Stores such as Amazon's now accept a write [on the condition that the name is unused, or that the object has not changed](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). If two writers compete, the second is refused with an error. That is the conditional commit of this lesson, with no database. It suits systems that commit large changes now and then. For thousands of small commits a second, with questions to answer about them, a database remains the better place.
+
+### The five questions, asked of this design
+
+Of the five from <LessonLink id="requirements" />, four had something to say here.
+
+- **Which copy is the truth?** The committed journal. But a device that has been offline may hold an edit that is nowhere else, and it must not be thrown away.
+- **What if it stops halfway?** It leaves blocks that nobody names. That was chosen.
+- **What else goes down with it?** Copies and coded pieces all obey the same programs. One fault in the cleaner can reach every one of them.
+- **Do we need this yet?** The order of writes and the version check, from the first day, since neither costs much. A storage system of your own, almost never.
+
+<Note kind="key">
+
+When a save spans two systems, decide which half-finished state you can live with, and let one commit be the moment the save becomes true. When two devices have both changed a file, neither is wrong. Find out by comparing versions, and keep both.
+
+</Note>
+
+In this design, every change has few readers: the owner's other devices, or the members of a shared folder. Telling them is hardly any work, and nobody has asked when to do it. The next system has the same step and a very different number. One person posts a photo, and twenty million people should see it. <LessonLink id="design-feed">The next lesson</LessonLink> asks whether to do that work when she posts or when they look.
+
+<Sources items={[
+  { title: 'Streaming File Synchronization', by: 'Nipunn Koorapati, Dropbox', year: 2014, url: 'https://dropbox.tech/infrastructure/streaming-file-synchronization', note: 'Blocks named by hash, the journal, “need blocks” and positions, with diagrams. The best short account of a real design.' },
+  { title: 'Rewriting the heart of our sync engine', by: 'Sujay Jayakar, Dropbox', year: 2020, url: 'https://dropbox.tech/infrastructure/rewriting-the-heart-of-our-sync-engine', note: 'Why moves and shared folders are harder than they look.' },
+  { title: 'Inside the Magic Pocket', by: 'James Cowling, Dropbox', year: 2016, url: 'https://dropbox.tech/infrastructure/inside-the-magic-pocket', note: 'The storage below the blocks: containers, copies first and coding later. The exact code is not published.' },
+  { title: 'Pocket watch: Verifying exabytes of data', by: 'James Cowling, Dropbox', year: 2016, url: 'https://dropbox.tech/infrastructure/pocket-watch', note: 'The 27 nines, why not to rely on them, and the programs that check everything else.' },
+  { title: 'Building and operating a pretty big storage system called S3', by: 'Andy Warfield', year: 2023, url: 'https://www.allthingsdistributed.com/2023/07/building-and-operating-a-pretty-big-storage-system.html', note: 'What slow, enormous disks do to a design. Long and very readable.' },
+  { title: 'f4: Facebook’s Warm BLOB Storage System', by: 'Muralidhar et al.', year: 2014, url: 'https://www.usenix.org/system/files/conference/osdi14/osdi14-paper-muralidhar.pdf', note: 'Ten plus four in use for older photos and videos, and what protection across buildings adds.' },
+  { title: 'A Solution to the Network Challenges of Data Recovery in Erasure-coded Distributed Storage Systems', by: 'Rashmi et al.', year: 2013, url: 'https://www.usenix.org/system/files/conference/hotstorage13/hotstorage13-rashmi.pdf', note: 'Measurements of what repairs cost in Facebook’s data warehouse.' },
+  { title: 'An Analysis of Data Corruption in the Storage Stack', by: 'Bairavasundaram et al.', year: 2008, url: 'https://www.usenix.org/legacy/event/fast08/tech/full_papers/bairavasundaram/bairavasundaram_html/index.html', note: 'Silent damage, counted on 1.53 million drives.' },
+  { title: 'Backblaze Drive Stats for 2025', by: 'Backblaze', year: 2026, url: 'https://www.backblaze.com/blog/backblaze-drive-stats-for-2025/', note: 'Failure rates by drive model, published since 2013.' },
+  { title: 'Proofs of Ownership in Remote Storage Systems', by: 'Halevi, Harnik, Pinkas and Shulman-Peleg', year: 2011, url: 'https://eprint.iacr.org/2011/207', note: 'Attacks on deduplication across users, and a defence.' },
+  { title: 'Conditional writes', by: 'Amazon S3 documentation', year: 2026, url: 'https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html', note: 'Writes that succeed only if the object is absent or unchanged.' },
+  { title: 'What’s a conflicted copy?', by: 'Dropbox help', year: 2025, url: 'https://help.dropbox.com/organize/conflicted-copy', note: 'The same subject as its users meet it.' },
+]} />
