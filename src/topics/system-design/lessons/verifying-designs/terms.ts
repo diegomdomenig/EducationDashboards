@@ -17,7 +17,7 @@ export default {
   },
   "coordinated-omission": {
     "term": "Coordinated omission",
-    "def": "The slow moments missing from a load test because its simulated users were waiting and sent nothing."
+    "def": "The requests missing from a load test because its simulated users were waiting for a slow system and sent nothing."
   },
   "model-checking": {
     "term": "Model checking",
