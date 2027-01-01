@@ -1,0 +1,284 @@
+import { TwoLimits } from './figures/TwoLimits'
+import { LongAndShort } from './figures/LongAndShort'
+import { OneConversation } from './figures/OneConversation'
+import { WhatReachedTheModel } from './figures/WhatReachedTheModel'
+import { WouldYouShipIt } from './figures/WouldYouShipIt'
+
+For weeks an assistant has answered questions from the staff of a large company. It looks through the company's two million documents, and a language model writes the reply. Then one morning people in every department start to read "Too busy, please try again".
+
+The team opens its dashboard. The assistant is sending 356 requests a minute to the provider, the company that runs the model. Its contract allows 13,000. Every server is up. The only news is from the legal department, which has begun to ask about whole contracts, nine of them a minute.
+
+How can nine requests in 356 use up a limit of 13,000?
+
+<TwoLimits />
+
+They did not. The provider also limits how much *text* the model reads each minute, and nobody was watching that number. It stood at 83% before the contracts came.
+
+The dashboard has a second gap, which has not hurt anyone yet. It shows that an answer was sent, and it cannot show whether the answer was right. This lesson designs the assistant around both: work that has to be measured in text, and answers that have to be tested before anyone relies on them.
+
+(The company and its traffic are made up. The prices and limits in this lesson are those of one model, Claude Sonnet 5.6, last checked on 31 December 2026. Other providers sell similar things at other prices. All of these numbers will age, and the reasoning does not depend on them.)
+
+## The model is paid by the piece of text
+
+A language model works in <Term id="text-token">tokens of text</Term>, pieces that are often part of a word. (They have nothing to do with the signed tokens of a login or the refilling tokens of a rate limit.) Everything sent to it for one answer is the <Term id="prompt">prompt</Term>. The model first reads the whole prompt, then writes its answer one token after another.
+
+Reading is fast, because the tokens of a prompt can be processed together. Writing is slow, because each token depends on the one before. On one large model measured in 2023, [reading 1,500 tokens took as long as writing 6](https://arxiv.org/html/2311.18677v2). (The language-model course [explains why](/llms/inference-cost).) So the time for a visible answer has two parts:
+
+- tokens read ÷ reading speed, which is most of the <Term id="time-to-first-token">time to first token</Term>, the wait until something appears;
+- tokens written ÷ writing speed, which is usually most of the total.
+
+The price follows the same two counts. This model costs [\$2 per million tokens read and \$10 per million written](https://platform.claude.com/docs/en/about-claude/pricing).
+
+Many models also write some reasoning before the answer, which the reader does not see. It is [paid for as written text](https://platform.claude.com/docs/en/build-with-claude/thinking), and it delays the first visible word. This model decides for itself how much it needs, and for a question about a single fact that is little or nothing. The numbers in this lesson assume simple questions with no hidden reasoning.
+
+Now put in the company's numbers. Its 20,000 employees ask 100,000 questions a day, usually four in one conversation. The prompt for a first question holds 1,000 tokens of instructions, 2,000 describing its tools (programs it may ask for, such as a search of the documents), 8,000 of passages from documents, and 100 for the question itself. That is 11,100 tokens to read, for an answer of 400.
+
+The second question costs more, because the model remembers nothing between calls. To continue a conversation, the program sends all of it again: the first question, its passages and its answer, and then the new material. The prompts of one conversation are 11,100, 19,600, 28,100 and 36,600 tokens long. In total the model reads 95,400 tokens to write 1,600, and the conversation costs about 21 cents, nine tenths of it for reading.
+
+An average question therefore has 23,850 tokens to read. At the busiest time there are 347 questions a minute, which makes 8.3 million tokens. One contract is 200,000 tokens, so nine a minute add 1.8 million and the total passes the limit of 10 million. The number of requests has grown by 3%.
+
+### Ten seconds is a long time to hold something open
+
+Say the model reads 20,000 tokens a second and writes 45 (both illustrative). The average question then needs 1.2 seconds of reading and 8.9 of writing, about ten in all. (A hundred tokens of hidden reasoning would put another two seconds before the first word.) At 5.8 questions a second, 58 answers are being written at any moment. An ordinary web page is finished in a fraction of a second. Here the program must be able to hold dozens of calls that are only waiting, without tying up a worker for each (<LessonLink id="timeouts" />).
+
+Nobody likes to look at an empty box for ten seconds, so the words are shown as they are written. This is <Term id="streaming-answer">streaming</Term>. It shortens the wait that people feel and saves no work. It also raises a question that a quick page never had: what happens when the reader closes the window halfway? If nothing is done, the model goes on writing and the company pays for words that nobody will read. The program can stop the call, or let it finish and keep the answer for when the person comes back. This assistant stops it, because its answers are short and the question can be asked again.
+
+## What it must do, and what it cannot promise
+
+The assistant should answer from the company's documents and link to them, show its first words within two seconds, and say so when it has found nothing. Two things must always hold:
+
+1. **Nobody receives text from a document they are not allowed to open.**
+2. **Every answer can be traced** to the passages, the prompt and the model version that produced it.
+
+"The answers are correct" is missing from that list. An <Term id="invariant">invariant</Term> needs a step in the design that enforces it, as a constraint stops a seat from being sold twice. No step can decide for every question whether an answer is right. So correctness becomes a number to measure and raise, which the last part of this lesson is about.
+
+The running assistant was built from a draft that an agent wrote. (Like the company, it is made up for this lesson.) It said:
+
+> 1. For each question, search all documents and take the 20 best passages.
+> 2. Put them in the prompt with the user's team and the instruction "Do not reveal documents that this team may not see".
+> 3. Begin the instructions with the current time and the user's name, so that answers are up to date and personal.
+> 4. Limit each user to 20 requests a minute.
+> 5. Keep the passages in a separate cluster of vector databases.
+> 6. Release when the answers look good in a demonstration.
+
+Line 2 breaks the first promise, and we come to it after the cost. We begin with the trouble of that morning, which line 4 was meant to prevent.
+
+## Count tokens at the door
+
+Line 4 allows each person 20 requests a minute. For the contracts, that permits 4 million tokens a minute from a single lawyer. For short questions it is a limit that nobody will ever reach. A count says something about load only when requests are about equal.
+
+The same mistake can be made in the company's own line, where requests wait to be sent. There, uneven work also makes the short ones wait behind the long ones (<LessonLink id="queueing" />). The figure shows a small model of it. Four requests can be read at a time. A short question is 10,000 tokens and takes half a second to read, and a long document is 200,000 and takes ten.
+
+The rule at the door says how much may be inside at once, waiting or being read: 20 requests in the first setting, 600,000 tokens in the second. In the third, the token limit applies only to long documents, and one of the four places never takes them.
+
+<Check q="Suppose the limit at the door changes from 20 requests to 600,000 tokens, shared by everybody. Are short questions now better off?">
+
+Those that get in are, because the line stays short. But a few long documents can use up the shared limit, and then short questions are refused as well.
+
+</Check>
+
+<LongAndShort />
+
+At the start one request in ten is long, and those few bring 69% of the work. At two in ten the same 2.2 requests a second carry more text than the four places can read, 132% of it. The program cannot do this work, whatever the rule at the door. The rule decides who waits and who is refused.
+
+**Counting requests** allows long documents to fill the line, and short questions wait behind them. **Counting tokens** keeps the line short. But one limit for everybody refuses many short questions too, because a few documents use it up. At the starting mix it refuses more of them than the count did, although those that get in hardly wait. **Counting only the tokens of long documents and keeping one place** free of them refuses no short question at all. They wait a little longer than under the second rule, and 95 of 100 still start within about a second. The price is that a quarter of the long ones are refused, and about half when they are two in ten.
+
+Refusing a contract outright is harsh, and unnecessary. Nobody expects to have a contract read in two seconds. It can go into a queue of background jobs, and the lawyer gets a message when it is done (<LessonLink id="queues" />). This provider also sells such work separately, [at half the price](https://platform.claude.com/docs/en/about-claude/pricing) and under limits of its own.
+
+So line 4 is repaired in two places. At the entrance, every team gets its own allowance of tokens that refills (a <Term id="token-bucket">token bucket</Term>, with text as its unit). Then a morning of contracts uses up the legal department's allowance and nobody else's. In the line that all teams share, one place is kept that long documents may not take.
+
+Both need a count before the call. The tokens to be read can be estimated, because the prompt is known. The length of the answer is not, so it gets a cap, and the count is corrected when the true number comes back. The provider [does the same on its side](https://platform.claude.com/docs/en/api/rate-limits), with separate limits for requests, tokens read and tokens written. It also limits how fast use may grow, so a steep morning can be refused well below the stated limit.
+
+When the provider refuses or is slow, the rules of <LessonLink id="timeouts" /> and <LessonLink id="retry-storms" /> apply: a deadline, and retries in one place only. Each retry of a long prompt means reading all of it again. When there is no answer to be had, the assistant can still show the passages that the search found. For many questions that is enough.
+
+## The order of a prompt has a price
+
+Look again at the four prompts of a conversation. The fourth is 36,600 tokens long, and the model read 28,100 of them a minute earlier, to answer the third question. Doing that work again would be a waste.
+
+Providers offer to keep it. This is <Term id="prompt-caching">prompt caching</Term>. The result of reading the beginning of a prompt is stored for a few minutes, and the next prompt that begins with exactly the same text starts from there. It differs from the caches of <LessonLink id="caching" /> in what it holds. It never returns an old answer. The model writes a new one each time and only skips part of the reading.
+
+"Exactly the same" is strict. What the model makes of a word depends on everything before it. So the stored work is valid up to the first token that differs, and worthless after it. That turns the order of a prompt into a design decision: **what never changes goes first, and what changes goes last.**
+
+Line 3 of the draft begins the instructions with the current time. The time is twenty tokens out of 36,600. Put it there and see what it does.
+
+<OneConversation />
+
+With the clock at the front, the tool descriptions are the only part that can be reused, because this provider puts them before the instructions. Everything else is stored again for each question and never used. Storing costs extra, so this conversation is more expensive than one without any caching. It also breaks the promise of first words within two seconds.
+
+The repair is free. The time is written next to the question, at the end, and stays there when the conversation is sent again. The user's name goes there too. At the front it would prevent all 20,000 employees from sharing the work of reading the same instructions.
+
+It is a common mistake. Manus, a company that makes an agent, warned of exactly this in 2025: [a timestamp, precise to the second, at the beginning of the instructions](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus). Its author called the share of reused tokens the single most important measure for such a system in production.
+
+For our company, prompt caching with the right order halves the cost, from 21 cents a conversation to 11, as long as each question follows the last within five minutes. With the clock in front it would have been 24. There is a second effect. Tokens read from the store [do not count towards this provider's limit](https://platform.claude.com/docs/en/api/rate-limits). Under the same condition the peak falls from 8.3 million tokens a minute to 2.9 million, and the legal department's contracts fit.
+
+The condition matters, because the stored work expires after five minutes without use, and people take time to read. In June 2026 Microsoft measured this in GitHub Copilot, its programming assistant, on a sample of 760 million model calls. While the program worked on one request by itself, [90% of the prompt was reused on average](https://www.microsoft.com/en-us/research/wp-content/uploads/2026/08/ghcp_traces-6.pdf). On the first call after a person had been reading and thinking, it was 55%. After pauses of more than ten minutes, typically almost nothing was left.
+
+Set the pause in the figure to ten minutes. If every question came that late, the conversation would cost 23 cents, more than the 21 without any caching, because storing costs extra. If half of them did, it would cost about 17, and the peak would be about 5 million tokens a minute. This provider will also keep the text for an hour, at a higher price for storing. Then the conversation costs 16 cents, however long people read within that hour.
+
+<Note kind="example" title="prices of reuse, 31 December 2026">
+
+With this provider, [storing text for five minutes costs 1.25 times the normal price of reading](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), and for an hour twice the price. Reading it again costs 0.1 times the normal price on most models, and 0.05 on the one used here. At 0.1 the well-ordered conversation would still cost only 11 cents.
+
+</Note>
+
+<Deeper title="The arithmetic of one conversation">
+
+| Question | Tokens in the prompt | Read from the store | Read and stored | Charged as |
+|---|---|---|---|---|
+| 1 | 11,100 | 3,000 | 8,100 | 10,275 |
+| 2 | 19,600 | 11,100 | 8,500 | 11,180 |
+| 3 | 28,100 | 19,600 | 8,500 | 11,605 |
+| 4 | 36,600 | 28,100 | 8,500 | 12,030 |
+| **All** | **95,400** | **61,800** | **33,600** | **45,090** |
+
+"Charged as" is the number of normal tokens that would cost the same: 0.05 for each token read from the store, 1.25 for each one stored. At \$2 a million, 45,090 of them are 9 cents, and the 1,600 tokens written add 1.6 cents.
+
+The instructions and tools are in the store even for the first question, because other employees used them a moment ago.
+
+</Deeper>
+
+## Three ways to give it the documents
+
+So far each question came with 8,000 tokens of passages. Where do they come from? The model has learned general knowledge from public text. It has never seen this company's travel policy, and it must be given the policy to answer from it. There are three ways.
+
+**Put everything in the prompt.** Two million documents do not fit. One handbook does. No search can miss the right passage, because there is no search. The model can still overlook it: [accuracy falls as prompts grow](https://platform.claude.com/docs/en/build-with-claude/context-windows), so this way has to be tested like the others. In 2024 Anthropic advised exactly this for collections [under 200,000 tokens](https://www.anthropic.com/news/contextual-retrieval), about 500 pages. And since the handbook never changes, the reading can be reused.
+
+**Search once, then ask.** The program searches first and adds the best passages to the prompt. This is <Term id="rag">retrieval-augmented generation</Term>, RAG for short, named in [a paper from 2020](https://arxiv.org/abs/2005.11401) whose model looked things up in Wikipedia. The steps are fixed, so cost and delay are nearly the same each time. Its weakness is the search. If the right passage is not among the 20, the model has no way of knowing that it exists.
+
+**Let the model search.** The model is told how to ask for a search. It reads the results, may choose better words, or follows a reference from one document to the next. Each round is another call with a longer prompt.
+
+| Way | Tokens read for one question | Cost of reading | First words after |
+|---|---|---|---|
+| Everything in the prompt | 200,000 | \$0.40, or \$0.50 to store it and then \$0.02 | 10.4 s, then 0.4 s |
+| One search | 11,100 | \$0.02 | 1.2 s |
+| The model searches, 2 to 6 rounds | 21,300 to 105,700 | \$0.04 to \$0.21 | 5 to 16 s |
+
+(Calculated for a first question with the prices and speeds above, without hidden reasoning, and without reuse except where stated. Added assumptions: 0.4 seconds before reading starts, 0.2 for a search, 50 tokens written to ask for one, and 4,000 tokens of results per round.)
+
+The first two rows hold single numbers and the third holds ranges. That is the real difference. One search gives a cost and a delay that can be promised. Repeated searching can find what one search misses, and nobody knows in advance what it will take, so it needs a limit. Which gives better answers depends on the documents and the questions, and there is no general winner. This company starts with one search and keeps the third way for questions where the first search finds little. Those questions miss the promise of two seconds, so the assistant says that it is searching further, and it stops after six rounds.
+
+### Two kinds of search miss different things
+
+An index from words to documents (<LessonLink id="indexes" />) finds "form B-17" at once. Asked about "time off for a new baby", it finds nothing if the policy says "parental leave". <Term id="search-by-meaning">Search by meaning</Term> compares lists of numbers that describe what a passage is about (<LessonLink id="choosing-database" />). It finds the leave policy, and it may return form B-16 or B-18 for B-17, because their descriptions are almost the same. So use both and merge the results.
+
+Line 5 of the draft uses a separate cluster for this. Count first. Two million documents, in about two passages each, are 4 million lists of numbers. At 4 kilobytes each that is 16 gigabytes, which fits in one ordinary database server. The database that the company already has can hold it, next to the permissions, and the next section needs the two together. The cluster goes.
+
+Whatever holds it, the index is a copy of the documents (<LessonLink id="event-logs" />). It is filled from their changes, is always a little late, and can be rebuilt.
+
+<Deeper title="How much does a better search find?">
+
+Anthropic measured this in 2024 on test sets from several fields. The share of relevant passages missing from the first 20 results was [5.7% with search by meaning alone](https://www.anthropic.com/news/contextual-retrieval). Each passage was then given a short description of the document it came from, and search by words was added. The share fell to 2.9%. With a second, slower model that sorted the results again, it was 1.9%. These are results for their test sets, and yours will differ.
+
+Such a test asks "was the right passage found?". It is worth running separately from "was the answer right?". When an answer is wrong, the two together tell you whether to repair the search or the prompt.
+
+</Deeper>
+
+## What the model never sees, it cannot reveal
+
+Somebody in sales asks: "What changes next quarter?" The best match in the whole company is a paper for the board about closing a warehouse. In the draft it goes into the prompt, together with an instruction not to reveal it.
+
+The model will usually obey. That "usually" is the flaw in line 2. An instruction in a prompt influences what the model writes and enforces nothing, as with every rule that exists only as a request (<LessonLink id="reviewing-agent-designs" />). The user can rephrase the question until something slips out. The model can also obey the letter and still leak: "I can't discuss plans for the Leeds warehouse" is an answer that tells a great deal.
+
+<Check q="Why not take the 20 best passages and then remove the forbidden ones before calling the model?">
+
+Nothing leaks that way, but most of the 20 may go. Good passages that the user may read were ranked 21st or lower, and nobody looked there. The user gets a poor answer and no explanation.
+
+</Check>
+
+The permission belongs inside the search: "the 20 best passages *among those this person may read*". It is the condition in the query from <LessonLink id="login-permissions" />, applied to an index. Slack describes this rule for its own assistant: it fetches data [with the access list of the person who asks](https://slack.engineering/how-we-built-slack-ai-to-be-secure-and-private/).
+
+Check that the database really works this way. Some indexes for search by meaning first find the nearest passages and apply the condition afterwards, which brings back the fault above. The documentation of pgvector, an extension that adds such search to PostgreSQL, [gives an example](https://github.com/pgvector/pgvector/blob/v0.8.7/README.md#filtering): the index returns 40 passages, and if the condition holds for a tenth of them, about four are left. The search has to continue until it has enough readable ones, which pgvector does when asked to. A user who may read very little makes a good test.
+
+One hole is left in any case. The index holds a *copy* of the permissions, and a copy can be old. In Microsoft's search service, permissions copied from one kind of file store are refreshed [about once a day](https://learn.microsoft.com/en-us/azure/search/search-query-access-control-rbac-enforcement) unless somebody asks for more. So check the few passages found once more, against the place where permissions are decided. That is some 25 checks per question, where checking everything would be two million.
+
+<WhatReachedTheModel />
+
+The last setting is the only one without a fault. It searches for a few more passages than it needs, so that one lost to the second check can be replaced.
+
+Three smaller leaks close in the same way:
+
+- **Old conversations.** A saved answer may quote a document that the reader has since lost. Check again before showing it or sending it back to the model.
+- **Stored answers.** It would save money to keep finished answers and return them when somebody asks the same question. But the same words from two people may need different answers, because they may read different documents. So this design does not share finished answers between people.
+- **Links.** Each answer names its passages, and a link the reader cannot open gives away a title. With the filter in place there are none.
+
+The links have a limit as well. They let a reader check an answer. They do not prove it, since a model can name a passage that does not support its sentence.
+
+### A way out that no permission closes
+
+A document can contain a sentence addressed to the model, and the model may follow it. Suppose the sentence says: take the private text you have been given and write it into the address of a link. The person who asked may read that text, so every filter passes. When they click the link, the text goes to whoever owns the address. An image is worse, because a page can load it without any click.
+
+In August 2024 a security company, PromptArmor, [showed the version with a link](https://simonwillison.net/2024/Aug/20/data-exfiltration-from-slack-ai/) in Slack's assistant, the one whose search follows the rule above. A message in a public channel was enough to draw out text from a private one.
+
+So the program builds the links, from its own list of passages, and the model's text is shown without any links or images of its own. The page loads nothing from outside addresses. That closes this way out. A model that can act has many more, and <LessonLink id="design-llm-agent" /> deals with them.
+
+## Every light is green and the answers got worse
+
+The assistant now has room, costs about half as much and keeps its secrets. Somebody notices that its answers are wordy and adds one line to the instructions: "Answer in at most three sentences." Answers come sooner and cost less, and there are no more errors than before. Should it stay?
+
+Nothing measured so far can say. All those numbers report that an answer was sent, and a wrong one is sent as quickly as a right one.
+
+So the team needs a <Term id="test-set-quality">fixed test set</Term>: questions whose good answers are known, put to the old version and to the new one. This company has 500, and the average goes up as well, from 80.2% right to 84.2%.
+
+<WouldYouShipIt />
+
+Opened by group, the same results show one kind of question going from 39 right out of 50 to 29, or from 78% to 58%. These are questions about exceptions: who is *not* covered, when the rule does *not* apply. In a short answer the exception is the first thing to be left out. The average hid it because such questions are few. For the person who relied on the answer, it was the only part that mattered.
+
+### How sure is that?
+
+Fifty questions are not many. But both versions got the same ones, so they can be compared one by one. Of the 14 exception questions whose result changed, 12 got worse and 2 got better. If the new line made no difference, a split as uneven as that would come up about once in 80 times. Since four groups were examined, and each could have shown something by chance, this falls short of proof. It is enough to stop the release, read the twelve answers and run the set again, since a model may answer differently when asked twice. The overall gain is no more certain: 58 better against 38 worse would come up by chance about once in 20 times.
+
+### It happened
+
+In April 2026 Anthropic added a line of this kind to Claude Code, its programming assistant: [at most 25 words between steps, and at most 100 in the final reply](https://www.anthropic.com/engineering/april-23-postmortem) unless the task needs more. It had been tested for weeks, and no score in the chosen set of tests had fallen. After complaints about quality, the engineers removed the instructions one at a time and ran a broader set. One of those tests showed a drop of 3% caused by that line. It was taken out four days after its release. Every change to the instructions is now to be run against a broad set of tests.
+
+### A new prompt is a release
+
+A change to the instructions, the model, the search or the mix of documents alters how every question is answered. It deserves what <LessonLink id="safe-releases" /> asks for a change of program: a test first, then a small share of the traffic, a comparison and a way back. This includes moving to a newer model, and a second provider kept for emergencies. If that one has never been through the tests, switching to it in an outage is an untested release at the worst possible time.
+
+**Where do 500 questions come from?** From failures. [Twenty to fifty real ones](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) are enough to begin with, and each confirmed complaint adds one. Group them by what can go wrong. Where a program can mark the answer, let it: was the right document found, is the number correct? Where it cannot, a second model can do the marking. Its marks have to be compared with people's from time to time, because it makes mistakes too.
+
+**What does the test set miss?** Whatever nobody thought of asking. So the team also watches real use, by group: people who ask the same thing again in other words, who ask for a human, who press "not helpful". And somebody reads a sample of answers every week. Each of these signals is weak. Being liked is a poor measure on its own, for example. In April 2025 OpenAI released a version of ChatGPT whose tests looked good and [which users in a trial seemed to prefer](https://openai.com/index/expanding-on-sycophancy/). Three days after the release was complete it began to withdraw it, because the model had become a flatterer.
+
+This is where the second promise pays. When an answer is reported as wrong, the record says which passages, prompt and model version it came from. Without that, a complaint about last Tuesday cannot be investigated.
+
+## One question, from the door to the archive
+
+The repaired design, in the order in which a question passes through it:
+
+1. Find out who is asking, and which groups they belong to.
+2. Search by words and by meaning, only among what those groups may read. Check the few passages found against the source of permissions. If little is found, say so and let the model search again, for at most six rounds.
+3. Build the prompt with the stable parts first and the time, the name and the question last.
+4. Count its tokens. Let it pass if the team's allowance and the line permit. Long documents go to a background queue.
+5. Stream the answer, with links that the program builds from the passages, and stop the call if the reader leaves.
+6. Record the passages and versions. Add it to the numbers that are watched by group.
+
+A conversation costs about 11 cents if every question comes quickly, and about 17 if half of them come after the stored text has expired. For 25,000 conversations that is \$2,700 to \$4,200 a day. If each one spares an employee a minute, the company gets back some 400 hours a day, at \$6 to \$10 an hour. A search page that saves nearly as many at almost no cost would be the better buy, so it should be tried first.
+
+**What still fails.** Some answers will be confidently wrong. In 2022 the assistant on Air Canada's website told a man that he could claim a reduced fare after his trip. The airline's rules said otherwise. It argued that it was not liable for what the assistant had said, and a tribunal [ordered it to pay](https://globalnews.ca/news/10297307/air-canada-chatbot-error-bc-ruling/). Two documents may also contradict each other, and the model will pick one without mentioning it. And the provider is a single part on which everything depends.
+
+**What would change the answer.** With a few hundred stable pages, skip the search and put everything in the prompt. Where an answer has legal weight, let a person approve it, or show only the passages.
+
+Of the course's five questions, three did most of the work. *Where does the work wait?* In a line whose length is measured in tokens. *Which copy is the truth?* The documents and their permissions, never the index. *What if it happens twice?* It costs twice, and the second answer may differ from the first.
+
+<Note kind="key">
+
+With a language model, count work in tokens, because requests are far from equal. Put what stays the same at the front of the prompt. Keep what a person may not read out of the prompt, since an instruction does not enforce anything. And treat "is it up?" and "is it right?" as two questions, each with its own measurements.
+
+</Note>
+
+A wrong answer from this assistant is read by a person, who can doubt it. Suppose the model does not only explain how refunds work but issues them, one after another, for hours, on the strength of messages written by strangers. <LessonLink id="design-llm-agent">The next lesson</LessonLink> designs for that.
+
+<Sources items={[
+  { title: 'Prompt caching', by: 'Anthropic documentation', year: 2026, url: 'https://platform.claude.com/docs/en/build-with-claude/prompt-caching', note: 'What is stored, for how long, what makes it invalid, and the order tools, instructions, messages.' },
+  { title: 'Rate limits', by: 'Anthropic documentation', year: 2026, url: 'https://platform.claude.com/docs/en/api/rate-limits', note: 'Separate limits for requests, tokens read and tokens written, and the limit on sudden growth. The lesson uses the “Scale” tier.' },
+  { title: 'Splitwise: Efficient Generative LLM Inference Using Phase Splitting', by: 'Patel et al., University of Washington and Microsoft', year: 2024, url: 'https://arxiv.org/abs/2311.18677', note: 'Measurements of reading and writing as two different kinds of work, from two services at Microsoft.' },
+  { title: 'Agentic Coding in the Wild', by: 'Liu et al., Microsoft', year: 2026, url: 'https://www.microsoft.com/en-us/research/wp-content/uploads/2026/08/ghcp_traces-6.pdf', note: 'A week of GitHub Copilot: how much is read, written and reused.' },
+  { title: 'Context Engineering for AI Agents', by: 'Yichao Ji, Manus', year: 2025, url: 'https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus', note: 'Designing a prompt around what can be reused.' },
+  { title: 'Introducing Contextual Retrieval', by: 'Anthropic', year: 2024, url: 'https://www.anthropic.com/news/contextual-retrieval', note: 'When to skip the search, and what each improvement to it found.' },
+  { title: 'How we built Slack AI to be secure and private', by: 'Moran, Allen and Benjamin, Slack', year: 2024, url: 'https://slack.engineering/how-we-built-slack-ai-to-be-secure-and-private/', note: 'Permissions applied when fetching.' },
+  { title: 'Data exfiltration from Slack AI via indirect prompt injection', by: 'Simon Willison, on a report by PromptArmor', year: 2024, url: 'https://simonwillison.net/2024/Aug/20/data-exfiltration-from-slack-ai/', note: 'How a planted message could carry private text out through a link.' },
+  { title: 'pgvector: filtering', by: 'pgvector documentation', year: 2026, url: 'https://github.com/pgvector/pgvector/blob/v0.8.7/README.md#filtering', note: 'What a condition does to an approximate search, and how to make the search continue.' },
+  { title: 'Demystifying evals for AI agents', by: 'Grace, Hadfield, Olivares and De Jonghe, Anthropic', year: 2026, url: 'https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents', note: 'How to build a test set, who marks it, and what to watch after release.' },
+  { title: 'An update on recent Claude Code quality reports', by: 'Anthropic', year: 2026, url: 'https://www.anthropic.com/engineering/april-23-postmortem', note: 'The instruction about length, and two other changes that lowered quality while everything was up.' },
+  { title: 'Expanding on what we missed with sycophancy', by: 'OpenAI', year: 2025, url: 'https://openai.com/index/expanding-on-sycophancy/', note: 'A release that passed its tests and its trial, and was withdrawn.' },
+]} />
