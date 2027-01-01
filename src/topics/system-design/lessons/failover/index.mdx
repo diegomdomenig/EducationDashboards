@@ -50,7 +50,7 @@ Because of this, some teams let a person make the decision. A person can telepho
 
 ## Forty-three seconds, then a day
 
-GitHub had automated the decision. In 2018 its databases stood in several <Term id="region">regions</Term>. A region is a group of data centres in one area, and the regions are far apart. Two of them were on the East and the West Coast of the United States. The leaders were in the East.
+After its trouble in 2012, GitHub had left this decision to a person (<LessonLink id="replication" />). By 2018 a tool made it again, and the databases stood in several <Term id="region">regions</Term>. A region is a group of data centres in one area, and the regions are far apart. Two of them were on the East and the West Coast of the United States. The leaders were in the East.
 
 On 21 October, maintenance work cut the connection between GitHub's network hub on the East Coast and its main data centre there. This is a <Term id="network-split">network split</Term>: the machines keep running, and some of them cannot reach the others. The connection was back [after 43 seconds](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/). By then the tool that watches over the databases, which could no longer reach the leaders, had treated them as failed and started to promote followers on the West Coast. Once the network had recovered, GitHub's servers sent their writes there.
 

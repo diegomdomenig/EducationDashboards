@@ -20,7 +20,7 @@ function outcomes(on: Record<Id, boolean>): { name: string; what: string; r: Res
   const tail = 'the last minute of log was not saved yet'
   return [
     { name: 'The leader’s disk dies', what: 'The machine is gone at 14:07.', r: on.f ? { level: 'minutes', lost: '0', big: 'Minutes', small: 'a follower takes over', marks: mark({ f: 'used' }) } : on.s ? copy(minute, tail, { s: 'used' }) : never('there is no other copy', {}) },
-    { name: 'A script deletes every order', what: 'Rows vanish, the disks stay.', r: on.s ? copy('0', 'plus the time to move the rows back', { f: 'hit', s: 'used' }) : never(`${on.f ? 'the followers deleted them too; ' : ''}only fragments remain in the event log and the charges`, { f: 'hit' }) },
+    { name: 'A script deletes every order', what: 'Rows vanish, the disks stay.', r: on.s ? copy('0', 'plus the time to move the rows back', { f: 'hit', s: 'used' }) : never(`${on.f ? 'the followers deleted them too; ' : ''}the events and the charges give back only a part`, { f: 'hit' }) },
     { name: 'Wrong prices for six hours', what: 'Good and bad rows are mixed.', r: on.s ? { level: 'partly', big: 'Partly, by hand', small: `compare with a copy from ${on.l ? '07:59' : '03:00'}`, marks: mark({ f: 'hit', s: 'used', l: 'used' }) } : never('there is no older copy to compare with', { f: 'hit' }) },
     { name: 'A stolen login deletes the disks', what: 'Backups and followers too.', r: on.d ? { level: 'minutes', lost: '0', big: 'Minutes', small: 'if noticed within 48 h', marks: mark({ f: 'back', s: 'back', l: 'back', d: 'used' }) } : on.a && on.s ? copy(minute, tail, { f: 'hit', s: 'hit', l: 'hit', a: 'used' }) : never('everything was within reach', { f: 'hit', s: 'hit', l: 'hit' }) },
   ]

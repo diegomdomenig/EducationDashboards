@@ -8,7 +8,7 @@ import { BeforeAfter } from './figures/BeforeAfter'
 
 Give these two sentences to two coding agents, and each returns a working site. On the first, a refunded seat goes back on sale. On the second it stays empty for the night. The first lists a ticket at £60 and adds a booking fee at the last step. The second shows the full price from the start. Neither agent mentions that it made a choice. Both sites match the request, and at least one of them is not what the venues wanted.
 
-Balcony's load could be estimated in <LessonLink id="estimating-load" /> because somebody supplied the inputs. (Balcony is invented, and its numbers are illustrative.) May a refunded seat be sold again? Is the booking fee part of the advertised price? Somebody has to answer these too, and the request does not. This lesson is about which answers turn a request into a design problem, and which few of them shape the design most.
+Balcony is still some months from opening. Its load could be estimated in <LessonLink id="estimating-load" /> because somebody supplied the inputs. (Balcony is invented, and its numbers are illustrative.) May a refunded seat be sold again? Is the booking fee part of the advertised price? Somebody has to answer these too, and the request does not. This lesson is about which answers turn a request into a design problem, and which few of them shape the design most.
 
 ## A question nobody asks still gets an answer
 
@@ -80,6 +80,8 @@ Qualities that are allowed to fail sometimes need an amount.
 
 **Fast.** "99% of event pages are complete within 1 second, measured in the buyer's browser." This has a percentile (<LessonLink id="latency-throughput" />), a limit and a place to measure. The place matters, because a server can finish its part in 50 ms while the page takes three seconds to reach a phone. The limit is not arbitrary either. Jakob Nielsen's [well-known summary](https://www.nngroup.com/articles/response-times-3-important-limits/), resting on research from 1968 onward, is that about 1 second is the limit for a person's flow of thought to stay unbroken, and about 10 seconds for keeping their attention at all.
 
+Measured a few weeks after opening, in <LessonLink id="latency-throughput" />, the site would fail this line. More than 1 request in 100 took 1.5 seconds, at the server alone, and a page needs several. Yet its dashboard showed an average of 107 ms and looked fine. A written line would have settled the argument between the dashboard and the inbox.
+
 **Reliable.** The usual measure is <Term id="availability">availability</Term>, the share of time that a system works. Written as percentages the targets look alike. [As time they do not](https://sre.google/sre-book/availability-table/):
 
 | Availability over 30 days | Permitted failure |
@@ -90,7 +92,7 @@ Qualities that are allowed to fail sometimes need an amount.
 
 Balcony chooses 99.9%. That still leaves a question open. Is it 99.9% of the *time*, or 99.9% of the *requests*?
 
-Balcony handles 500,000 requests a day, so 15 million in 30 days. Counted by requests, 99.9% permits 15,000 failures. Now suppose the site is down once in the month, for 43 minutes. Drag the outage across the day.
+Balcony expects 500,000 requests a day, so 15 million in 30 days. Counted by requests, 99.9% permits 15,000 failures. Now suppose the site is down once in the month, for 43 minutes. Drag the outage across the day.
 
 <SameOutage />
 
@@ -112,9 +114,11 @@ Losing data is a separate matter. If the mark "14C is sold" were wiped out, it c
 
 Nothing sits in the top right corner, where a promise breaks both when the data is old and when it is gone. Seat status at purchase has to be current, but losing it is only an annoyance. Orders, with their tickets and payments, have to survive, but may show up a little late.
 
-"Has to survive" needs a number as well, because any disk can fail. Amazon says that S3 is [designed to keep 99.999999999% of the stored objects over a year](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DataDurability.html). At that rate, someone who stores ten million files would lose one of them about every ten thousand years. Balcony has one server and one database, and promises less. A confirmed order survives a crash or a restart. If the whole machine is destroyed, at most the last hour of orders may be missing, and the payment company's list of charges shows which buyers they belong to. <LessonLink id="backups-recovery" /> is about keeping such a promise.
+"Has to survive" needs a number as well, because any disk can fail. Amazon says that S3 is [designed to keep 99.999999999% of the stored objects over a year](https://docs.aws.amazon.com/AmazonS3/latest/userguide/DataDurability.html). At that rate, someone who stores ten million files would lose one of them about every ten thousand years. Balcony has one server and one database, and promises less. A confirmed order survives a crash or a restart. If the database's machine is destroyed, at most the last hour of orders may be missing, and the payment provider, the outside company that charges the cards, has a list showing which buyers they belong to.
 
-The strict group is small, and it is also quiet. Balcony receives 500 requests for every order, and most of those only look at pages whose data may be somewhat old. That gap leaves a great deal of freedom, and Section 3 of the course uses it to serve about forty times as many requests.
+Balcony cannot keep the second promise yet. Its database has no copy, so losing that machine would take every order. The line therefore asks something of the design: a copy on another machine, never more than an hour old. <LessonLink id="backups-recovery" /> is about keeping such a promise.
+
+The strict group is small, and it is also quiet. Balcony expects 500 requests for every order, and most of those only look at pages whose data may be somewhat old. That gap leaves a great deal of freedom, and Section 3 of the course uses it to serve about forty times as many requests.
 
 ## Limits, guesses and refusals belong on the page too
 
@@ -122,7 +126,13 @@ Three more kinds of statement are easy to leave out, because each seems obvious 
 
 **What must be accepted.** A <Term id="constraint">constraint</Term> is a limit the design has to live with. Balcony has two engineers, no night shift and a small monthly budget, so a design that needs someone awake at 3 a.m. is wrong for it, however good it is. The law is another. Guidance on UK consumer law gives [an example made for ticket sellers](https://assets.publishing.service.gov.uk/media/691b10065a253e2c40d705d9/Price_transparency_-_CMA209_.pdf): a £20 ticket with a £2.50 fee per purchase should be advertised as "from £22.50". That settles the booking fee in the opening, and it reaches into the design, because the page that lists events now needs to know the fees.
 
-**What is being assumed.** Some statements are about the world, and Balcony has no power over them: 50,000 visits a day, a peak of five times the average, 2% of visits ending in an order. <LessonLink id="estimating-load" /> also left a decision open. If 2,000 people come in one minute, a small server is not enough. The owners look at their venues' past sales and assume that the site will never receive more than 300 people in one minute, even when a popular show goes on sale. At 10 requests each, that is 50 requests a second. At 50 ms of processor time per request they keep 2.5 cores busy, which a 4-core server can carry.
+**What is being assumed.** Some statements are about the world, and Balcony has no power over them: 50,000 visits a day, a peak of five times the average, 2% of visits ending in an order. <LessonLink id="estimating-load" /> also left two decisions open, and each ends partly in an assumption.
+
+The first is the trailer. The owners decide that it starts only when somebody presses play, and that the file is at most 10 MB. What they cannot decide is how many people press. They assume one visitor in eight.
+
+The second is the crowd. If 2,000 people come in one minute, a small server is not enough. The owners look at their venues' past sales and assume that the site will never receive more than 300 people in one minute, even when a popular show goes on sale. At 10 requests each, that is 50 requests a second. At 50 ms of processor time per request they keep 2.5 cores busy, which a 4-core server can carry.
+
+That is again an average over a minute. If half of the 300 come in the first ten seconds, those seconds bring 150 requests a second, and the server finishes 80. A line forms, pages are slow, and about 25 seconds after the start it has caught up. The owners accept that for the few shows that sell this way.
 
 An assumption can be wrong, so write down how you would notice. Here, more than 50 requests a second in any minute means that one of the traffic assumptions has failed. The American health insurance site HealthCare.gov shows how far off a serious estimate can be. It opened in October 2013, and the government's technology chief said days later that it had been [designed for 60,000 simultaneous users and had drawn more than 250,000](https://nextgov.com/people/2013/10/park-demand-overwhelmed-healthcaregov/211543). The site also fell far short of its own design figure. A report written shortly before the launch said that it could take [1,100 users before responses became too slow](https://techcrunch.com/2013/11/07/healthcare-gov-could-only-handle-1100-users-on-the-eve-of-launch). Writing down the assumed load helps to expose the first error. Only a test could expose the second.
 
@@ -152,7 +162,7 @@ The page now says what must hold. It does not say whether a given design makes i
 - **D.** What else goes down with it?
 - **E.** Do we need this yet, and can we undo it?
 
-Three of them have already come up. Much of a slow request was waiting (A, <LessonLink id="latency-throughput" />). A lost reply left a buyer unsure whether the purchase had happened, and pressing the button again might have bought a second ticket (C, <LessonLink id="request-path" />). The estimate showed that ten servers were not needed yet (E, <LessonLink id="estimating-load" />). The questions matter most when somebody else wrote the design, or an agent did, because a fluent proposal seldom says which of them it has skipped.
+Three of them have already come up. Much of a slow request was waiting (A, <LessonLink id="latency-throughput" />). A lost reply left Ana unsure whether the purchase had happened, and pressing the button again might have charged her twice, or told her that the seat was taken, by herself (C, <LessonLink id="request-path" />). The estimate showed that ten servers were not needed yet (E, <LessonLink id="estimating-load" />). The questions matter most when somebody else wrote the design, or an agent did, because a fluent proposal seldom says which of them it has skipped.
 
 <Note kind="key">
 

@@ -140,7 +140,7 @@ The four gains and the test settle where each proposed service goes.
 | Search | **Stays separate** | Its own index, filled from the log. A link to a show works without it |
 | Seats, Holds, Orders | Module "Seats and orders" | One transaction, one promise about 14C |
 | Pricing | Module "Money", with refunds and reports | Every purchase needs it, and it changes together with refunds |
-| Payments | Module "Payment provider" | The provider already holds the card numbers, so little sensitive data is left to keep apart. The case for separating it: less code could then reach the secret key that lets Balcony move money |
+| Payments | Module "Payments" | The provider already holds the card numbers, so little sensitive data is left to keep apart. The case for separating it: less code could then reach the secret key that lets Balcony move money |
 | Events | Module "Finding events" | Used by nearly every page, with no load of a different kind |
 | Notifications | Module "Messages" | Already runs later, through the jobs table |
 

@@ -3,7 +3,7 @@ import type { Content, Copy, MapPart, Rect } from './stages'
 
 /* Every shape takes its colours from CSS variables set by its state (map.css):
    --solid keeps data after a restart, dots are memory, --face is a casing, --edge its outline. */
-export type Draw = { r: Rect; /** svg units per screen pixel, so that text keeps its size */ f: number; contents: Content[]; content: (c: Content, r: Rect, node: ReactNode) => ReactNode; lost?: number; dots: string; big?: boolean; count: number }
+export type Draw = { r: Rect; /** svg units per screen pixel, so that text keeps its size */ f: number; contents: Content[]; content: (c: Content, r: Rect, node: ReactNode) => ReactNode; lost?: number; /** machines drawn in a state of their own */ mark?: { count: number; state: string }; dots: string; big?: boolean; count: number }
 
 export const width = (s: string, size = 12.5) => s.length * size * .53
 const T = ({ x, y, f, s = 12.5, children, cls = '', a = 'middle', w }: { x: number; y: number; f: number; s?: number; children: ReactNode; cls?: string; a?: 'start' | 'middle' | 'end'; w?: number }) => <text x={x} y={y} textAnchor={a} fontSize={s * f} fontWeight={w} className={cls}>{children}</text>
@@ -49,9 +49,10 @@ function OpenServer({ d }: { d: Draw }) {
 /** As many machines as the site really has. The dark foot of each is its disk. */
 export function Rack({ r, count, d }: { r: Rect; count: number; d: Draw }) {
   const cols = count <= 6 ? (r.w > r.h * 1.6 ? 3 : 2) : 14, rows = Math.ceil(count / cols), g = count <= 6 ? 8 : 2.6, w = (r.w - g * (cols + 1)) / cols, h = (r.h - g * (rows + 1)) / rows
+  const m = d.mark, from = m ? Math.max(0, Math.min((rows - 1) * cols, count - m.count)) : 0
   return <><Case {...r} />{Array.from({ length: count }, (_, i) => {
     const x = r.x + g + (i % cols) * (w + g), y = r.y + g + Math.floor(i / cols) * (h + g), foot = count <= 6 ? h * .26 : Math.max(4, h * .24)
-    return <g key={i} className={i < (d.lost ?? 0) ? 'unit lost' : 'unit'}><rect x={x} y={y} width={w} height={h} rx={count <= 6 ? 2.5 : 1} fill={count <= 6 ? d.dots : undefined} className={count <= 6 ? 'g-unit g-mem' : 'g-unit'} /><rect x={x} y={y + h - foot} width={w} height={foot} rx={count <= 6 ? 2.5 : 1} className="g-foot" />{i < (d.lost ?? 0) && <path d={`M${x + w * .2} ${y + h * .2}L${x + w * .8} ${y + h * .8}M${x + w * .8} ${y + h * .2}L${x + w * .2} ${y + h * .8}`} className="g-x" />}</g>
+    return <g key={i} className={i < (d.lost ?? 0) ? 'unit lost' : m && i >= from && i < from + m.count ? `unit marked st-${m.state}` : 'unit'}><rect x={x} y={y} width={w} height={h} rx={count <= 6 ? 2.5 : 1} fill={count <= 6 ? d.dots : undefined} className={count <= 6 ? 'g-unit g-mem' : 'g-unit'} /><rect x={x} y={y + h - foot} width={w} height={foot} rx={count <= 6 ? 2.5 : 1} className="g-foot" />{i < (d.lost ?? 0) && <path d={`M${x + w * .2} ${y + h * .2}L${x + w * .8} ${y + h * .8}M${x + w * .8} ${y + h * .2}L${x + w * .2} ${y + h * .8}`} className="g-x" />}</g>
   })}</>
 }
 export function Modules({ r, c, d }: { r: Rect; c: Content; d: Draw }) {

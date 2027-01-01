@@ -3,9 +3,9 @@ import { IsThereAPath } from './figures/IsThereAPath'
 import { ForgottenFilter } from './figures/ForgottenFilter'
 import { StillInside } from './figures/StillInside'
 
-Within one second, three programs ask Balcony's API for order 1003. The first is the website of Harbour Hall, a partner venue. The second is the phone of Dev, who scans tickets at Harbour Hall's door. The third is an agent that handles refunds for Blue Door, a company that puts on folk concerts.
+Within one second, three programs ask Balcony's API for order 9043. The first is the website of Harbour Hall, a partner venue. The second is the phone of Dev, who scans tickets at Harbour Hall's door. The third is an agent that handles refunds for Blue Door, a company that puts on folk concerts.
 
-All three have logged in properly, and none of them has any business with order 1003. It is Ben's, for Friday's show at Varley Hall: another hall, and a show by another organizer. Balcony sends each of them the whole order, with Ben's name, email address and phone number.
+All three have logged in properly, and none of them has any business with order 9043. It is Ben's, for Friday's show at Varley Hall: another hall, and a show by another organizer. Balcony sends each of them the whole order, with Ben's name, email address and phone number.
 
 No password was stolen. Balcony made sure that each caller was who it claimed to be, and asked nothing further. What should it have asked, where would the answer come from, and how long does an answer stay true? (Balcony and its people are illustrative, as always. Facts about real systems were last checked on 31 December 2026.)
 
@@ -25,11 +25,11 @@ From here on, we know who is asking.
 
 ## The check has to name the order
 
-Ana has bought seat 14C for Friday, and her order is number 1001. Her browser shows it at an address that ends in `/orders/1001`. She changes the last digit.
+Ana has bought seat 14C for Friday, and her order is number 9041. Her browser shows it at an address that ends in `/orders/9041`. She changes the last digit.
 
-<Check q="Balcony checks that a caller is logged in, and that the account is of a kind that may view orders. Ana asks for order 1002, which is Ben's. What happens?">
+<Check q="Balcony checks that a caller is logged in, and that the account is of a kind that may view orders. Ana asks for order 9042, which is Ben's. What happens?">
 
-She gets it. She is logged in, and buyers may view orders. Both checks are true of Ana, and neither of them mentions order 1002.
+She gets it. She is logged in, and buyers may view orders. Both checks are true of Ana, and neither of them mentions order 9042.
 
 </Check>
 
@@ -45,25 +45,27 @@ The fault is so common because nothing shows it. The code that loads an order is
 
 ### An unguessable number is not a permission
 
-If Ana had seen `ord_7Kq2xV` in place of 1001, she could not have guessed Ben's. Random identifiers are worth having for this reason. But an identifier is made to be passed around. It stands in links, emails, browser histories and logs, and whoever has it can use it. In the figure above, switch on random identifiers and ask only the first two questions. Ben has forwarded his confirmation email to Ana, and the link in it opens his order.
+If Ana had seen `ord_7Kq2xV` in place of 9041, she could not have guessed Ben's. Random identifiers are worth having for this reason. But an identifier is made to be passed around. It stands in links, emails, browser histories and logs, and whoever has it can use it. In the figure above, switch on random identifiers and ask only the first two questions. Ben has forwarded his confirmation email to Ana, and the link in it opens his order.
 
 First American, a large title insurer in the United States, had been sending customers links to their documents. In 2019 it turned out that [no login was needed to open them](https://krebsonsecurity.com/2019/05/first-american-financial-corp-leaked-hundreds-of-millions-of-title-insurance-records/), and that changing one digit in a link opened somebody else's. About 885 million files could be read this way. Random numbers would have stopped the counting. They would not have stopped a forwarded link from opening for anyone who received it.
 
 ### What to say when the answer is no
 
-Ana asks for 1002 and may not see it. "You are not allowed to see this order" tells her that the order exists. For an order that is a small leak. For the page of a show that has not been announced, the same reply confirms that the show is coming. So for an object the caller may not know about, the better reply is the one she would get for a number that was never used: not found.
+Ana asks for 9042 and may not see it. "You are not allowed to see this order" tells her that the order exists. For an order that is a small leak. For the page of a show that has not been announced, the same reply confirms that the show is coming. So for an object the caller may not know about, the better reply is the one she would get for a number that was never used: not found.
+
+This is a deliberate exception to the rule from <LessonLink id="api-design" /> that an error should say what is wrong. The caller loses little by it, because the next step is the same in both cases: stop asking for this order. Balcony can note the real reason in its own log.
 
 ## The answer is a path through facts
 
 So every request needs an answer to "may this caller do this to this order?". Somebody could write a list of who may see what, but Balcony gains 200,000 orders a day. The answer has to follow from facts that the system keeps anyway.
 
-**Ownership** is the first such fact. Ben bought order 1003, so Ben may see it. That serves the buyers. It gives nothing to the people who work in the halls, because they own no orders.
+**Ownership** is the first such fact. Ben bought order 9043, so Ben may see it. That serves the buyers. It gives nothing to the people who work in the halls, because they own no orders.
 
 **Roles** cover them. A <Term id="role">role</Term> is a named set of actions for people who do the same job: a box-office manager may view and refund orders, door staff may scan tickets. Mina is the box-office manager at Varley Hall. If Balcony stores only "Mina: manager", she may refund any order in the country, including those for Harbour Hall. A role says what somebody may do. It does not say where.
 
-**Relationships** supply the missing part. Mina is manager *of Varley Hall*. Order 1002 is *for* Sunday Folk, a concert that Blue Door puts on *at* Harbour Hall. To decide on a refund, start from Mina and follow the facts about her. Start from the order and follow the facts about it. If the two meet, and the role found on the way allows the action, the answer is yes. If they do not meet, it is no.
+**Relationships** supply the missing part. Mina is manager *of Varley Hall*. Order 9042 is *for* Sunday Folk, a concert that Blue Door puts on *at* Harbour Hall. To decide on a refund, start from Mina and follow the facts about her. Start from the order and follow the facts about it. If the two meet, and the role found on the way allows the action, the answer is yes. If they do not meet, it is no.
 
-The figure follows the facts in this way, and opens with Mina asking to refund 1002. Two more names appear in it. Olu is the administrator of Blue Door. Night Owl is the organizer of Friday's show. The refund agent works for Olu, so it needs two things: Olu may do what is asked, and Olu has handed that task to the agent.
+The figure follows the facts in this way, and opens with Mina asking to refund 9042. Two more names appear in it. Olu is the administrator of Blue Door. Night Owl is the organizer of Friday's show. The refund agent works for Olu, so it needs two things: Olu may do what is asked, and Olu has handed that task to the agent.
 
 <IsThereAPath />
 
@@ -77,13 +79,13 @@ Her grant to the agent is still stored, though, without effect. If Olu is made a
 
 Google keeps the permissions of Drive, YouTube, Calendar and hundreds of other services in one system, called Zanzibar, and stores them as facts of this kind: "user 11 is a member of the group eng", "members of eng may view this document". In 2019 it held [more than two trillion of them](https://www.usenix.org/system/files/atc19-pang.pdf) and answered millions of questions a second, 95% of them within 10 milliseconds.
 
-Balcony needs nothing of the sort. One function, `may(caller, action, order)`, reads four or five small tables and gives the same answers. A separate permission system starts to pay when many services need the same answers and can no longer share one function.
+Balcony needs nothing of the sort. One function, `may(caller, action, order)`, reads one order and a few small tables and gives the same answers. (Since <LessonLink id="live-migration" /> the order is in one database and the facts about people and shows are in the other, so the function makes a short query to each.) A separate permission system starts to pay when many services need the same answers and can no longer share one function.
 
 ### When the caller is a program
 
 A partner's website logs in with a secret key issued to that partner alone, so it is a caller like any other. The fact stored about Harbour Hall's website is that it belongs to Harbour Hall. It may ask about orders for shows there, and about no others.
 
-An agent is different, because it acts *for* somebody. If Blue Door's agent could do everything Olu can, a mistake by the agent could touch every show and every order that she can. That is why both conditions have to hold. In the figure Olu has handed over refunds for Sunday Folk and nothing else. Ask for a *view* of 1002 by the agent, and the answer is no, although Olu herself may see it.
+An agent is different, because it acts *for* somebody. If Blue Door's agent could do everything Olu can, a mistake by the agent could touch every show and every order that she can. That is why both conditions have to hold. In the figure Olu has handed over refunds for Sunday Folk and nothing else. Ask for a *view* of 9042 by the agent, and the answer is no, although Olu herself may see it.
 
 <Deeper title="How Zanzibar writes a fact">
 
@@ -166,11 +168,15 @@ Where the permission is looked up, removal works however long the token lives. A
 
 A stricter defence makes the copy useless. The token is tied to a secret key that stays on Dev's phone, and each request has to prove that the sender holds that key. The [security guidance for OAuth](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.2.1), the standard behind many of these tokens, recommends this.
 
-Microsoft has tried several of these at the scale of its office programs. Its tokens normally last one hour. It experimented with shorter lives and found that they made the programs worse to use and less reliable ["without eliminating risks"](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation). So for mail and documents it went the other way. The login service now tells the mail service when a user has been removed or has changed the password, and the mail service refuses that user's tokens. Such news can take up to 15 minutes to arrive. In exchange the tokens may live for up to 28 hours, because their expiry is no longer what protects anyone.
+A token can also be allowed a long life if the services that accept it are told when something changes. Microsoft does this for mail and documents. Its login service tells the mail service when a user has been removed or has changed the password, and the mail service then refuses that user's tokens. Microsoft had first experimented with shorter lives, and found that they made its programs worse to use and less reliable ["without eliminating risks"](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation). The news can take up to 15 minutes to arrive. But since it no longer depends on the expiry, a token may live for up to 28 hours, where one hour is normal.
 
-Facebook needed the same ability in a hurry. In September 2018 it found that attackers had been taking users' tokens. It [cancelled those of almost 50 million accounts](https://about.fb.com/news/2018/09/security-update/) that it believed were affected, and of 40 million more as a precaution. Later it found that [about 30 million](https://about.fb.com/news/2018/10/update-on-security-issue/) had really been stolen. People had to log in again, and nobody needed a new password, since passwords were not what had been taken.
+Facebook needed the same ability in a hurry. In September 2018 it found that attackers had been taking users' tokens. It [cancelled those of almost 50 million accounts](https://about.fb.com/news/2018/09/security-update/) that it believed were affected. People had to log in again, and nobody needed a new password, since passwords were not what had been taken.
 
 **For an ordinary website, choose sessions.** OWASP [gives the same advice](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html), unless something in the architecture needs signed tokens. Balcony already keeps its sessions in a fast shared store (<LessonLink id="caching" />), so one lookup finds the person and a second finds what they may do. Teams that choose signed tokens for a website save the first lookup, and accept that a server that asks nobody cannot learn that something has changed.
+
+**Dev's phone can work the same way.** The scanner app keeps a session identifier, and Balcony looks up who he is and what he may do. Harbour Hall removes him, or ends the session on a lost phone, and the next request fails. If the app ever needs signed tokens, they should say only who he is, last 15 minutes and be renewed with a check.
+
+**A partner's key** has no end date, because a program uses it unattended for years. It too is looked up at each request, so Balcony can cancel it at once if it leaks. To replace it without an interruption, Balcony issues a second key, waits until Harbour Hall's website uses it, and then cancels the first.
 
 ## One part asks another on your behalf
 
@@ -223,9 +229,9 @@ A login says who is asking. A permission needs the caller, the action and the pa
 
 </Note>
 
-## Order 1003 again
+## Order 9043 again
 
-With these rules, Harbour Hall's website, Dev and the agent ask for order 1003 once more. Harbour Hall has no connection to a show at Varley Hall. Dev's role covers scanning, and only at his own door. The agent holds a grant for refunds on one show, and this is a different one. All three are told that there is no such order. Ben and Mina can still open it.
+With these rules, Harbour Hall's website, Dev and the agent ask for order 9043 once more. Harbour Hall has no connection to a show at Varley Hall. Dev's role covers scanning, and only at his own door. The agent holds a grant for refunds on one show, and this is a different one. All three are told that there is no such order. Ben and Mina can still open it.
 
 One assumption runs through all of this: callers come in by the doors that were built for them, and ask. A harmful program on an engineer's laptop, or inside a library that Balcony uses, does not ask. It finds a key and uses it. <LessonLink id="security">The next lesson</LessonLink> looks at how far it would get.
 

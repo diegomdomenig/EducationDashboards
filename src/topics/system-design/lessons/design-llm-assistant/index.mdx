@@ -205,7 +205,7 @@ The links have a limit as well. They let a reader check an answer. They do not p
 
 ### A way out that no permission closes
 
-A document can contain a sentence addressed to the model, and the model may follow it. Suppose the sentence says: take the private text you have been given and write it into the address of a link. The person who asked may read that text, so every filter passes. When they click the link, the text goes to whoever owns the address. An image is worse, because a page can load it without any click.
+A document can contain a sentence addressed to the model, and the model may follow it. This is the <Term id="prompt-injection">prompt injection</Term> of <LessonLink id="security" />, and it has no complete cure. Suppose the sentence says: take the private text you have been given and write it into the address of a link. The person who asked may read that text, so every filter passes. When they click the link, the text goes to whoever owns the address. An image is worse, because a page can load it without any click.
 
 In August 2024 a security company, PromptArmor, [showed the version with a link](https://simonwillison.net/2024/Aug/20/data-exfiltration-from-slack-ai/) in Slack's assistant, the one whose search follows the rule above. A message in a public channel was enough to draw out text from a private one.
 

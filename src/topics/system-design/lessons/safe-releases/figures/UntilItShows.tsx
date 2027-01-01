@@ -18,7 +18,7 @@ export function UntilItShows() {
   const line = d3.line<number>()
   return <Figure title="How long until the fault can be told from chance" illustrative="Calculated from the rule in the text"
     controls={<><div className="sr-wide"><Slider label="Share of purchases on the new version" value={at} min={0} max={STOPS.length - 1} onChange={setAt} format={i => `${STOPS[i]}%`} /></div>
-      <Segmented label="Purchases that fail anyway" value={b} onChange={setB} options={[{ value: 0, label: 'none' }, { value: .001, label: '1 in 1,000' }, { value: .01, label: '1 in 100' }]} /></>}
+      <Segmented label="Purchases that fail anyway" value={b} onChange={setB} options={[{ value: 0, label: 'none' }, { value: .0001, label: '1 in 10,000' }, { value: .001, label: '1 in 1,000' }, { value: .01, label: '1 in 100' }]} /></>}
     caption="Both scales grow by factors of ten. Raise the ordinary failures to 1 in 100: the frequent fault hardly notices, and the rare ones move up out of reach.">
     <Plot x={X} y={[MIN, MAX]} xLog yLog clip height={400} margin={{ left: 76, right: 16 }} xTicks={[.001, .01, .1, .5]} xFormat={v => `${+(v * 100).toFixed(1)}%`} yTicks={[1, 10, 60, 720, 10080, 43200, 525600]} yFormat={v => ({ 1: '1 min', 10: '10 min', 60: '1 hour', 720: '12 hours', 10080: '1 week', 43200: '1 month', 525600: '1 year' } as Record<number, string>)[v]} xLabel="Share of purchases on the new version" yLabel="Time until the fault shows"
       label={`Time until a fault shows against group size. At ${STOPS[at]}%: ${FAULTS.map(n => `${name(n)}, ${duration(time(n, share))}`).join('; ')}.`}>

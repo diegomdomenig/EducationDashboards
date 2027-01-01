@@ -19,7 +19,7 @@ export function StillWorking() {
   ]
   const small = W < 620, left = small ? 0 : 212, right = 14, w = W - left - right, rowH = small ? 66 : 58, top = 46, H = top + rows.length * rowH + 34, x = (t: number) => left + t / SPAN * w, bar = 24
   const worker = Math.max(0, server - browser), line = Math.max(0, library - browser)
-  const told = happy ? 'Ben reads: “You have paid.”' : mode === 'own' ? 'Ben sees an error and leaves' : small ? '“We are confirming…”' : 'Ben reads: “We are confirming your payment.”'
+  const told = happy ? 'Ben reads: “The seat is yours.”' : mode === 'own' ? 'Ben sees an error and leaves' : small ? '“We are confirming…”' : 'Ben reads: “We are confirming your payment.”'
   return <Figure title="Who is still working after Ben stops waiting?" illustrative
     controls={<><Segmented label="Time limits" value={mode} onChange={setMode} options={[{ value: 'own', label: 'Each its own' }, { value: 'deadline', label: 'One deadline of 5 s' }, { value: 'both', label: 'Deadline, and 1 s per call' }]} /><Slider label="The provider takes" value={takes} min={1} max={19} step={.5} format={s} onChange={setTakes} /></>}
     caption="Hatched time is spent for nobody. Switch to one deadline and it disappears from Balcony’s part of the chain. The provider goes on, because it is not Balcony’s to stop.">

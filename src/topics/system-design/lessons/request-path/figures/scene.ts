@@ -47,16 +47,16 @@ export function purchase(fault: Fault, short = false): { run: Run; sold: boolean
   believes('browser', 4, unsure, UNSURE)
   if (fault === 'request') { silence(7); return done(false, 4) }
   believes('server', 5, unsure, UNSURE)
-  msg('write', 'server', 'db', 5, short ? 'Record' : 'Record the sale', 'The server asks the database to record order 1001 for seat 14C, and waits.', fault === 'write')
+  msg('write', 'server', 'db', 5, short ? 'Record' : 'Record the sale', 'The server asks the database to record order 9041 for seat 14C, and waits.', fault === 'write')
   if (fault === 'write') { serverFails(8); return done(false, 5) }
   items.push({ kind: 'event', id: 'save', lane: 'db', at: save, mark: 'square', say: 'The database saves. From here on the seat is sold, whatever happens to the messages.' })
-  believes('db', save, 'saved: sold', SOLD); items.push({ kind: 'state', lane: 'db', at: save, rows: [{ label: '14C', big: 'sold', tone: SOLD }, 'order 1001'] })
+  believes('db', save, 'saved: sold', SOLD); items.push({ kind: 'state', lane: 'db', at: save, rows: [{ label: '14C', big: 'sold', tone: SOLD }, 'order 9041'] })
   if (fault === 'crash') items.push({ kind: 'status', lane: 'server', at: short ? 6.5 : 7.2, status: 'crashed', say: 'The server crashes. The sale is stored, and nobody is left to report it.' })
   msg('saved', 'db', 'server', saved, 'Saved', 'The database reports back to the server.', fault === 'saved' || fault === 'crash', fault !== 'crash')
   if (fault === 'crash') { silence(saved + 3); return done(true, save) }
   if (fault === 'saved') { serverFails(saved + 3); return done(true, saved) }
   believes('server', reply, 'sold', SOLD)
-  msg('reply', 'server', 'browser', reply, short ? 'Confirmed' : 'Order 1001 confirmed', 'The server tells the browser that the order is confirmed.', fault === 'reply')
+  msg('reply', 'server', 'browser', reply, short ? 'Confirmed' : 'Order 9041 confirmed', 'The server tells the browser that the order is confirmed.', fault === 'reply')
   if (fault === 'reply') { silence(reply + 3); return done(true, reply) }
   believes('browser', reply + 1, 'sold', SOLD); screens.push({ at: reply + 1, kind: 'confirmed' })
   return done(true, 0)

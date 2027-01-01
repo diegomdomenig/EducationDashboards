@@ -13,7 +13,7 @@ Losing a message on the way to a phone is ordinary and cannot be prevented. A ch
 
 ## What the tick promises
 
-<LessonLink id="design-feed" /> was allowed to be late, slightly out of order and incomplete. A conversation is held to three stricter promises:
+<LessonLink id="design-feed" /> was allowed to be slightly out of order and incomplete. A conversation is not. It may still be late, as long as the lateness can be seen. Three promises follow:
 
 - **Never lost.** A message shown to its sender as sent will not disappear.
 - **One conversation.** All devices show the same messages in the same order, each of them once.
@@ -25,7 +25,7 @@ Now the size. The service has 20 million users a day, and 5 million are connecte
 
 88 TB a year, kept for good, is more than one machine should hold, so the messages are sharded (<LessonLink id="sharding" />). The <Term id="shard-key">shard key</Term> is the conversation, because people read one conversation at a time. Discord stores its messages [by channel and time window](https://discord.com/blog/how-discord-stores-trillions-of-messages), and the window keeps an old, busy channel from becoming one enormous piece.
 
-So far this is familiar. What no earlier design had is the 5 million connections.
+So far this is familiar. What no earlier design had to look at closely is the 5 million open connections.
 
 ### A draft
 
@@ -42,7 +42,7 @@ It reads well. Messages appear quickly, slow storage does not hold anybody up, a
 
 ## A server that remembers who is connected
 
-In every earlier lesson the browser asked and a server answered. Ben's phone cannot ask for a message it does not know about. The server has to speak first.
+Until now the browser usually asked and a server answered. <LessonLink id="design-file-storage" /> had an exception: its devices kept a connection open for notices, and we did not ask what that costs. In chat everything depends on it, because Ben's phone cannot ask for a message it does not know about. The server has to speak first.
 
 There are a few ways to arrange that. The phone can ask every few seconds whether there is news, which is simple, but most of the questions are wasted and every message is a little late. It can ask once, and the server holds the request open until it has something to say. Or the two keep a connection open for as long as the app is in use, and either side may send at any moment. That is a <Term id="persistent-connection">persistent connection</Term>; in browsers the usual kind is called a WebSocket. For a page that changes once a minute, asking is good enough. For chat, the open connection is worth its price.
 
@@ -66,7 +66,7 @@ Both answers are kept in memory, and both can be a moment out of date. When Ben'
 
 A push can go to a server that Ben has left. Making the table quicker shortens that moment and never removes it.
 
-Within one connection, lost data is no worry: the sender's side repeats it until the other side confirms it, so a short break only delays a push. Pushes are lost when a connection is replaced by another, when a server dies, or on the way between two servers. The design has to assume that some pushes reach nobody, and that leads to the order in which a server does its two jobs.
+Within one connection, lost data is no worry. TCP, the protocol underneath, [notices what was lost and sends it again](https://www.rfc-editor.org/rfc/rfc9293.html#section-2.2), so a short break only delays a push. Pushes are lost when a connection is replaced by another, when a server dies, or on the way between two servers. The design has to assume that some pushes reach nobody, and that leads to the order in which a server does its two jobs.
 
 Everything a connection server remembers, which devices it holds and which conversations they follow, can be rebuilt when the devices connect again. That has to stay so. If such a server ever holds the only copy of a message, stopping it loses the message.
 
@@ -90,7 +90,7 @@ The draft's queue does not help. The server pushes and shows the tick before the
 
 The price is a write to two disks and a trip between them before anybody sees the message, a few milliseconds if the machines are near each other. Nobody notices that in a conversation. For some things even that would be wasted. "Ana is typing…" is worthless two seconds later, so it is pushed and never stored. Slack treats such [transient events](https://slack.engineering/real-time-messaging/) the same way: they "are not persisted in the database".
 
-This changes what a push is. **The stored conversation is the message's home, and a push is a hint that there is something to see.** A hint may be lost. The rest of the design follows from that.
+This changes what a push is. **The stored conversation is the message's home, and a push is a hint that there is something to see.** A hint may be lost. The notices of <LessonLink id="design-file-storage" /> worked the same way: losing one cost only time, because the device asked for everything after its position. Two things are harder here. The push carries the message itself, so it matters if it arrives twice or out of order. And a person is waiting, so the next routine check has to come within half a minute.
 
 ### Sending again
 
@@ -125,7 +125,7 @@ Consecutive numbers do more than sort. Each device remembers the last number up 
 - 43 arrives. 42 must exist, so something is missing.
 - 42 arrives a second time. The phone already has it and drops it.
 
-To repair a gap the phone asks the service one question: "what comes after 41?" This is <Term id="catch-up">catch-up</Term>, and the number it starts from is a <Term id="log-position">position</Term> like that of a replica reading its leader's log (<LessonLink id="replication" />). The service does not have to remember what it has sent to whom. It keeps one conversation, and each device knows how far it has read.
+To repair a gap the phone asks the service one question: "what comes after 41?" This is <Term id="catch-up">catch-up</Term>, and the number it starts from is a <Term id="log-position">position</Term>, as in the journal of a shared folder (<LessonLink id="design-file-storage" />) or in a leader's log that a replica reads (<LessonLink id="replication" />). The service does not have to remember what it has sent to whom. It keeps one conversation, and each device knows how far it has read.
 
 <Check q="Ben's phone has everything up to 41 and receives 44. What should it ask for, and what should it show meanwhile?">
 
@@ -135,7 +135,7 @@ Everything after 41. Until the answer comes it can hold 44 back or show it below
 
 Many systems give messages ids that contain the time, so that sorting by id sorts by time. That would not be enough here. Such ids say that one message came after another, and not whether something lay between them.
 
-The same question serves a phone that was off for a month, with one addition. The phone may be in hundreds of conversations and cannot ask about each. So the service keeps a list of every person's conversations and, for each, its latest number. The phone compares that list with its own positions, marks what is unread, and fetches the messages of a conversation when somebody opens it.
+As there, the same question serves a phone that was off for a month. Chat needs one addition. The phone may be in hundreds of conversations and cannot ask about each. So the service keeps a list of every person's conversations and, for each, its latest number. The phone compares that list with its own positions, marks what is unread, and fetches the messages of a conversation when somebody opens it.
 
 This list needs care. Messages are sharded by conversation and the list by person, so the two live on different shards and cannot be changed in one transaction. The list is therefore derived from the messages. Each conversation shard has a log of what it stored, and a reader of that log updates the entry of every participant, repeating an update until it succeeds (<LessonLink id="event-logs" />). That costs several small writes for each message. An entry can be a moment late, but it cannot stay behind for good.
 

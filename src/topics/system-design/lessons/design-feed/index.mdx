@@ -123,7 +123,7 @@ The comparison leaves out some work that is the same in every design, such as lo
 
 The Yahoo study tested this choice on real machines, with the follow lists from Twitter and visit rates from a Yahoo service. Neither pure method won everywhere. When posting was frequent, preparing everything loaded the system 47% more than fetching everything. When reading was frequent, fetching everything loaded it 23% more than preparing. [The mixture was better than both](https://sns.cs.princeton.edu/assets/papers/2010-sigmod-silberstein.pdf) throughout.
 
-The authors also proved that each pair of reader and author can be decided on its own, as in the calculation above, if the feed shows a few recent posts from each author. Compare how often the one looks with how often the other posts, and the total comes out lowest. For a feed that is strictly newest first, the proof compares how often the reader looks with how much all the followed accounts post together, which gives one decision per reader.
+The authors also proved that each pair of reader and author can be decided on its own, as in the calculation above, if the feed shows a few recent posts from each author. Compare how often the one looks with how often the other posts, and the total comes out lowest. For a feed that is strictly newest first, the accounts can no longer be judged separately. A post then stays on the page only until enough newer ones have come from *any* followed account, so what counts is how much all of them post together. The paper's rule for that case gives one decision per reader. Our feed need not be exact in its order, and our bill counts each account's lookup by itself, so we keep deciding account by account.
 
 Twitter was moving the same way. Under the heading "The Future", the write-up describes merging in its most-followed accounts at read time, and says that this saves ["10s of percents of computational resources"](https://highscalability.com/the-architecture-twitter-uses-to-deal-with-150m-active-users/). It does not say how far the change had got.
 
@@ -213,7 +213,7 @@ Work can be done when something is written or each time it is read. Compare how 
 
 </Note>
 
-A feed may be seconds late, slightly out of order and short of a few items, and nobody is harmed. Most of this design relied on that. A conversation allows none of it. If a friend writes "Not at the station" and then "Come to the café", both have to arrive, once each and in that order. <LessonLink id="design-chat">The next lesson</LessonLink> designs for that.
+A feed may be seconds late, slightly out of order and short of a few items, and nobody is harmed. Most of this design relied on that. A conversation may be late now and then as well. It may not be out of order, or short of a message without anyone noticing. If a friend writes "Not at the station" and then "Come to the café", both have to arrive, once each and in that order. <LessonLink id="design-chat">The next lesson</LessonLink> designs for that.
 
 <Sources items={[
   { title: 'Feeding Frenzy: Selectively Materializing Users’ Event Feeds', by: 'Silberstein, Terrace, Cooper and Ramakrishnan, Yahoo Research and Princeton', year: 2010, url: 'https://sns.cs.princeton.edu/assets/papers/2010-sigmod-silberstein.pdf', note: 'This lesson’s question treated formally, with measurements. “Push” and “pull” are its words for preparing and fetching.' },

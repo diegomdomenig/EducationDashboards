@@ -6,9 +6,11 @@ import { EndOfSectionFive } from './figures/EndOfSectionFive'
 
 Ana has paid £60 for seat 14C, and Ben has the ticket.
 
-The seat was kept for Ana for ten minutes while she typed in her card details. She pressed "Pay" near the end of that time, and the server handling her purchase stopped. A worker took over, asked the payment provider again with the same key, and learned that her £60 had been taken, once. By then the ten minutes were over. The seat had gone back on sale and Ben had bought it. So the worker's next step, making Ana's ticket, was refused, and rightly: a seat is sold once.
+Until now Balcony held a seat from the moment the buyer pressed "Pay" (<LessonLink id="queues" />). Buyers lost seats while they were still typing in their card details, so the hold now begins when the seat is chosen and lasts ten minutes. The purchase gets its row in the database at the same moment. Pressing "Pay" saves the payment job.
 
-The hold ended when it should. The charge was made exactly once. The seat has one owner. Trying again cannot help, because the last step will be refused every time. Last night's report counts 100 purchases like this one, with a charge and no ticket, among 200,000. (Balcony's numbers are illustrative throughout.)
+Ana chose 14C and pressed "Pay" near the end of her ten minutes, and the server handling her purchase stopped. A worker took over, asked the payment provider again with the same key, and learned that her £60 had been taken, once. By then the ten minutes were over. The seat had gone back on sale and Ben had bought it. So the worker's next step, making Ana's ticket, was refused, and rightly: a seat is sold once.
+
+The hold ended when it should. The charge was made exactly once. The seat has one owner. Trying again cannot help, because the last step will be refused every time. Last night's report counts 100 purchases like this one, with a charge and no ticket, among 200,000. (Balcony's numbers are illustrative throughout.) The comparison with the provider's list, from <LessonLink id="idempotency" />, does not find them. Both lists say that Ana paid £60. What is missing is a ticket, and the provider knows nothing about tickets.
 
 Every part kept its own promise, and no part was responsible for the purchase as a whole. This lesson is about giving it one: how a job that crosses several systems can be made to end properly, either finished or undone.
 
@@ -78,23 +80,23 @@ The figure compares four orders: the simple list, the early email, a charge made
 
 In the first three orders a step behind the line can still be refused for good, after money has moved or a promise has been sent. In Balcony's order the first step behind the line is taking the money. If that is refused, nothing has been taken. After it only the email is left, and it can be repeated until it goes out. If the seat is lost after the money was reserved, the reservation is cancelled, and nobody has paid a fee or been told of a ticket.
 
-**Taking the money is the point of no return.** Until it has happened, a definite refusal leads backward: cancel what was done and release the seat. Step 4 itself can still be refused, though rarely, once the money is reserved. Then the ticket record is cancelled and the seat goes back on sale. No money is lost, but Ana was told that her payment was approved and must now be told that it failed. Once the money is taken, only the file and the email are left. They can be late, but nothing in them can be refused in a way that would justify returning the money, so the purchase goes forward until they are done. The paper of 1987 calls the two directions backward and forward recovery.
+**Taking the money is the point of no return.** Until it has happened, a definite refusal leads backward: cancel what was done and release the seat. Step 4 itself can still be refused, though rarely, once the money is reserved. Then the ticket record is cancelled and the seat goes back on sale. No money is lost, but Ana was told that the seat was hers and must now be told that it is not. Once the money is taken, only the file and the email are left. They can be late, but nothing in them can be refused in a way that would justify returning the money, so the purchase goes forward until they are done. The paper of 1987 calls the two directions backward and forward recovery.
 
 **Silence gives no direction.** If the provider does not answer, the money may or may not be reserved. Balcony asks again with the same key until it has a definite answer, and only then goes forward or back. Reserving and taking are separate requests, so each has its own key: `P-7731-auth-1`, and `P-7731-take`. The first is numbered because Ana may try a second card. The money is taken only once.
 
-**The buyer waits for steps 2 and 3.** Reserving takes about as long as the charge did, 100 ms. The page then says: "Your payment is approved and we are completing your purchase." It does not yet promise a ticket, because step 4 is still to come. A worker takes the money, and a second or two later the page says "You have your ticket."
+**The buyer waits for steps 2 and 3.** Reserving takes about as long as the charge did, 100 ms. After step 3, about 120 ms in all, the page says: "Your card was accepted and seat 14C is yours. Your ticket will follow." In <LessonLink id="queues" /> it could say "You have paid", which would now be false, because the money is not taken yet. The new sentence has a small risk of its own: if step 4 is refused, Balcony has to take it back. That is rare, and the buyer hears at once what she was waiting for. A worker then takes the money, and a second or two later the page says "You have your ticket."
 
 Some ways of paying cannot be split. [ACH, a bank transfer in the United States, and iDEAL, its Dutch counterpart in online shops](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method), are two of them. There Balcony has to charge first and refund if the seat is lost.
 
 ### The whole purchase in one table
 
-With the new order, the states and the answers to the three questions are these. The later figures use the same names.
+With the new order, the states and the answers to the three questions are these. `charging` has become `authorizing`, because the first request now only reserves the money. The later figures use the same names.
 
 | State and limit | What is true | What comes next | If refused, or too late |
 |---|---|---|---|
 | `held`, 10 minutes | The seat is kept for Ana | She pays | Release the seat: `cancelled` |
 | `authorizing`, until the hold ends | The request to reserve £60 is saved with its key; the answer is not known | Reserve, then mark the seat sold | Silence: ask again, same key. Card declined: back to `held`. Hold over: `cancelling` |
-| `sold`, 10 minutes | The seat is sold and the ticket record exists; £60 is reserved | Take the money | Silence: ask again, same key. Refused: `cancelling` |
+| `sold`, 10 minutes | The seat is sold and the ticket record exists; £60 is reserved | Take the money | Silence: ask again, same key. Refused: `cancelling`. Too late: a person |
 | `paid`, 1 hour | The money is taken | Make the file, send the email | Repeat, then a person |
 | `done` | Ana has everything | | |
 | `cancelling`, 10 minutes | Undoing has begun | Cancel the reservation, or refund if the money was taken; release the seat if it is still Ana's | Repeat, then a person |
@@ -114,7 +116,11 @@ This depends on three habits.
 
 **Make each step safe to repeat**, because the successor will do such a step again.
 
-**Change the state only if it is still the state you read.** A claim can run out while its worker is only slow, and then two workers handle the same purchase. Keys stop them from reserving twice. They do not stop one from taking the £60 while the other gives up and releases the seat, since those are different requests with different keys. So a worker that decides to go back first writes `cancelling`, on the condition that the state has not changed (<LessonLink id="concurrency" />), and only then sends a cancellation. If the provider answers that the money was already taken, the purchase goes forward if the seat is still Ana's, and otherwise she gets a refund.
+**Change the state only if it is still the state you read.** A claim can run out while its worker is only slow, and then two workers handle the same purchase. Keys stop them from reserving twice. They do not stop one from taking the £60 while the other cancels the purchase, since those are different requests with different keys.
+
+Suppose Ana's purchase is `sold`. Worker A sends the request to take £60 and freezes before it can record the answer. Its claim runs out. In the meantime the organizer has called off the show, so worker B, which takes over, has to go back. B first changes the state from `sold` to `cancelling`. This succeeds only if the state is still `sold` (<LessonLink id="concurrency" />), and it is. Only then does B ask the provider to cancel the reservation, and it learns that the £60 was already taken. So B sends a refund and releases the seat.
+
+Then A wakes up with the answer "£60 taken" and tries to change `sold` to `paid`. The state is `cancelling`, the change is refused, and A stops. Without the condition, A would have written `paid` over B's decision, and Ana would have received a ticket as well as a refund.
 
 The figure opens in the gap at the provider. It calls every machine that runs the steps a worker.
 
@@ -156,7 +162,9 @@ A chain suits reactions that do not depend on each other. Search and accounting 
 
 A purchase is different. In a chain, the order of the steps is written nowhere. It has to be pieced together from what each part listens to. If the payment part never reacts, no other part knows that something is missing. And the way back is spread over all of them, since each has to listen for every failure that should make it undo its own step.
 
-So Balcony uses a coordinator for the purchase, and events for everything that follows from it. The coordinator is a small piece of code: it reads a purchase's state and does the next thing. The server runs it while the buyer waits, and a worker runs it afterwards.
+So Balcony uses a coordinator and the jobs table for the purchase, and events for everything that follows from it. The coordinator is a small piece of code: it reads a purchase's state and does the next thing. The server runs it while the buyer waits, and a worker runs it afterwards.
+
+Each event is saved in the same transaction as the change of state it reports. Step 3 saves "sold", so search is right within moments. Recording that the money was taken saves "paid", and accounting and the notice to the venue wait for that one. If a purchase is cancelled after step 3, releasing the seat saves an event of its own, because "sold" has been read by then and cannot be taken back.
 
 ## The hold can end while the payment is under way
 

@@ -56,7 +56,7 @@ The warning says process and not machine. A process is one running copy of a pro
 
 The repair is to go through everything the program remembers and ask of each item: will a later request need this? If so, it must live in a place that all copies share.
 
-**Sessions become rows in the database.** At login, the server makes up a long random identifier, stores a row that says "this identifier is Ana, until tomorrow", and gives the identifier to her browser. The browser sends it along with every request. Whichever server receives the request looks up the row.
+**Sessions become rows in the database.** At login, the server makes up a long random identifier, stores a row that says "this identifier is Ana, until tomorrow", and gives the identifier to her browser as a cookie, a small piece of text that the browser stores and sends back with every request. Whichever server receives the request looks up the row.
 
 **The count of wrong passwords becomes a column in Ana's row.** The server adds one to it in a single statement. If it read the number, added one and wrote it back, two guesses arriving together could be counted as one (<LessonLink id="concurrency" />).
 
@@ -142,7 +142,9 @@ How many are doing something? <Term id="requests-in-progress">Requests in progre
 
 The number of open connections grows with every server, although the visitors are the same. With six servers there are simple ways out. Each could keep 12 connections and not 20. The limit could be raised, at the price of memory on the database machine, because PostgreSQL sets some aside for every connection it might have to accept. Both only move the point at which the next few servers bring the problem back.
 
-The lasting answer is one more pool, shared by all servers and placed in front of the database. The servers connect to the pool, which is a small program built to hold thousands of cheap connections. The pool keeps a few real ones to the database. It lends one out for the length of a transaction and then takes it back. At peak Balcony uses 11.5 connections at once, so 25 real ones would be 46% busy. Switch on the shared pool in the figure and add servers: the database still sees 25. The pool is then one more part that must not stop, so it too is run in more than one copy.
+The lasting answer is one more pool, shared by all servers and placed in front of the database. The servers connect to the pool, which is a small program built to hold thousands of cheap connections. The pool keeps a few real ones to the database. It lends one out for the length of a transaction and then takes it back.
+
+<LessonLink id="queueing" /> tells how many it needs. The pool is a shared line, and its workers are the connections. At peak Balcony uses 11.5 of them at once. With 25 they are 46% busy, and a request almost never waits for one. With 12 they would be 96% busy, and most requests would have to wait. So Balcony's pool keeps 25. Switch on the shared pool in the figure and add servers: the database still sees 25. The pool is then one more part that must not stop, so it too is run in more than one copy.
 
 OpenAI described in January 2026 [how it does this for ChatGPT](https://openai.com/index/scaling-postgresql/). Each of its databases accepts at most 5,000 connections, and sudden floods of new ones had used them all up and caused incidents. So it placed a shared pool in front, which brought a second benefit. In OpenAI's tests, connecting took 5 ms on average where it had taken 50.
 

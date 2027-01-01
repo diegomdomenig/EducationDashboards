@@ -53,8 +53,8 @@ const PARTS: PartDef[] = [
   { id: 'payment', name: 'Payment provider', kind: 'card', from: 2, outside: true, box: [446, 36, 78, 48], small: [15, 0] },
   { id: 'email', name: 'Email sender', kind: 'mail', from: 2, outside: true, box: [592, 36, 74, 48], small: [15, 1] },
   // upper row: files, releases, and the work after a reply
-  { id: 'cdn', name: 'CDN', kind: 'cdn', from: 3, box: [158, 163, 86, 50], label: 'above', small: [2, 0] },
-  { id: 'files', name: 'Object storage', kind: 'files', from: 3, box: [262, 163, 78, 50], label: 'above', small: [3, 0], contents: { 3: [c('posters', 'posters and photos')] } },
+  { id: 'cdn', name: 'CDN', kind: 'cdn', from: 3, outside: true, box: [42, 163, 70, 44], label: 'above', small: [1, 0] },
+  { id: 'files', name: 'Object storage', kind: 'files', from: 3, box: [262, 163, 78, 50], label: 'above', small: [2, 0], contents: { 3: [c('posters', 'posters and photos')] } },
   { id: 'release', name: 'Staged releases', kind: 'release', from: 6, box: [365, 163, 80, 50], label: 'above', small: [12, 1] },
   { id: 'coordinator', name: 'Coordinator', kind: 'coordinator', from: 5, box: [479, 163, 84, 50], label: 'above', small: [10, 0] },
   { id: 'workers', name: 'Workers', kind: 'workers', from: 5, box: [592, 163, 80, 50], label: 'above', small: [10, 1] },
@@ -64,7 +64,7 @@ const PARTS: PartDef[] = [
   { id: 'target', name: 'Target', kind: 'target', from: 6, box: [116, 272, 26, 26], label: 'right', small: [14, 1] },
   { id: 'time-limits', name: 'Time limits', kind: 'clock', from: 6, box: [418, 214, 22, 22], label: 'left', small: [14, 0] },
   { id: 'partners', name: 'Partner programs', kind: 'partners', from: 7, outside: true, box: [52, 446, 54, 40], small: [0, 2] },
-  { id: 'public-api', name: 'Public API', kind: 'door', from: 7, box: [158, 446, 78, 40], small: [3, 2] },
+  { id: 'public-api', name: 'Public API', kind: 'door', from: 7, box: [158, 446, 78, 40], small: [2, 2] },
   { id: 'rights', name: 'Narrow rights', kind: 'key', from: 7, box: [506, 482, 24, 24], label: 'right', small: [14, 2] },
   // lower rows: streams, copies and what reads them
   { id: 'collector', name: 'Activity collector', kind: 'collector', from: 4, box: [158, 540, 74, 52], small: [9, 1] },
@@ -123,7 +123,7 @@ export function partsAt(stage: Stage, extras: string[] = []): MapPart[] {
 }
 
 /** `after`: work that happens once the buyer has the reply. */
-export type MapLink = { id: string; from: string; to: string; name: string; path: [number, number][]; labelAt?: [number, number, ('start' | 'middle' | 'end')?]; after?: boolean; main?: boolean }
+export type MapLink = { id: string; from: string; to: string; name: string; path: [number, number][]; labelAt?: [number, number, ('start' | 'middle' | 'end')?]; after?: boolean; main?: boolean; /** the label stands on two lines */ stack?: boolean }
 type LinkDef = MapLink & { since: number; until?: number }
 const l = (id: string, since: number, name: string, path: [number, number][], o: Partial<LinkDef> = {}): LinkDef => { const [from, to] = id.split('>'); return { id, from, to: to.split(':')[0], since, name, path, ...o } }
 const LINKS: LinkDef[] = [
@@ -133,8 +133,9 @@ const LINKS: LinkDef[] = [
   l('servers>email', 2, 'Confirmation emails', [[490, 270], [560, 270], [560, 154]], { until: 2, after: true }),
   l('browsers>balancer', 3, 'Requests to the balancer', [[85, 348], [231, 348]], { main: true, labelAt: [160, 338] }),
   l('balancer>servers', 3, 'Requests to a server', [[265, 348], [284, 348]], { main: true }),
-  l('cdn>browsers', 3, 'Images and stored pages to browsers', [[115, 163], [46, 163], [46, 315]], { labelAt: [36, 150, 'start'] }),
-  l('files>cdn', 3, 'Images fetched once by the CDN', [[223, 163], [201, 163]], { labelAt: [212, 206] }),
+  l('cdn>browsers', 3, 'Images and stored pages to browsers', [[28, 189], [28, 315]], { labelAt: [41, 254, 'start'], stack: true }),
+  l('files>cdn', 3, 'Images fetched once by the CDN', [[223, 163], [86, 163]], { labelAt: [157, 154] }),
+  l('balancer>cdn', 3, 'Public pages fetched by the CDN', [[231, 290], [194, 290], [194, 222], [62, 222], [62, 193]], { labelAt: [150, 215] }),
   l('servers>files', 3, 'Uploads', [[293, 256], [293, 190]]),
   l('servers>cache', 3, 'Event lookups', [[460, 348], [511, 348]], { labelAt: [485, 338] }),
   l('cache>db', 3, 'Lookups the cache could not answer', [[567, 348], [618, 348]], { labelAt: [592, 338] }),
@@ -180,7 +181,7 @@ export function linksAt(stage: Stage, ids: Set<string>): MapLink[] {
 }
 
 /** The five parts of the main program from Section 7 on. */
-export const MODULES = ['Finding events', 'Seats and orders', 'Money', 'Payment provider', 'Messages']
+export const MODULES = ['Finding events', 'Seats and orders', 'Money', 'Payments', 'Messages']
 
 /** Every id that can be selected, broken or highlighted at a stage. */
 export function idsAt(stage: Stage, extras: string[] = []) {

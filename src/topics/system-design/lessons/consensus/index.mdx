@@ -5,9 +5,11 @@ import { NearestMajority } from './figures/NearestMajority'
 
 A referee hands out leadership numbers. It gave 7 to N1 and later 8 to N2, and since nobody else hands out numbers, no two machines ever got the same one. Then the referee goes silent. The next time a leader dies, nobody can appoint another.
 
-So Balcony adds a second referee as a spare. One night the network splits. One referee and N2 are on one side, the other referee and N3 on the other. Each referee hears nothing from its partner, concludes that it is dead, and takes over its work. To do so it appoints a leader with the next number. The first gives number 9 to N2. The second gives number 9 to N3.
+So Balcony adds a second referee as a spare. One night the network splits. One referee and N2 are on one side, the other referee and N3 on the other. N1, by now a follower, can still be reached from both.
 
-There are two leaders again, and this time both hold a valid number. N1 cannot turn either of them away, because neither number is lower than the other. The spare has brought back the very fault that <LessonLink id="failover">fencing</LessonLink> was meant to remove.
+Each referee hears nothing from its partner, concludes that it is dead, and takes over its work. It cannot know whether the partner appointed somebody in the last moment, so to be safe it starts a new leadership with the next number. The first referee renews N2 as number 9. The second cannot reach N2, so it gives number 9 to N3.
+
+There are two leaders again, and this time both hold a valid number. Either one needs only N1's copy to confirm an order. N1 cannot turn either of them away, because neither number is lower than the other. The spare has brought back the very fault that <LessonLink id="failover">fencing</LessonLink> was meant to remove.
 
 What Balcony needs is a group of referees that hands out each number at most once. It has to keep doing so while members crash, freeze or lose contact, and although nobody can tell which of these has happened. This lesson shows how that can be done, what it costs, and what it still leaves to people.
 
@@ -61,9 +63,9 @@ With "Cut below N3", N1 is on the larger side and sells to Ana as if nothing had
 
 This changes how <LessonLink id="failover">the choice of a timeout</LessonLink> looks. A false alarm used to risk two histories. Now it costs a short pause, so the group can afford to wait much less than the ten seconds of the last lesson.
 
-There is still a lower limit. If the wait is not many times longer than a message takes, the leader's "still here" often arrives too late, and the group keeps holding elections. One election is cheap. A steady stream of them stops all sales, because nobody can confirm anything until a leader is found. The authors of Raft, a widely used method of this kind, recommend [150 to 300 ms](https://raft.github.io/raft.pdf). Their test machines needed about 15 ms to send a message to the group and hear back. The database etcd, which is built on Raft, waits one second unless told otherwise, and asks for [at least ten round trips](https://etcd.io/docs/v3.5/tuning/). A group spread over several continents therefore has to wait for seconds.
+There is still a lower limit. If the wait is not many times longer than a message takes to travel, the leader's "still here" often arrives too late, and the group keeps holding elections. One election is cheap. A steady stream of them stops all sales, because nobody can confirm anything until a leader is found. So the wait should be [at least ten round trips](https://etcd.io/docs/v3.5/tuning/). Machines close together can wait [a few hundred milliseconds](https://raft.github.io/raft.pdf), and a group spread over several continents has to wait for seconds.
 
-Each machine draws its waiting time at random from such a range, and the randomness matters. When Raft's authors gave all five test machines the same waiting time, they kept standing for election together and splitting the vote, and finding a leader took more than ten seconds. A spread of only 5 ms brought the typical time without a leader down to [287 ms](https://raft.github.io/raft.pdf).
+Each machine draws its own waiting time at random. If all waited equally long, they would stand for election together and split the vote again and again. In [a test with five machines](https://raft.github.io/raft.pdf) and equal waits, finding a leader took more than ten seconds. A random spread of a few milliseconds brought the typical time down to less than a third of a second.
 
 ## Agree on a list, and you can agree on anything
 
@@ -99,7 +101,7 @@ When the network splits three against two, the two are healthy machines with nea
 
 So for each request, the smaller side has two options. It can refuse. Or it can answer from what it has, and risk being wrong. There is no third, because the only way to be sure is to ask the other side, and that is what the split prevents.
 
-This observation is known as <Term id="cap">CAP</Term>, after three words. *Consistency* here means behaving like one copy (<LessonLink id="consistency" />). *Availability* means that every working machine answers. *Partition* is another word for a network split. It is often summed up as "pick two of three", as if a team could choose the first two and do without splits. Cables break whether or not anyone chose it. Eric Brewer, who proposed CAP, wrote twelve years later that the "2 of 3" formula [was always misleading](https://sites.cs.ucsb.edu/~rich/class/cs293b-cloud/papers/brewer-cap.pdf). What remains is narrower: *while* the network is split, an operation that reaches the smaller side either waits or may be wrong. When the network is whole, CAP asks for nothing.
+This observation is known as <Term id="cap">CAP</Term>, after three words. *Consistency* here means behaving like one copy (<LessonLink id="consistency" />). *Availability* means that every working machine answers. *Partition* is another word for a network split. It is often summed up as "pick two of three", as if a team could choose the first two and do without splits. Cables break whether or not anyone chose it. Eric Brewer, who proposed CAP, wrote twelve years later that the "2 of 3" formula [was always misleading](https://sites.cs.ucsb.edu/~rich/class/cs293b-cloud/papers/brewer-cap.pdf). What remains is narrower: *while* the network is split, an operation that reaches the smaller side either waits or may be wrong. When the network is whole, CAP asks for nothing. Behaving like one copy still has its everyday price, the waiting described in <LessonLink id="consistency" />. CAP adds what happens on the rare day when the other machine cannot be reached at all.
 
 The choice can be made separately for each operation. In the figure, Ana's laptop reaches only the two machines on the smaller side.
 
@@ -143,7 +145,7 @@ The round trip sets how long one decision takes. It does not set how many can be
 
 ### What deserves it
 
-Agreement is worth its price for facts that are small and vital: which machine leads, which settings are current, which machine is responsible for which part of the data. A large system can keep these facts in one small group and let everything else depend on it. Google's service of this kind, Chubby, [usually runs on five machines](https://research.google.com/archive/chubby-osdi06.pdf), and in 2006 several such groups each served tens of thousands of clients at once. A pair of database machines can then ask Chubby which of them leads. Two machines alone could not decide that safely.
+Agreement is worth its price for facts that are small and vital: which machine leads, which settings are current, which machine is responsible for which part of the data. A large system can keep these facts in one small group and let everything else depend on it. Google's service of this kind, Chubby, [usually runs on five machines](https://research.google.com/archive/chubby-osdi06.pdf), and in 2006 several such groups each served tens of thousands of clients at once. A pair of database machines can then ask Chubby which of them leads. Two machines alone could not decide that safely. The pair still needs the fencing of the last lesson, because a former leader may wake up and write. Chubby [gives each leadership a number](https://research.google.com/archive/chubby-osdi06.pdf), and whatever receives the writes has to refuse an old one.
 
 It is wasted on data that can lose an entry without harm, such as a record of page views. It is unnecessary when a single database can decide (<LessonLink id="concurrency" />) and you can accept waiting for its repair, or when a leader fails so rarely that a person can appoint the next.
 
@@ -159,7 +161,11 @@ Nothing the group held became wrong. But the software that looks after Cloudflar
 
 So a group like this is worth watching on its own. Alarms should go off when leaders change often, and when a member is missing. A group of three with one member down still works perfectly, and one more loss stops it.
 
-**It does not promise a good decision.** GitHub's failover tool in 2018 (<LessonLink id="failover" />) used Raft. When the network broke, its members on the West Coast and in a public cloud on the East Coast [formed a proper majority](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/) and promoted databases in the West. There was one decision, reached by the rules, and GitHub's report says that the tool behaved as configured. But the applications in the East now had to cross the country for each write, and they could not work that way. GitHub changed the settings so that leaders are no longer promoted in another region.
+**It does not promise a good decision.** GitHub's failover tool in 2018 (<LessonLink id="failover" />) used Raft. When the network broke, its members on the West Coast and in a public cloud on the East Coast [formed a proper majority](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/) and promoted databases in the West. There was one decision, reached by the rules, and GitHub's report says that the tool behaved as configured.
+
+That decision covered one question, which machines lead. It did not cover the writes. The databases in the East had accepted some that the West had not yet received, so a correct election still left two histories. At Balcony the two go together: an order needs two of the same three machines that elect the leader.
+
+The choice itself was also a poor one. The applications in the East now had to cross the country for each write, and they could not work that way. GitHub changed the settings so that leaders are no longer promoted in another region.
 
 The rules guarantee *one* answer. Which answers are acceptable has to be settled by people beforehand.
 

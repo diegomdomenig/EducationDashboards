@@ -10,7 +10,7 @@ Twenty venues have signed up and nobody has visited yet. Each of the three state
 
 ## From people to requests per second
 
-Start with what somebody on the team can plausibly guess. From what the venues say about their sales, Balcony might get 50,000 visits a day. A visit opens a handful of pages, and each page asks for a few things, so say 10 requests per visit. (These numbers, like all of Balcony's, are illustrative.)
+Start with what somebody on the team can plausibly guess. From what the venues say about their sales, Balcony might get 50,000 visits a day. A visit opens a handful of pages, and each page asks for a few things, so say 10 requests per visit. As in the last lesson, this counts the requests that Balcony's program has to work on. Photos and other ready-made files cost bytes more than work, and come in below, with the network. (These numbers, like all of Balcony's, are illustrative.)
 
 $$
 50{,}000 \text{ visits} \times 10 \text{ requests} = 500{,}000 \text{ requests a day}
@@ -32,11 +32,11 @@ Keep both numbers: 30 per second for an ordinary evening, and 330 for one bad mi
 
 A request uses several things at once: a processor, the database, storage and the network. Take them one at a time. For each, multiply the rate by what one request uses, and compare the result with what one modest machine offers.
 
-**Processor.** A processor consists of several cores, each of which works on one request at a time. What counts here is <Term id="processor-time">processor time</Term>, the time a request keeps one core working. The time it spends waiting for an answer from the database does not count, since the core can serve somebody else meanwhile. Suppose a request needs 50 ms. Thirty requests per second then bring 30 × 0.05 = 1.5 seconds of work every second. One core can do one second of work per second, so this load keeps 1.5 cores busy. **Requests per second times processor time gives <Term id="busy-cores">busy cores</Term>**, and most questions about how many servers are needed start from this product.
+**Processor.** What counts here is <Term id="processor-time">processor time</Term>, the time a request keeps one core working, without its waits. The last lesson went from cores to requests: at 50 ms of processor time each, 4 cores finish at most 80 requests a second. Go the other way with the same 50 ms, which before launch is one more guess. Thirty requests per second bring 30 × 0.05 = 1.5 seconds of work every second. One core can do one second of work per second, so this load keeps 1.5 cores busy. That is the same share of 4 cores as 30 requests are of 80. **Requests per second times processor time gives <Term id="busy-cores">busy cores</Term>**, and most questions about how many servers are needed start from this product.
 
 A server should not be planned to run completely full, because requests then queue up. <LessonLink id="queueing" /> explains how much to spare. Until then, take as a rule that cores should be at most about 65% busy. A small server with 4 cores then offers 2.6, and 1.5 fits.
 
-**Database.** The 50 ms leaves out the database's own work, which happens on another machine. Without a real page to time, assume that this database can answer 200 requests per second. Thirty is 15% of that.
+**Database.** The 50 ms leaves out the database's own work, which happens on another machine. Without a real page to time, assume, as before, that this database can answer 200 requests per second. Thirty is 15% of that.
 
 The mix matters as well as the number. If 2% of visits end in an order, Balcony takes 1,000 orders a day among 500,000 requests. The <Term id="read-write-ratio">read/write ratio</Term> is about 500 to 1. A thousand orders a day is one every 86 seconds on average, and one every 17 seconds at five times that rate. Nearly all the work is showing people things, and later lessons use this to make the site faster.
 
@@ -93,7 +93,16 @@ The bars below the dots show where the uncertainty comes from. Each one moves on
 
 The 94% is a share of imagined launches, drawn from ranges that somebody chose. It is not the probability that the server will cope.
 
-The ranges can also leave something out, and these leave out the crowd at 10 o'clock. Its 330 requests per second keep 330 × 0.05 = 17 cores busy, more than a 16-core machine should carry and far less than the 192-core machine offers. That figure deserves a range as well. With the low and high values from the table for requests and processor time, it runs from 3 to 67. And it is an average over the minute. If half of the people come in the first ten seconds, those seconds bring 1,000 requests per second. That is 50 busy cores at the best guesses and 200 at the high ones, which is too much even for the largest machine.
+The ranges can also leave something out, and these leave out the crowd at 10 o'clock. Its 330 requests per second keep 330 × 0.05 = 17 cores busy, more than a 16-core machine should carry and far less than the 192-core machine offers. That figure deserves a range of its own, which the values above for requests and processor time provide.
+
+It is also an average over the minute, and a minute is long. If half of the people come in the first ten seconds, those seconds bring 1,000 requests per second, three times the average.
+
+| Busy cores during the crowd | Low | Best guess | High |
+|---|---|---|---|
+| Averaged over the minute | 3 | 17 | 67 |
+| First ten seconds, if half come then | 10 | 50 | 200 |
+
+In the bottom row the best guess still fits on the largest machine, and the high one does not.
 
 With a machine that large, though, the processor would not be the first part to fail. The database was assumed to answer 200 requests per second, and the crowd brings 330. A larger web server does nothing about that. Even without a crowd, the high end of the table is almost 700.
 
@@ -113,17 +122,19 @@ This relies on independence. If busy days also bring visitors who browse more, t
 
 An estimate has done its job when it settles a decision. So turn each claim in the plan into a line: how much load would there have to be for the claim to be right? Then see where the range lies.
 
-**"The traffic needs ten servers."** Ten are needed only when nine are too few. Nine servers with 16 cores each, 65% busy, offer 94 busy cores. The best guess is 1.45 and the worst case in the table is 69. The crowd comes to 17 over its minute, or 50 if half of it arrives in the first ten seconds. All of these are below the line. Only the bunched crowd with every other guess at its high, 200 cores, would pass it, and a rare ten seconds is a poor reason to run ten servers all year. (There is a good reason for a second server, which is that the first one may break. It is a different argument, and it does not lead to ten.)
+**"The traffic needs ten servers."** Ten are needed only when nine are too few. Nine servers with 16 cores each, 65% busy, offer 94 busy cores. The best guess is 1.45 and the worst case in the table is 69. Both are below the line. In the table for the crowd only one entry passes it, the 200 cores of a bunched crowd with every other guess at its high, and a rare ten seconds is a poor reason to run ten servers all year. (There is a good reason for a second server, which is that the first one may break. It is a different argument, and it does not lead to ten.)
 
-**"Orders need a storage system of their own."** A database keeps its data in tables, and each new entry is a row. One order adds about five rows: the order, its seats, the payment. Five rows every 17 seconds is 0.3 rows per second. With 200,000 visits and a peak of 15 times the average, it is 3.5. An ordinary database can be expected to write at least 100 rows per second, which is a cautious assumption. Even if all 500 seats of the popular show were sold in one minute, to 500 separate buyers, it would have to write about 42. The share of visitors who order and the five rows are guesses too, but ten times as many rows in the worst case would still be only 35. The claim fails.
+**"Orders need a storage system of their own."** A database keeps its data in tables, and each entry is a row. An order for two seats writes about five rows: the order, two tickets, and the two seats, which are now marked as sold. Five rows every 17 seconds is 0.3 rows per second. With 200,000 visits and a peak of 15 times the average, it is 3.5. An ordinary database can be expected to write at least 100 rows per second, which is a cautious assumption. Even if all 500 seats of the popular show were sold in one minute, to 500 separate buyers, that would be 1,500 rows (an order, a ticket and a seat each), or 25 per second. The share of visitors who order and the five rows are guesses too, but ten times as many rows in the worst case would still be only 35. The claim fails.
 
-**"The trailer will fill the network link."** Sending 20 MB to each of 50,000 visitors is 1 TB a day. Spread over 86,400 seconds that is about 12 MB, or 93 megabits, per second. Five times that at the peak, plus 12 megabits for the pages, gives about 470, close to half of a 1-gigabit link. The low end of the range is 110 megabits and the high end 5,800. The crowd would need about 5,500. The line, which here means a completely full link, runs through the middle of the range. So for a link of this size the claim may be right.
+The database may still turn out too small, since the high end of the table asks it for almost 700 requests per second and it is assumed to answer 200. But nearly all of those are people looking at pages. Only about one request in 500 is an order, so moving the orders elsewhere would bring almost no relief.
+
+**"The trailer will fill the network link."** Sending 20 MB to each of 50,000 visitors is 1 TB a day. Spread over 86,400 seconds that is about 12 MB, or 93 megabits, per second. Five times that at the peak, plus 12 megabits for the pages, gives about 470, close to half of a 1-gigabit link. The low end of the range is 110 megabits and the high end 5,800. The crowd would need about 5,500. The claim says that the link will be full, so the line stands at 1,000 megabits, and it runs through the middle of the range. (To plan with room to spare, stay below 65% of that, 650 megabits.) So for a link of this size the claim may be right.
 
 <ThreeClaims />
 
 The second range is about as wide as the third, and the first is twenty times wider. So the width does not decide whether a question is settled. What decides it is where the range lies. For the orders, even the worst case is almost 30 times below the line. For the servers it comes closer, at about three quarters of the line, while the best guess is 65 times below. Whether the evening peak is 25 or 35 requests per second makes no difference to either claim, so nobody needs to find out.
 
-The third claim is where effort should go, and the estimate shows what to look at: how many megabytes the trailer has, and how many visitors play it. Both can be chosen, at least in part. If the trailer starts only when somebody presses play, and one visitor in eight does, the average falls to 2.5 MB per visit. Then the worst case comes to about 970 megabits, still under the line but only barely. If the file is also halved to 10 MB, the average is 1.25 MB and the worst case about 625 megabits, which leaves room to spare. One in eight is a new guess, but it can be counted from the first day. A design decision has done most of what a measurement would otherwise have had to do.
+The third claim is where effort should go, and the estimate shows what to look at: how many megabytes the trailer has, and how many visitors play it. Both can be chosen, at least in part. If the trailer starts only when somebody presses play, and one visitor in eight does, the average falls to 2.5 MB per visit. Then the worst case comes to about 970 megabits, still under the line but only barely. If the file is also halved to 10 MB, the average is 1.25 MB and the worst case about 625 megabits, which also meets the 65% rule. One in eight is a new guess, but it can be counted from the first day. A design decision has done most of what a measurement would otherwise have had to do.
 
 Google's engineers teach design with sums like these. Their guide says that [sound reasoning and assumptions matter more than any final value](https://sre.google/workbook/non-abstract-design/), and that the assumptions need not be perfect. Writing them down is part of the method. A sum with visible guesses can be corrected by anyone who knows better, while a plan that says "ten servers" can only be believed or doubted.
 
@@ -131,9 +142,11 @@ Google's engineers teach design with sums like these. Their guide says that [sou
 
 All of these comparisons depend on knowing roughly what a machine can do, and it is easy to guess far too low. Take the 192-core machine. At 65% busy it offers 125 cores, and 125 ÷ 0.05 seconds is about 2,500 requests per second. If that is a peak of five times the average, the average is 500 per second. At 10 requests per visit, this makes more than 4 million visits a day, over 80 times what the plan expects.
 
-The same machine has 768 GB of memory and a network link of up to 75 gigabits per second. Such a link would also carry the trailer in the worst case (5.8 gigabits), so that claim could be closed by renting a bigger machine as well. The machine and the data sent would both have to be paid for, which is why shrinking the trailer comes first.
+That is the processor's share only. The database would have to answer 2,500 requests per second as well, and the 200 assumed here would be used up at less than a tenth of this traffic. Its real limit has to be measured.
 
-Stack Overflow, where programmers ask and answer questions, [published its numbers](https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/) for one day in February 2016. It received 209 million requests, which led to 505 million database queries.
+The 192-core machine also has 768 GB of memory and a network link of up to 75 gigabits per second. Such a link would also carry the trailer in the worst case (5.8 gigabits), so that claim could be closed by renting a bigger machine as well. The machine and the data sent would both have to be paid for, which is why shrinking the trailer comes first.
+
+Stack Overflow, where programmers ask and answer questions, [published its numbers](https://nickcraver.com/blog/2016/02/17/stack-overflow-the-architecture-2016-edition/) for one day in February 2016, databases included. It received 209 million requests, which led to 505 million database queries.
 
 <OneSecond />
 
@@ -141,7 +154,13 @@ Two database machines took almost all of the 5,843 queries per second. Balcony's
 
 Nine web servers shared the requests. The author, Nick Craver, explains that they had that many for spare capacity, for failures, and for updating servers one after another. The traffic needed only one. They had tested this by accident a few times: "I'm saying it works. I'm not saying it's a good idea."
 
-The sum from this lesson makes that plausible. Over the day, requests spent 447 hours inside the application. A day has 24 hours, so on average 447 ÷ 24 = 18.6 requests were being worked on at any moment. Much of that time was spent waiting. Craver also lists 168 hours of database queries, 41 of requests to a separate service that looks up questions by tag, and 3 of requests to a cache, which keeps ready answers in memory. If all of these were waits inside the 447 hours, one after another, about 235 hours of work remain. That is roughly 10 busy cores, on a web server that [had 24](https://nickcraver.com/blog/2016/03/29/stack-overflow-the-hardware-2016-edition/). The peak was higher than this average, by an amount that the published totals do not show.
+The sum from this lesson shows why one was enough. Over the day, requests spent 447 hours inside the application. About 212 of those were probably spent waiting for other machines, mostly the database. That leaves some 235 hours of processor work in a day of 24 hours, or roughly 10 busy cores, on a web server that [had 24](https://nickcraver.com/blog/2016/03/29/stack-overflow-the-hardware-2016-edition/). The peak was higher than this average, by an amount that the published totals do not show.
+
+<Deeper title="Where the 212 hours of waiting come from">
+
+Craver lists the time spent on calls to other machines: 169 hours of database queries, 41 of requests to a separate service that looks up questions by tag, and 3 of requests to a cache, which keeps ready answers in memory. Before rounding they add up to 212. Taking that from the 447 hours assumes that all of these calls were waits inside them, and that no request waited for two at once. If some waits overlapped, less time was spent waiting and more cores were busy.
+
+</Deeper>
 
 <Check q="Stack Overflow could run on one web server. Does it follow that a site with the same number of requests can?">
 
@@ -149,7 +168,7 @@ Only if its requests are as cheap. Theirs averaged under 8 ms in the application
 
 </Check>
 
-Cheap requests were an achievement. In 2013 the average was about 18 ms. Craver credits newer hardware and a lot of tuning for the fall to under 8. Other machines also took work off the web servers. The cache alone answered about 67,000 lookups per second, more than ten for each database query. So the case does not promise that every site fits on one machine. What it shows is that the answer lies in the product of two numbers, and that both have to be known.
+Cheap requests were an achievement. In 2013 the average was about 18 ms. Craver credits newer hardware and a lot of tuning for the fall to under 8. Other machines also took work off the web servers. A cache, which keeps ready answers in memory, alone answered about 67,000 lookups per second, more than ten for each database query. So the case does not promise that every site fits on one machine. What it shows is that the answer lies in the product of two numbers, and that both have to be known.
 
 One machine does have a weakness that no size cures. When it stops, everything stops. That is the usual reason for having a second, and several later lessons are about how hard the second one is to add.
 

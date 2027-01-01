@@ -27,7 +27,7 @@ export function scene({ delay, extend, check, lost }: Setup): { run: Run; facts:
     }
     f.sold.push('Ana'); note()
     seat(f.sold.length > 1 ? 'sold again, to Ana' : 'sold to Ana', f.sold.length > 1 ? 'var(--bad)' : ANA); row('sold to Ana')
-    a.after(1.5, () => msg('db', 'ana', 'approved', 1, f.sold.length > 1 ? 'Ana is told that her payment is approved. Ben already has the seat.' : 'Ana is told that her payment is approved.', ANA, () => { f.ana = 'Payment approved'; note() }))
+    a.after(1.5, () => msg('db', 'ana', 'it is yours', 1, f.sold.length > 1 ? 'Ana is told that the seat is hers. Ben was told the same.' : 'Ana is told that the seat is hers.', ANA, () => { f.ana = 'The seat is hers'; note() }))
   }
   const ask = (second: boolean) => msg('db', 'pay', second ? 'ask again, same key' : 'reserve £60', 1, second ? 'No answer has come. Balcony asks again with the key P-7731-auth-1.' : 'Balcony asks the provider to reserve £60, with the key P-7731-auth-1.', ANA, () => {
     if (lost && !second) { f.reserved = 60; note(); a.after(delay - 3, () => msg('pay', 'db', 'reserved', 1, 'The provider has reserved £60, and its answer is lost.', ANA, undefined, { state: 'dropped', note: 'lost' })) }

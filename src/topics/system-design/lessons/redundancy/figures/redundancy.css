@@ -20,7 +20,7 @@
 .rd-years .name { font-weight: 620; font-size: 15px; fill: var(--ink); } .rd-years .soft { font-weight: 450; fill: var(--ink-2); } .rd-years .val { fill: var(--ink); font-weight: 620; font-size: 14px; } .rd-years text { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 
 /* YearOfCards */
-.rd-map.wide { margin: 0 -22px; } .rd-map .bm-tag.st-gone { --tag: var(--surface); --tagink: var(--ink); } .rd-map .bm-tag.st-gone rect { stroke: var(--ink-3); stroke-width: 1.2; }
+.rd-map.wide { margin: 0 -22px; }
 .rd-event { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; align-items: center; min-height: 110px; box-sizing: border-box; margin: 4px 0 16px; padding: 11px 16px; border-radius: 10px; background: var(--sunken); } .rd-event.stop { background: color-mix(in oklab, var(--bad) 10%, var(--surface)); }
 .rd-event b { font-size: 17px; font-weight: 640; } .rd-event p { margin: 2px 0 0; font-size: 14.5px; line-height: 1.45; color: var(--ink-2); }
 .rd-event .chips > div { display: flex; gap: 6px; margin-top: 4px; } .rd-event .chips span { font-size: 13.5px; color: var(--ink-2); }

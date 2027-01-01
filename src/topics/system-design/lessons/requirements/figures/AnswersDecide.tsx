@@ -18,7 +18,7 @@ const PROBLEMS: { text: string; lesson: string; by: (a: Answers) => (Key | 'alwa
   { text: 'Two buyers want the same single seat', lesson: 'concurrency', by: a => a.seats ? ['seats'] : [] },
   { text: 'Many buyers at once must not pass one total', lesson: 'concurrency', by: a => a.seats ? [] : ['seats'] },
   { text: 'A card may be charged twice after a lost reply', lesson: 'idempotency', by: a => a.cards ? ['cards'] : [] },
-  { text: 'The payment company and Balcony must both finish, or both be undone', lesson: 'workflows', by: a => a.cards ? ['cards'] : [] },
+  { text: 'The payment provider and Balcony must both finish, or both be undone', lesson: 'workflows', by: a => a.cards ? ['cards'] : [] },
   { text: '“Sold” can be reversed, so history must be kept', lesson: 'data-models', by: a => (['refunds', 'resale'] as const).filter(k => a[k]) },
   { text: 'Tickets change owner, so every action must check whose it is', lesson: 'login-permissions', by: a => a.resale ? ['resale'] : [] },
   { text: 'More people arrive in a minute than can be served', lesson: 'overload', by: a => a.onsale ? ['onsale'] : [] },

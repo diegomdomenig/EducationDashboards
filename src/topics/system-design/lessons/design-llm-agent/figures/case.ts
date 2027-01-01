@@ -43,7 +43,7 @@ export function scene(outside: boolean, key: Key, stop: Stop): { run: Run; lines
     roomDead = false; items.push({ kind: 'status', lane: 'workspace', at: a.now, status: 'up', label: 'a new one', say: 'A new workspace is started. It needs nothing from the old one.' }); go(.5, ask)
   }
   const pay = () => {
-    const by = gen, made = [...alive()].reverse().find(l => l.step === 5)!, k = key === 'none' ? '' : key === 'order' ? 'refund-40611' : made.text.split('“')[1].slice(0, -1)
+    const by = gen, made = [...alive()].reverse().find(l => l.step === 5)!, k = key === 'none' ? '' : key === 'order' ? 'refund-40611-1' : made.text.split('“')[1].slice(0, -1)
     send('loop', 'refunds', { label: 'refund £90', note: k ? `key: ${k}` : 'no key', tone: MONEY, say: k ? `The loop asks for the refund, with the idempotency key “${k}”.` : 'The loop asks for the refund. Nothing marks it as the same refund as any other.' }, 1, () => {
       const again = !!k && known.has(k); if (k) known.add(k)
       asks.push({ at: a.now, loop: by, key: k, paid: !again })

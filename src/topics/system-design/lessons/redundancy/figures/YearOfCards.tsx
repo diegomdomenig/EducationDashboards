@@ -29,8 +29,8 @@ export function YearOfCards() {
   const s: Setup = { copies, differ }, card = CARDS.find(c => c.id === id)!, hit = struck(card, s), all = total(s), lost = minutes(card, s), stop = stops(card, s), { share, part } = card
   const three = Array.from({ length: copies }, (_, i) => i), isHit = (i: number) => !!part && !!hit[part]?.includes(i)
   const states: Record<string, StateValue> = {}
-  // The shared property is written on each copy. 'gone' leaves the shape of a copy as it is, so it can carry a plain label (restyled in the CSS).
-  if (share && part) for (const i of three) states[`${part}/${i + 1}`] = { state: isHit(i) ? 'broken' : 'gone', tag: valueOf(s, share, i) }
+  // The shared property is written on each copy. 'plain' puts a neutral label on a copy.
+  if (share && part) for (const i of three) states[`${part}/${i + 1}`] = { state: isHit(i) ? 'broken' : 'plain', tag: valueOf(s, share, i) }
   else if (id === 'building') { states['building/A'] = { state: 'broken', tag: '' }; states['servers/1'] = { state: 'broken', tag: 'no power' } }
   else if (id === 'disk') states['db/2'] = { state: 'broken', tag: card.tag }
   else if (id === 'server') states['servers/1'] = { state: 'slow', tag: 'one lost' }

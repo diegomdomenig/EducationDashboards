@@ -5,7 +5,7 @@ import './idempotency.css'
 
 type S = { order: string; balance: number[]; payments: { id: string; amount: number }[]; seat: string; mails: number }
 type Op = { name: string; note?: string; shows: 'order' | 'balance' | 'payments' | 'seat' | 'mails'; run: (s: S) => S; then: string; meanwhile: (s: S) => S; harm: string }
-const START: S = { order: 'pending', balance: [], payments: [], seat: 'held for Ana', mails: 0 }
+const START: S = { order: 'charging', balance: [], payments: [], seat: 'held for Ana', mails: 0 }
 const insert = (id: string, amount: number) => (s: S): S => s.payments.some(p => p.id === id) ? s : { ...s, payments: [...s.payments, { id, amount }] }
 
 const OPS: Op[] = [

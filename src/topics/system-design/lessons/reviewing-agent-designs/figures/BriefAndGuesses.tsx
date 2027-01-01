@@ -6,7 +6,7 @@ import './review.css'
 
 type Row = { title: string; text: string; guess: string; effect: string; promises: string[]; cores?: number; systems?: number }
 const ROWS: Row[] = [
-  { title: 'Must always hold', text: 'P1, P2 and P3, and C3.', guess: 'Duplicates are rare. Support handles them.', effect: 'Nothing keeps P1, P2 or P3', promises: ['P1', 'P2', 'P3'] },
+  { title: 'Must always hold', text: 'P1, P2 and P3, and the target T1.', guess: 'Duplicates are rare. Support handles them.', effect: 'Nothing keeps P1, P2 or P3', promises: ['P1', 'P2', 'P3'] },
   { title: 'Load', text: '500,000 people, 20,000 seats, 896 cores.', guess: 'The site scales to serve all visitors.', effect: `About ${EXTRA.toLocaleString('en-US')} more cores, if they are at most 65% busy`, promises: [], cores: EXTRA },
   { title: 'May be out of date', text: 'The seat map by 5 seconds. The decision to sell, never.', guess: 'The cache says whether a seat is free, also at checkout.', effect: 'P1 has no protection', promises: ['P1'] },
   { title: 'Out of scope', text: 'Selling through the loss of a region.', guess: 'Two regions each sell every seat from their own copy.', effect: 'P1 has no protection, and a second copy of everything to run', promises: ['P1'], systems: 1 },

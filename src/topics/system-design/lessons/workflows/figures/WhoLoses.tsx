@@ -36,7 +36,7 @@ export function WhoLoses() {
   const [row, setRow] = useState(0), [k, setK] = useState(2), [comp, setComp] = useState(true)
   const all = useMemo(() => ORDERS.map(o => o.steps.map((_, i) => run(o.steps, i, comp))), [comp]), r = all[row][k], { w } = r
   const money = r.finished ? ['Has her ticket', 'paid £60'] : w.paid ? ['−£60', 'and no ticket'] : w.refunded ? ['£60 back', 'usually in 5 to 10 business days'] : w.reserved ? ['£60 set aside', w.ticket ? 'and she has a ticket' : 'for days, and no ticket'] : ['£0', r.released ? 'and no ticket. Her reservation is cancelled' : 'and no ticket']
-  const mail = r.finished ? (w.told ? 'She is told, a little late.' : 'Nobody has told her.') : r.released && r.failed.id === 'take' ? 'She was told “approved”.' : w.sorry ? 'Told of a ticket, then sent an apology.' : w.told ? 'She was told she has one.' : ''
+  const mail = r.finished ? (w.told ? 'She is told, a little late.' : 'Nobody has told her.') : r.released && r.failed.id === 'take' ? 'She was told the seat was hers.' : w.sorry ? 'Told of a ticket, then sent an apology.' : w.told ? 'She was told she has one.' : ''
   const shop = w.fee ? ['−£1.50', 'the provider keeps its fee'] : w.ticket && !w.paid ? ['−£60', 'a ticket nobody paid for'] : w.paid && !w.ticket ? ['+£60', 'money it must give back'] : r.finished ? ['+£60', 'the sale is complete'] : ['£0', 'nothing lost']
   return <MotionConfig reducedMotion="user"><Figure title="If this step is refused for good, who is left with a loss?" illustrative="Computed; illustrative fee"
     caption="Choose a cell to follow that run, and compare the rows: only Balcony’s order leaves nobody out of pocket. Then switch the compensating actions off. Simplified: every compensating action succeeds."

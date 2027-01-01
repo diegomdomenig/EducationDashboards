@@ -4,7 +4,7 @@ import './request-path.css'
 
 const TEXT: Record<Shown['kind'], [string, string]> = {
   waiting: ['Buying seat 14C…', 'Please wait.'],
-  confirmed: ['Seat 14C is yours', 'Order 1001 confirmed.'],
+  confirmed: ['Seat 14C is yours', 'Order 9041 confirmed.'],
   failed: ['Something went wrong', FAILED],
   unreachable: ['This site can’t be reached', 'The browser’s own message.'],
 }

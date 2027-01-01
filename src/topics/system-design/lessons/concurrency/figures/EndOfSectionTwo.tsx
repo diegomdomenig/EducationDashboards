@@ -3,7 +3,7 @@ import { Button, Figure } from '@/ui'
 import { BalconyMap, BuyersPage, MapReadout, RecapPanel, type BuyersPageProps, type Recap } from '../../../shared/map/map'
 
 const recaps: Record<string, Recap> = {
-  db: { title: 'The decision at the write', broke: 'Two complete purchases sold 14C twice.', added: 'Conditional updates, and a rule of one valid ticket per seat.', problem: 'The second buyer waits, is refused, or has to start again.' },
+  db: { title: 'The decision at the write', broke: 'Two complete purchases sold 14C twice.', added: 'Conditional updates, a rule of one valid ticket per seat, and a lock on the buyer’s row for the limit of four.', problem: 'The second buyer waits, is refused, or has to start again.' },
   'db.constraints': { broke: 'Several programs wrote rows that contradicted each other.', added: 'Rules the database checks on every write.', problem: 'A refused write is an error that some program must handle.' },
   'db.indexes': { broke: 'Finding a buyer’s tickets meant reading every ticket ever sold.', added: 'Sorted copies of the columns that are searched.', problem: 'Every write has to update the copies too.' },
   'db.log': { broke: 'A power cut left some pages changed and others not.', added: 'A record of each change, written before the tables are touched.', problem: 'Tidying the tables later competes with live work.' },

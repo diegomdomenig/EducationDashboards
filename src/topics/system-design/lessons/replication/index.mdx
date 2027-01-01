@@ -7,7 +7,9 @@ At 20:14 a single part fails: the controller that connects Balcony's one databas
 
 After a power cut the database would rebuild its tables from its log (<LessonLink id="storage-engines" />). Here the log sits on the disks that have become unreachable. If those are damaged as well, every order since the last copy of the data is gone.
 
-The obvious protection is a second machine with the same data. But at this size Balcony takes about 12 orders a second on a busy evening, so "the same data" is a moving target. How does the second machine keep up, what does it not know yet, and what does it add besides safety? (Balcony's numbers are illustrative.)
+Balcony now sells tickets across the whole country. It has ten million visits and 200,000 orders a day, ten times as many as in the last section, which is why it runs 56 servers where it had six. At five times the daily average, a busy evening brings about 12 orders a second.
+
+The obvious protection is a second machine with the same data. With 12 new orders a second, "the same data" is a moving target. How does the second machine keep up, what does it not know yet, and what does it add besides safety? (Balcony's numbers are illustrative.)
 
 ## One machine decides, the others repeat
 

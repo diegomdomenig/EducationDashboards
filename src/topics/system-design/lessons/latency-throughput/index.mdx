@@ -54,19 +54,21 @@ The line can also form at the processor itself. That wait grows as the machine g
 
 ## People meet the tail because they send many requests
 
-At Balcony 12 requests in 1,000 are slow, or 1.2%. But the complaints come from people, and nobody sends one request. A visit to Balcony makes about 10: the list of events, a few event pages, a seat map. The visit goes smoothly only if all 10 are fast. If slow requests strike at random, the chance of that is $0.988^{10}$, which is 88.6%. The other 11.4% of visits contain at least one slow request. In the sample, 1,000 requests are about 100 visits. The 12 slow ones land in 11 or so different visits, because two rarely fall in the same one.
+At Balcony 12 requests in 1,000 are slow, or 1.2%. But the complaints come from people, and nobody sends one request. A visit to Balcony makes about 10: the list of events, a few event pages, a seat map. (These are the requests that Balcony's program has to work on. Images, scripts and other ready-made files come on top, but sending them takes almost no processor time.) The visit goes smoothly only if all 10 are fast. If slow requests strike at random, the chance of that is $0.988^{10}$, which is 88.6%. The other 11.4% of visits contain at least one slow request. In the sample, 1,000 requests are about 100 visits. The 12 slow ones land in 11 or so different visits, because two rarely fall in the same one.
 
 That is the one visit in nine from the logs. The dashboard describes requests, the inbox describes visits.
 
 Larger sites meet the same arithmetic inside a single page. Amazon's 2007 paper says that one page typically needed answers from more than 150 services. Facebook [reported in 2013](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) that loading one of its popular pages fetched 521 separate items on average, from stores spread across hundreds of machines.
 
-Asked one after another, so many calls would add up to a long wait, like the twenty database calls in <LessonLink id="request-path" />. So the server sends as many as it can at the same time, which is called <Term id="fan-out">fan-out</Term>. (It cannot always send all of them. Some items can be asked for only once others have arrived, and Facebook packs several items into one call, 24 on average.) Calls sent together take only as long as the slowest of them. That is a large saving when all are fast. When one is slow, the whole page is.
+Asked one after another, so many calls would add up to a long wait, like the twenty database calls in <LessonLink id="request-path" />. So the server sends as many as it can at the same time, which is called <Term id="fan-out">fan-out</Term>. Calls sent together take only as long as the slowest of them. That is a large saving when all are fast. When one is slow, the whole page is.
 
 <Check q="A page makes 100 calls at once. Each is slow 1% of the time, independently of the others. What share of pages is slow?">
 
 63%. A page escapes only if all 100 calls are fast, and the chance of that is $0.99^{100}$, about 37%.
 
 </Check>
+
+In practice some calls need the result of earlier ones, so they go out in a few waves, and each wave waits for its slowest call. The sum is the same: the page is fast only if every call is.
 
 Below, each line is one page, and it is longer the more calls the page makes. A bright mark is a slow call. One is enough to make the page slow, which tints its whole line.
 

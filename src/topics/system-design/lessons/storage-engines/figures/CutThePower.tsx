@@ -7,9 +7,9 @@ type Step = 'change' | 'append' | 'half' | 'flush' | 'reply' | 0 | 1 | 2
 type Phase = 'run' | 'cut' | 'back'
 const LABEL: Record<Step, string> = { change: 'Change pages in memory', append: 'Add records to log', half: 'Flush, half done', flush: 'Flush done', reply: 'Reply “saved”', 0: 'Table page to disk', 1: 'Ticket index to disk', 2: 'Order index to disk' }
 const PAGES = [
-  { name: 'Tickets table', at: 'Page 227', old: ['9039  7A', '9040  7B'], add: '9041  14C' },
-  { name: 'Index on ticket id', at: 'Page 31', old: ['9039 → 226', '9040 → 226'], add: '9041 → 227' },
-  { name: 'Index on order_id', at: 'Page 1,904', old: ['4519 → 226', '4520 → 226'], add: '4521 → 227' },
+  { name: 'Tickets table', at: 'Page 444', old: ['17748  7A', '17749  3F'], add: '17750  14C' },
+  { name: 'Index on ticket id', at: 'Page 60', old: ['17748 → 444', '17749 → 444'], add: '17750 → 444' },
+  { name: 'Index on order_id', at: 'Page 61', old: ['9039 → 444', '9040 → 444'], add: '9041 → 444' },
 ]
 const RECORDS = ['add to table', 'add to ticket index', 'add to order index']
 
@@ -53,7 +53,7 @@ function Links({ disk, show }: { disk: boolean[]; show: boolean }) {
     <svg width={w} height={34} aria-hidden="true">{ticket && [1, 2].map(k => { const y = k === 1 ? 14 : 28, x = c(0) + (k === 1 ? 10 : -10), stop = (c(k) + c(k - 1)) / 2
       return disk[k] ? <g key={k}><path className="ok" d={`M${c(k)} 0V${y}H${x}V5`} /><path className="tip" d={`M${x} 0l5 8h-10z`} /></g>
         : <g key={k}><path className="broken" d={`M${c(k)} 0V${y}H${stop + 9}`} /><path className="cross" d={`M${stop - 5} ${y - 5}l10 10m0 -10l-10 10`} /></g> })}</svg>
-    <div><span>Search by index</span>{['Ticket 9041', 'Order 4521'].map((n, k) => <span key={n} className={ticket && !disk[k + 1] ? 'bad' : ''}>{n}: <b>{disk[k + 1] ? 'found' : ticket ? 'not found' : 'none'}</b></span>)}</div>
+    <div><span>Search by index</span>{['Ticket 17750', 'Order 9041'].map((n, k) => <span key={n} className={ticket && !disk[k + 1] ? 'bad' : ''}>{n}: <b>{disk[k + 1] ? 'found' : ticket ? 'not found' : 'none'}</b></span>)}</div>
   </div>
 }
 

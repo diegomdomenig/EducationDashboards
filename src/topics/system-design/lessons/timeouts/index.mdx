@@ -3,7 +3,7 @@ import { CutTheTail } from './figures/CutTheTail'
 import { StillWorking } from './figures/StillWorking'
 import { MissingParts } from './figures/MissingParts'
 
-The page that lists concerts in Leeds usually answers in 50 ms. Tonight it takes nine seconds, and the delay is growing by about ten seconds every minute. It reads a few rows from Balcony's own database, which is fast and has spare capacity.
+The page that lists concerts in Leeds usually answers in about 100 ms. Tonight it takes nine seconds, and the delay is growing by about ten seconds every minute. It reads a few rows from Balcony's own database, which is fast and has spare capacity.
 
 One minute ago the company that handles Balcony's card payments became slow. It used to answer in 100 ms and now needs 10 seconds. Its answers are still correct, and it has not refused a single payment. The Leeds page has never called this company. So how did the delay get there, and what would have kept it out?
 
@@ -13,7 +13,7 @@ One minute ago the company that handles Balcony's card payments became slow. It 
 
 A buyer who presses "Pay" waits for the answer of the payment provider, because whether the payment worked is what they want to know (<LessonLink id="queues" />). If the answer does not come, Balcony can show a page that says "we are confirming your payment" and finish in the background. But nobody wrote down how long to wait before showing it. While the provider answered in 100 ms, nobody noticed that the number was missing.
 
-To see what its absence costs, count <Term id="worker">workers</Term>. Here a worker is a place in a web server that handles one request at a time, from start to finish. (The background workers of <LessonLink id="queues" /> are separate programs that no buyer waits for.) Balcony now receives 11,500 requests a second at its daily peak, and each needs 50 ms of processor time. That is 575 processor cores' worth of work. To stay at about 65% busy, Balcony runs 56 servers with 16 cores each, 896 cores in all. Give each core one worker, and there are 896 workers, of which 575 are busy. The other 321 are free.
+To see what its absence costs, count <Term id="worker">workers</Term>. Here a worker is a place in a web server that handles one request at a time, from start to finish. (The background workers of <LessonLink id="queues" /> are separate programs that no buyer waits for.) Balcony now receives 11,500 requests a second at its daily peak, and each needs 50 ms of processor time. That is 575 processor cores' worth of work. (With its usual waits, for the database for example, a request takes about 100 ms. To keep the count simple, this lesson leaves those waits out and lets a page hold its worker only for its 50 ms of work.) To stay at about 65% busy, Balcony runs 56 servers with 16 cores each, 896 cores in all. Give each core one worker, and there are 896 workers, of which 575 are busy. The other 321 are free.
 
 A popular sale adds 50 purchases a second. <Term id="requests-in-progress">Requests in progress</Term> are the rate times the time each takes, so the provider normally occupies 50 × 0.1 = 5 workers. When it needs 10 seconds, the same 50 purchases a second would occupy 50 × 10 = 500. Together with the 575 that makes 1,075, and there are 896.
 
@@ -97,7 +97,7 @@ One limit on one call does not cover a whole purchase. A purchase makes several 
 
 - the buyer's browser, which gives up after 5 seconds;
 - the Balcony server, which gives up after 10;
-- the payment company's library, a piece of code that runs inside the server and makes the call, which gives up after 15;
+- the payment provider's library, a piece of code that runs inside the server and makes the call, which gives up after 15;
 - the payment provider itself, which tonight needs 12.
 
 <Check q="The browser gives up after 5 seconds. Who benefits from what the server and the library do after that?">
@@ -188,7 +188,7 @@ A request that waits still holds a worker, so slowness spreads to everything tha
 
 </Note>
 
-Back to the slow provider. The limit is one second, the listing page takes 50 ms again, and purchases end on the "confirming" page.
+Back to the slow provider. The limit is one second, the listing page is as fast as before, and purchases end on the "confirming" page.
 
 Ben does not have his ticket yet. The purchase has a key that makes it safe to ask again, so Balcony asks again. In the same second it does so for the 49 other purchases that were cut off, and the provider, already too slow for one call each, now gets two. <LessonLink id="retry-storms">The next lesson</LessonLink> shows where that leads.
 

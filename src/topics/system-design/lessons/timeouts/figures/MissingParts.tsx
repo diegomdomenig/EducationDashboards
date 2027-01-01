@@ -9,7 +9,7 @@ const DEPS: { id: Id; name: string; part: string; limit: number; rule: string; k
   { id: 'search', name: 'Search index', part: 'Popular near you', limit: 100, kind: 'Leave out', rule: 'Send the page without the row.' },
   { id: 'reviews', name: 'Review company', part: 'Reviews of the hall', limit: 100, kind: 'Leave out', rule: 'Send the page without them.' },
 ]
-const SOLD = new Set([3, 4, 9, 12, 13, 14, 20, 27, 28, 31, 32, 33, 34]), NORMAL = 50, SLOW = 10
+const SOLD = new Set([3, 4, 9, 12, 13, 14, 20, 27, 28, 31, 32, 33, 34]), NORMAL = 100, SLOW = 10
 
 export function MissingParts() {
   const [slow, setSlow] = useState<Record<Id, boolean>>({ orders: false, text: false, search: true, reviews: true }), [mode, setMode] = useState<'wait' | 'rules'>('rules')
@@ -26,7 +26,7 @@ export function MissingParts() {
           <div className="mp-head"><h5>Friday at Varley Hall</h5><p>Leeds, doors 19:00</p></div>
           <div className="mp-text"><p>Four bands and one long evening. The bar opens with the doors. Seats are numbered.</p>{off('text') && <span className="mp-flag">Text from 2 hours ago</span>}</div>
           {off('orders') ? <div className="mp-seats none"><b>Seats and prices cannot be shown right now.</b><span>Tickets that you already hold are safe. Please try again in a minute.</span></div>
-            : <div className="mp-seats"><div className="grid" aria-label="Seat map">{Array.from({ length: 40 }, (_, i) => <i key={i} className={SOLD.has(i) ? 'sold' : ''} />)}</div><div className="buy"><b>£38</b><span>per ticket</span><em>Choose seats</em></div></div>}
+            : <div className="mp-seats"><div className="grid" aria-label="Seat map">{Array.from({ length: 40 }, (_, i) => <i key={i} className={SOLD.has(i) ? 'sold' : ''} />)}</div><div className="buy"><b>£60</b><span>per ticket</span><em>Choose seats</em></div></div>}
           {off('search') ? <div className="mp-gap">“Popular near you” left out</div> : <div className="mp-row"><h6>Popular near you</h6><div>{['Brass night', 'Late comedy', 'Choir of 80'].map((t, i) => <span key={t}><i style={{ opacity: .3 + .2 * i }} />{t}</span>)}</div></div>}
           {off('reviews') ? <div className="mp-gap">Reviews left out</div> : <div className="mp-row"><h6>Reviews of the hall</h6><p>“You can hear every word, even from the last row.”</p></div>}
         </div>}

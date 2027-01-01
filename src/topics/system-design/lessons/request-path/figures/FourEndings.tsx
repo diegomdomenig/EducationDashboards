@@ -4,8 +4,8 @@ import './request-path.css'
 
 type End = { id: string; status?: string; words?: string; body?: string; allows: number[]; why: string }
 const ENDS: End[] = [
-  { id: '201', status: '201', words: 'Created', body: '{"order": 1001}', allows: [0], why: 'The program that sells the seat reports what it did. The matter is settled.' },
-  { id: '409', status: '409', words: 'Conflict', body: '{"error": "seat already taken"}', allows: [1], why: 'A refusal is also a report. The program looked, and did not sell this buyer the seat.' },
+  { id: '201', status: '201', words: 'Created', body: '{"order": 9041}', allows: [0], why: 'The program that sells the seat reports what it did. The matter is settled.' },
+  { id: '409', status: '409', words: 'Conflict', body: '{"error": "seat already taken"}', allows: [1], why: 'A refusal is also a report. The program looked, and this request did not buy the seat. If Ana had pressed before, the buyer who has it may be Ana.' },
   { id: '500', status: '500', words: 'Internal Server Error', body: '{"error": "something went wrong"}', allows: [0, 1], why: 'An answer arrived, but it reports only that the server ran into trouble. The sale may have been stored before that.' },
   { id: 'none', allows: [0, 1], why: 'Silence fits a request that never arrived, a server that stopped halfway, and a reply that was lost.' },
 ]

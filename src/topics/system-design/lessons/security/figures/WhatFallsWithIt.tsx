@@ -24,15 +24,17 @@ function stepsOf(start: string, g: Guards): string[] {
 const levels = (got: Reached) => Object.keys(got).sort().map(k => k + got[k].level).join()
 const IDLE = { networks: 'Separated networks changes nothing here. What this attacker reaches does not depend on the connections it closes.', backups: 'Backups out of reach changes nothing here. This attacker cannot get to them anyway.' }
 
+/** The tags of the upper row stand on the lower edge of their parts, so an arrow that leaves there starts under the tag. */
+const belowTag = (p: [number, number][]) => p.map((q, i): [number, number] => !i && q[1] > 185 && q[1] < 195 ? [q[0], 199] : q)
 type Hop = { from: string; to: string; step: number }
 function Routes({ hops }: { hops: Hop[] }) {
   const marks = new Map(hops.map(h => [h.from, h.step]))
   return <svg className="se-routes" viewBox="-2 0 904 725" aria-hidden>
     {hops.map(({ from, to, step }) => {
-      const p = routeOf(from, to), [x, y] = p.at(-1)!, [a, b] = p.at(-2)!, dx = Math.sign(x - a), dy = Math.sign(y - b), line = [...p.slice(0, -1), [x - dx * 6, y - dy * 6]].map((q, i) => `${i ? 'L' : 'M'}${q[0]} ${q[1]}`).join(''), at = `${(step - 1) * .45}s`
+      const p = belowTag(routeOf(from, to)), [x, y] = p.at(-1)!, [a, b] = p.at(-2)!, dx = Math.sign(x - a), dy = Math.sign(y - b), line = [...p.slice(0, -1), [x - dx * 6, y - dy * 6]].map((q, i) => `${i ? 'L' : 'M'}${q[0]} ${q[1]}`).join(''), at = `${(step - 1) * .45}s`
       return <g key={from + to}><path d={line} className="under" style={{ animationDelay: at }} /><path d={line} pathLength={1} className="run" style={{ animationDelay: at }} /><path d={`M${x} ${y}l${-dx * 10 - dy * 6} ${-dy * 10 + dx * 6}l${dy * 12} ${-dx * 12}z`} className="tip" style={{ animationDelay: `${(step - 1) * .45 + .4}s` }} /></g>
     })}
-    {[...marks].map(([id, step]) => { const [x, y] = markAt(id, hops.filter(h => h.from === id).map(h => h.to)); return <g key={id} className="mark"><circle cx={x} cy={y} r={10.5} /><text x={x} y={y + 4.8} textAnchor="middle">{step}</text></g> })}
+    {[...marks].map(([id, step]) => { const [x, at] = markAt(id, hops.filter(h => h.from === id).map(h => h.to)), y = at > 170 && at < 190 ? at - 38 : at /* above a short arrow of the upper row, clear of the tags */; return <g key={id} className="mark"><circle cx={x} cy={y} r={10.5} /><text x={x} y={y + 4.8} textAnchor="middle">{step}</text></g> })}
   </svg>
 }
 

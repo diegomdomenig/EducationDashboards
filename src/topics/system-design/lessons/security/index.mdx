@@ -5,7 +5,7 @@ import { EndOfSectionSeven } from './figures/EndOfSectionSeven'
 
 A Balcony engineer needs to convert a file and installs a small free tool. It converts the file. It also contains a second program, which searches the laptop for anything that looks like a password or a key.
 
-The laptop is unlocked and in use, so whatever the engineer can read, the tool can read too. In a settings file it finds a key to Balcony's account at its hosting company, saved months ago to run one script. The key was made with full rights, because that was the first option on the page. One request with this key deletes the orders database. A second deletes the backups.
+The laptop is unlocked and in use, so whatever the engineer can read, the tool can read too. In a settings file it finds a key to Balcony's account at its hosting company, saved months ago to run one script. The key was made with full rights, because that was the first option on the page. One request with this key deletes the orders database. A second deletes the backups. <LessonLink id="backups-recovery" /> advised keeping one copy under another account. Balcony had put that on its list and not done it yet.
 
 The careful rules of <LessonLink id="login-permissions" /> are all still in force. Each one checks a caller who comes to Balcony's program and asks for something. This time the program was never asked. And how much could be lost was settled on the day the key was made, long before the tool arrived.
 
@@ -58,13 +58,13 @@ The damage a captured part can do is fixed beforehand, by the rights it was give
 
 You cannot list all the ways in. But the rights each part holds are finite, they can be looked up, and they are yours to change.
 
-The figure follows this procedure on Balcony's map. It opens with the captured laptop and with the rights as they grew over the years. Every program shares one database password, and the hosting key lies in several places. Two parts on this map are new. The support login belongs to staff who answer customers and can open their orders. The release pipeline is the system that builds new versions of the program and installs them.
+The figure follows this procedure on Balcony's map. It opens with the captured laptop and with the rights as they grew over the years. Every program shares one database password, and the hosting key lies in several places. The map also shows parts that it normally leaves out. The laptop and the hosting account are those from the opening. The outside library is a piece of other people's code that runs inside the main program. The support login belongs to staff who answer customers and can open their orders. The release pipeline is the system that builds new versions of the program and installs them.
 
 The figure tracks the first five harms from the list, and counts deleting the orders and deleting them for good separately. Select any colored part to see the chain of rights that leads there.
 
 <WhatFallsWithIt />
 
-From the laptop, the saved key opens the hosting account in one step. That account owns the storage, including the backups, and the machines on which the programs run. Through the main program the attacker also gets the keys to the payment provider and the email company. An outside library, a piece of other people's code inside the main program, gets just as far. It has all the program's rights, and the program keeps a hosting key in its settings.
+From the laptop, the saved key opens the hosting account in one step. That account owns the storage, including the backups, and the machines on which the programs run. Through the main program the attacker also gets the keys to the payment provider and the email company. The outside library gets just as far. It has all the program's rights, and the program keeps a hosting key in its settings.
 
 An ordinary mistake travels along the same lines. <LessonLink id="backups-recovery" /> told of the coding agent that deleted a production disk at Railway, a hosting company, in April 2026. The agent was no attacker. It was working on something unrelated, had not been told to delete a database, and found a key on the user's machine. Railway writes that the key had ["account scoped access, the maximum access possible"](https://blog.railway.com/p/your-ai-wants-to-nuke-your-database). A narrower kind existed, for a single project, and Railway admits that its own page had not made the choice obvious.
 
@@ -76,7 +76,7 @@ An ordinary mistake travels along the same lines. <LessonLink id="backups-recove
 
 **Who.** Each program, and each agent, gets an identity of its own. If six programs share a password, it cannot be taken away from one of them, and the records cannot say which of the six used it.
 
-**How long.** A key that never expires is as good to a thief years later as on the day it was stolen. In 2024 attackers copied data from customers of Snowflake, a company that stores other companies' databases. Ticketmaster was among those whose data was taken: its owner [reported an intrusion](https://www.sec.gov/Archives/edgar/data/1335258/000133525824000081/lyv-20240520.htm), and a spokesperson [named Snowflake as the host](https://techcrunch.com/2024/05/31/live-nation-confirms-ticketmaster-was-hacked-says-personal-information-stolen-in-data-breach). Google's investigators traced the wider campaign, with about 165 organizations possibly exposed, to [ordinary stolen passwords](https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion). Malicious software had collected them from people's computers, as in our opening, in one case as early as November 2020. Some had not been changed for four years.
+**How long.** A key that never expires is as good to a thief years later as on the day it was stolen. In 2024 attackers copied data from customers of Snowflake, a company that stores other companies' databases. They logged in with [ordinary stolen passwords](https://cloud.google.com/blog/topics/threat-intelligence/unc5537-snowflake-data-theft-extortion). Malicious software had collected these from people's computers, as in our opening, in one case as early as November 2020, and some had not been changed for four years. About 165 organizations were possibly exposed. Ticketmaster's stolen data [had been stored there too](https://techcrunch.com/2024/05/31/live-nation-confirms-ticketmaster-was-hacked-says-personal-information-stolen-in-data-breach).
 
 For a person, the remedy is to ask for something that a copied password does not contain, such as a <Term id="passkey">passkey</Term> or a confirmation on their phone. Logins can also be accepted only from networks where they are expected. Google's report says that the accounts that were broken into had neither protection.
 
@@ -143,11 +143,11 @@ Some fields had a second protection. Most Social Security numbers had been repla
 
 ### For the day it happens anyway
 
-Two things help even when everything above has failed. The first is from <LessonLink id="backups-recovery" />: deletion that takes effect slowly, and backups under an account that no everyday key opens. In the figure this is “Backups out of reach”. Turn it on for the laptop, without narrow rights. The orders can still be deleted, but not for good.
+Two things help even when everything above has failed. The first is the advice from <LessonLink id="backups-recovery" /> that Balcony had put off: deletion that takes effect slowly, and backups under an account that no everyday key opens. In the figure this is “Backups out of reach”. Turn it on for the laptop, without narrow rights. The orders can still be deleted, but not for good.
 
 The second is an <Term id="audit-record">audit record</Term>: who did what, and when, kept where the parts that act can add lines but not change them. After an incident, customers ask what was seen. Equifax could count the attackers' roughly 9,000 queries because logs had recorded them. Without such a record the honest answer is "possibly everything".
 
-A record helps sooner if something watches it, for example an alert when a program reads far more buyers than usual. Nine thousand queries were many more than normal work needed, and nothing at Equifax limited them. A tool that should have inspected the traffic had been blind for about ten months, because a certificate it needed had expired. The longer a captured part goes unnoticed, the more of its reach gets used.
+A record helps sooner if something watches it, for example an alert when a program reads far more buyers than usual. Nine thousand queries were many more than normal work needed, and nothing at Equifax limited them. The attackers' traffic was encrypted. A tool was meant to inspect such traffic, and for that it needed a valid certificate, a file that proves an identity and carries an end date. The certificate had expired about ten months before the break-in. Since then encrypted traffic had passed uninspected, and nobody had noticed. The longer a captured part goes unnoticed, the more of its reach gets used.
 
 <Deeper title="Six kinds of threat, as a checklist">
 
@@ -204,7 +204,7 @@ Assume that one part is in the wrong hands and follow its rights. Make them few,
 
 ## Four lines through Balcony
 
-The last lessons added four lines to Balcony, and none of them was for more load. Modules separate decisions inside the main program. A public API separates Balcony from its partners' programs. A database of its own separates the purchase from everything else. Narrow rights separate each part from what it does not need.
+The last lessons added four lines to Balcony, and none of them was needed because more visitors came. They keep parts from disturbing, misreading or harming each other. Modules separate decisions inside the main program. A public API separates Balcony from its partners' programs. A database of its own separates the purchase from everything else. Narrow rights separate each part from what it does not need.
 
 <EndOfSectionSeven />
 

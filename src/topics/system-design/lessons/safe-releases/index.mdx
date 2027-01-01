@@ -4,7 +4,7 @@ import { SixHoursBehind } from './figures/SixHoursBehind'
 import { OneRowOfData } from './figures/OneRowOfData'
 import { EndOfSectionSix } from './figures/EndOfSectionSix'
 
-One line separates the two versions of Balcony that were running that afternoon. The old one failed almost none of its purchases. The new one, on a tenth of the servers, failed 15% of them. Anyone who had put the two numbers side by side would have seen it within minutes. Nobody had, and it went on for 35 (<LessonLink id="reliability-targets" />).
+On the afternoon of Northlight's email, two versions of Balcony were running side by side. The old one failed almost none of its purchases. The new one, on a tenth of the servers, failed 15% of them. Anyone who had put the two numbers side by side would have seen it within minutes. Nobody had, and it went on for 35 (<LessonLink id="reliability-targets" />).
 
 The new version had passed every test. It could not read the discount rules of one organizer, Northlight, because these were stored in an older form, and the test data contained no rule in that form. About 73 purchases failed. On all the servers it would have been about 730.
 
@@ -36,6 +36,12 @@ The number of people is an area, with the size of the group as one side and the 
 
 Giving a change to a small part of production first, and comparing that part with the rest, is called a <Term id="canary">canary release</Term>, after [the birds that miners took underground](https://sre.google/workbook/canarying-releases/), because gas affected them before it affected people.
 
+### Choose visits, not requests
+
+The group has to consist of visits. Suppose the balancer picked a server afresh for each of a visit's 20 requests. Then one new server in 84 would meet about one visit in five, and a tenth of the servers almost nine in ten, for the reason given in <LessonLink id="overload" />. So the balancer decides once per visitor, from an identifier, whether the visit goes to the new version, and stays with that. This also spares the visitor from meeting two versions in one visit.
+
+The release that failed Northlight had no such rule. That is why a second press of the button usually worked there.
+
 ### Compare with the same minute
 
 The new version has to be compared with something. Yesterday's numbers are a poor choice. A Friday evening differs from a Thursday evening, and from Friday noon, by more than most faults do. The fair comparison is with the unchanged servers in the same minutes. They get the same kind of visitors, the same slow payment provider and the same crowd, so a difference between the groups most likely comes from the version.
@@ -62,7 +68,7 @@ Almost certainly not. About 83 purchases pass through the group in that hour. Th
 
 </Check>
 
-Waiting for the first failure is not enough either, because some purchases always fail. Say that this ordinary rate at Balcony is 1 in 1,000. Then 2,500 purchases contain about 2.5 failures without any fault. The new version adds 5. Is that a signal? An ordinary count of 2.5 varies by chance by roughly its square root, about 1.6, and 5 is three times that. This is about the smallest difference on which a program should act. A looser rule would stop good releases all the time, especially if the program looks every minute and so gives chance many opportunities.
+Waiting for the first failure is not enough either, because some purchases always fail. Take the worst ordinary rate that Balcony's target still allows, 1 in 1,000. (On the afternoon of the last lesson it was far lower.) Then 2,500 purchases contain about 2.5 failures without any fault. The new version adds 5. Is that a signal? An ordinary count of 2.5 varies by chance by roughly its square root, about 1.6, and 5 is three times that. This is about the smallest difference on which a program should act. A looser rule would stop good releases all the time, especially if the program looks every minute and so gives chance many opportunities.
 
 So the fault shows after about 2,500 purchases. At 139 a minute that is 18 minutes of Balcony's whole traffic. A 10% group needs 3 hours to see as many, and a 1% group 30.
 
@@ -78,7 +84,7 @@ Three things follow.
 
 **Comparing by version is worth a great deal.** With the new version on a tenth of the servers, a fault of 1 in 500 appears in the total as 1 in 5,000, which takes 225,000 purchases to see. The total does include every purchase, so it reaches that number in 27 hours and not in 11 days. The comparison needs 3 hours.
 
-**Ordinary failures hide new ones.** If Balcony's ordinary rate rises from 1 in 1,000 to 1 in 100, the fault of 1 in 500 takes nine times as long to see. Repairing small everyday errors makes every later release safer.
+**Ordinary failures hide new ones.** If Balcony's ordinary rate rises from 1 in 1,000 to 1 in 100, the fault of 1 in 500 takes nine times as long to see. If it falls to 1 in 10,000, the fault of 1 in 5,000 shows after about 25,000 purchases instead of 225,000. Repairing small everyday errors makes every later release safer.
 
 **Some faults pass every stage.** Nobody watches a release for eleven days to catch 1 in 5,000. Such a fault is found later, by a customer's complaint or by splitting the failures by organizer, as with Northlight. Gradual release catches what is frequent and quick.
 
@@ -140,7 +146,7 @@ Other companies have met the same problem with other kinds of change.
 
 CrowdStrike tested its program in stages and wrote that this file "is not code". So the file skipped the stages.
 
-At Cloudflare the permission was even introduced gradually, one part of the database at a time. But the file was faulty whenever an updated part produced it, and each file went everywhere. Good and bad files alternated, the network recovered and failed again, and the engineers at first suspected an attack. A stage limits the harm only if the effects of the change stay inside it.
+At Cloudflare the permission was even introduced gradually, one part of the database at a time. But the file was faulty whenever an updated part produced it, and each file went everywhere. That is why the errors came and went in <LessonLink id="reliability-targets" />. A stage limits the harm only if the effects of the change stay inside it.
 
 At Discord the change was routine, and it too began with one zone. That limited the loss to a sixth of the sessions, which was still enough to overload other parts (<LessonLink id="design-chat" /> tells the rest). One step was too large, although it was the first.
 
@@ -156,19 +162,19 @@ Everyone. If a faulty rebuild blocked all cards, every purchase would fail withi
 
 So data and settings get the same treatment: a small group first, a comparison, time to watch and a way back. Amazon sends settings and flags through the same kind of staged process as its programs. CrowdStrike and Google both announced, after their outages, that such data would in future spread in steps.
 
-Two more habits help, because data is often produced by a program with nobody looking. Check a file that your own system has generated as strictly as one that a stranger has sent. And when a new file is unusable, keep working with the last good one. A server at Cloudflare that had refused the oversized file and kept the previous one would have continued with slightly old information.
+Two more habits help, because data is often produced by a program with nobody looking. Check a file that your own system has generated as strictly as one that a stranger has sent. And when a new file is unusable, keep working with the last good one, as <LessonLink id="redundancy" /> advised for settings, and raise an alarm, because the information is now getting old. A server at Cloudflare that had refused the oversized file and kept the previous one would have continued with slightly old information.
 
 Some data cannot wait. A stolen key must stop working everywhere now, and an attack has to be blocked while it is going on. Here speed and caution conflict. What helps is to make the fast road narrow. A list that can only say "this key is no longer valid" can do less damage than a general file of rules, and the program can refuse a list that would suddenly block half of all keys.
 
-## Undo first, explain later
+## The way back has to be prepared
 
-When harm begins shortly after a change, take the change back before looking for the reason. The old version is known to have worked an hour ago. About the fault nothing is known yet, and finding the cause may take minutes or days. Google's engineers needed 10 minutes to find theirs, and Cloudflare's more than two hours.
+The last lesson took the new version back before anybody knew the cause, and kept one server aside to study it (<LessonLink id="reliability-targets" />). Nobody can say beforehand how long an explanation will take. Google's engineers needed 10 minutes to find their cause, and Cloudflare's more than two hours.
 
-Returning to the previous version is called a <Term id="roll-back-release">rollback</Term>. (A database uses the same word for cancelling a transaction that has not been committed. That leaves no trace, and taking back a release can.) With a flag it takes seconds, and with the old version still installed a few minutes. Keep one of the faulty servers aside, without visitors, to study it.
+Returning to the previous version is called a <Term id="roll-back-release">rollback</Term>. (A database uses the same word for cancelling a transaction that has not been committed. That leaves no trace, and taking back a release can.) With a flag it takes seconds, and with the old version still installed a few minutes.
 
 If it turns out that the change was innocent, a good release has been delayed by a day. That is cheap compared with the other mistake.
 
-This works only if the old version can still run in the world that the new one has left behind.
+Going back works only if the old version is still installed and can still run in the world that the new one has left behind.
 
 ### Old and new read each other's data
 

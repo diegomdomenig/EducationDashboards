@@ -98,6 +98,8 @@ Most of these differences cost little more than attention. New versions can go t
 
 A second payment provider is more expensive. It has its own contract, its own fees and its own ways to fail, and the code must be able to deal with both. In the year above it shortens the September closure from 60 minutes to the 2 that it takes to switch. Whether those 58 minutes are worth the cost is a business decision.
 
+It also brings a danger of its own. Only new payments may go to the second provider. A payment that was sent to the first and never answered may have gone through, and asking again is safe only there, because only the first provider knows its key (<LessonLink id="idempotency" />). Sent to the second, it could charge the buyer twice. So it stays with the first provider until its outcome is known, and the buyer goes on reading "we are confirming your payment".
+
 The most thorough difference would be two programs written separately by different people. In a well-known experiment in the 1980s, 27 programmers each wrote a program for the same task, and all 27 went through a million tests. Individually they were extremely reliable. But [more than one failed on the same test](https://www.kth.se/social/files/564df871f2765419e306178d/KnightLeveson.pdf) far more often than independence would predict. Working separately did not stop them from stumbling at the same places. So even this very costly step only reduces what is shared. Outside aircraft and similar cases it is seldom worth it.
 
 Two problems remain after all this. When one copy is lost, the others have to be able to carry on without it. And some things, such as Balcony's own program, will always be shared. The next two sections take them in turn.
@@ -136,7 +138,7 @@ Spread over three buildings, 56 servers lose 19 and keep 37. Those have 592 core
 
 The plan with 84 servers never asks. A system that keeps working on what is already running, with nothing to start or change at the moment of failure, has <Term id="static-stability">static stability</Term>.
 
-The outage of October 2025 at Amazon (<LessonLink id="retry-storms" />) showed the difference. For about eight hours that morning, [new virtual machines](https://aws.amazon.com/message/101925/) in the region could not be started or came up without a working network. Starting them was unreliable for about fourteen hours in all. Machines that were already running "remained healthy". A customer whose plan was to start more could not carry it out. Customers with spare machines were not safe from everything, since other services failed too, but they did not have to wait for new machines.
+The outage of October 2025 at Amazon (<LessonLink id="retry-storms" />) showed the difference. For almost eleven hours, [new virtual machines](https://aws.amazon.com/message/101925/) in the region often could not be started, or came up without a working network. Starting them was back to normal only after about fourteen. Machines that were already running "remained healthy". A customer whose plan was to start more could not carry it out. Customers with spare machines were not safe from everything, since other services failed too, but they did not have to wait for new machines.
 
 Two numbers show whether such protection is real. One is how busy the servers would be if the largest building were lost now. The other is how long ago a building was last switched off on purpose to test this.
 
@@ -166,6 +168,8 @@ A cell also protects only what is inside it. Balcony's orders stay in one databa
 
 How far to divide is open. More cells mean fewer people harmed by each fault, more idle capacity and more work to operate them. There is no general rule, and published advice comes mostly from very large companies.
 
+Balcony does not divide its servers for now. Its largest organizer sells 15% of the tickets, more than an eighth, so it would overload any of the eight groups. Many faults of this kind also arrive with a new version, and releasing in stages (<LessonLink id="safe-releases" />) limits those for less money. If one organizer's data stopped the whole site a second time, that would be the sign to reconsider.
+
 ### A cell can also be a place
 
 Slack divided its system along its buildings. On 30 June 2021 the network link of one zone failed on and off. Seen from inside that zone, the servers in the other zones seemed to be failing. Seen from the other zones, the servers in that one did. Requests from everywhere passed through servers in every zone, so users everywhere saw errors, and the parts of the system disagreed about which of them were working. Its engineers asked why the loss of one zone was visible to users at all.
@@ -194,7 +198,7 @@ For Balcony three buildings are enough. A second region becomes reasonable when 
 
 <Note kind="key">
 
-A second copy protects against failures that hit one copy at a time. What remains is set by what the copies share, so before adding a third, list what the first two have in common and make it differ. Keep enough running that a loss needs no action. Where a cause must be shared, such as your own program, divide the customers so that it reaches few of them.
+A second copy protects against failures that hit one copy at a time. What remains is set by what the copies share, so before adding a third, list what the first two have in common and make it differ. Keep enough running that a loss needs no action. Where a cause must be shared, such as your own program, limit how many customers it reaches, by dividing them into cells or by releasing in stages.
 
 </Note>
 

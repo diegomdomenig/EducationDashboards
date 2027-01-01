@@ -122,7 +122,7 @@ Such a change is hard to see afterwards. A database can list its slowest queries
 
 An index makes one query fast. It cannot help with asking too many.
 
-Balcony's listing page shows 50 events with the name of each one's venue. The code fetches the list of events, then goes through it and fetches the venue of each. That is 51 queries. Each finds its row by primary key in a few pages. But each is also a separate message to the database, and the next is not sent until the answer is back. Within one building such a round trip takes about [half a millisecond](https://colin-scott.github.io/personal_website/research/interactive_latency.html), so the page spends 25 ms waiting where one trip would cost half a millisecond.
+Balcony's listing page shows 50 events with the name of each one's venue. The code fetches the list of events, then goes through it and fetches the venue of each. That is 51 queries. Each finds its row by primary key in a few pages. But each is also a separate trip to the database, and the next does not start until the answer is back. <LessonLink id="request-path" /> counted what twenty such trips in a row cost. Here there are 51, at about [half a millisecond](https://colin-scott.github.io/personal_website/research/interactive_latency.html) each within one building, so the page spends 25 ms waiting where one trip would cost half a millisecond.
 
 A visitor would not notice 25 ms. But the wait grows with the length of the list and with the distance to the database. At 5 ms a trip, the same page waits a quarter of a second. The figure shows the log of these queries, and below it the trips laid end to end.
 

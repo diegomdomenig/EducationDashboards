@@ -60,7 +60,7 @@ export function SixteenWorkers() {
         tracks={[...same ? [] : [{ name: 'plain', data: plain, color: 'var(--ink-3)', width: 1.5, dash: true }], { name: 'now', data: now, area: true, color: 'var(--s1)', width: 2.5 }]} bands={stopped === null ? [] : [{ from: stopped, to: END }]} marks={[...gone === null ? [] : [{ x: gone, label: 'last free worker gone' }]]}>
         {a => <>{stopped !== null && <g><line x1={a.x(stopped)} x2={a.x(stopped)} y2={a.h} stroke="var(--ink-2)" strokeWidth={1.5} />{(a.w < 500 ? ['no page', 'answered'] : ['no page answered from here']).map((l, i) => <text key={l} className="mark-label" x={a.x(stopped) + 9} y={30 + 17 * i}>{l}</text>)}</g>}{!same && <text className="mark-label" x={a.w} y={a.y(4.4)} textAnchor="end" style={{ fill: 'var(--ink-2)' }}>{a.w < 500 ? 'before' : 'before: 10 s, no limit, shared'}</text>}</>}
       </TimeStrip>
-      <div className="to-note">{sweep ? 'Fast forward' : speedText(SPEED)}. One server stands for all 56. A purchase’s own processor work is left out.</div>
+      <div className="to-note">{sweep ? 'Fast forward' : speedText(SPEED)}. One server stands for all 56. A purchase’s own processor work and a page’s usual short waits are left out.</div>
     </div></div>
   </Figure>
 }

@@ -5,13 +5,13 @@ import { LateWarning } from './figures/LateWarning'
 import { TwoStops } from './figures/TwoStops'
 import { TenMinutes } from './figures/TenMinutes'
 
-In March, one server process on Balcony's machine receives 14 requests a second and answers them in 167 ms on average. In June it receives 19 a second, about a third more, and the average answer takes a full second. No code has changed and nothing is broken. The process could finish 20 requests a second, so even in June it has idle moments.
+In March, one processor core of Balcony's server receives 14 requests a second and answers them in 167 ms on average. In June it receives 19 a second, about a third more, and the average answer takes a full second. No code has changed and nothing is broken. The core could finish 20 requests a second, so even in June it has idle moments.
 
 Each request still needs the same 50 ms of work. The other 950 ms are spent waiting. In March the waiting was 117 ms. Where does so much of it come from, when the traffic grew by a third and there is still room? (Balcony's figures are illustrative. They are calculated from a model that this lesson explains.)
 
 ## A worker that is idle a third of the time still has a queue
 
-Take the smallest case: one process on one processor core, which finishes one request before it starts the next. Anything that handles work in this way is a <Term id="worker">worker</Term>.
+Take the smallest case: one processor core with its own requests, which finishes one before it starts the next. (Balcony's server has several cores. What changes when they share the work comes later in this lesson.) Anything that handles work in this way is a <Term id="worker">worker</Term>.
 
 In March, 14 requests arrive each second and each needs 0.05 seconds of work. That makes 0.7 seconds of work per second, so the worker is busy 70% of the time. This share is its <Term id="utilization">utilization</Term>. For the remaining 30% it has nothing to do.
 
@@ -29,7 +29,7 @@ Visitors do not coordinate like this. One gap between two requests is 5 ms and a
 
 <FourPatterns />
 
-With random arrivals alone the average rises from 50 ms to 108 ms. If requests also differ in size, some short and some long, it is 167 ms. That is Balcony's process in March: 50 ms of work and 117 ms of waiting. If the same requests come in groups of five, it is 500 ms. Groups are ordinary on the web, because opening one page often makes the browser ask for several things at once.
+With random arrivals alone the average rises from 50 ms to 108 ms. If requests also differ in size, some short and some long, it is 167 ms. That is Balcony's core in March: 50 ms of work and 117 ms of waiting. If the same requests come in groups of five, it is 500 ms. Groups are ordinary on the web, because opening one page often makes the browser ask for several things at once.
 
 ## Halve the idle time and the delay doubles
 
@@ -103,15 +103,15 @@ The effect grows with the group. At 90% busy, 96 workers on one line average 51 
 
 So "70% busy" says little by itself. With one worker the average time is 167 ms, more than three times the work. With 16 on a shared line it is 51 ms. To judge a utilization figure you need to know how many workers share the line behind it.
 
-Sharing has a condition: any free worker must be able to take the next request. Processes on one machine can be set up that way. Separate machines do not share a line by themselves, which is the problem of <LessonLink id="load-balancing" />.
+Sharing has a condition: any free worker must be able to take the next request. The cores of one machine can be set up that way. Separate machines do not share a line by themselves, which is the problem of <LessonLink id="load-balancing" />.
 
 ## Some lines will always have one worker
 
 A system with hundreds of cores still contains places where only one thing can happen at a time. Redis is one. Another is a row in the database that every request has to lock.
 
-Take a standing show, where every purchase locks the row that counts the places left (<LessonLink id="concurrency" />). While one purchase holds it, the others wait. The row behaves like a worker, and the time the lock is held is its work. If that is 50 ms on average, no more than 20 purchases a second can pass, whatever the servers can do. At 18 a second the row is 90% busy, and by the one-worker formula each purchase spends about half a second there. So about 9 purchases are at the row at any moment, and each also occupies the server process that is handling it.
+Take a standing show, where every purchase locks the row that counts the places left (<LessonLink id="concurrency" />). While one purchase holds it, the others wait. The row behaves like a worker, and the time the lock is held is its work. If that is 50 ms on average, no more than 20 purchases a second can pass, whatever the servers can do. At 18 a second the row is 90% busy, and by the one-worker formula each purchase spends about half a second there. So about 9 purchases are at the row at any moment, and each of them also stays in progress on its server.
 
-A graph of processor use will not show this. A process that waits for a lock or for an answer is occupied while its processor core has nothing to do. When something is slow and the servers look relaxed, look for the resource with the fewest workers as well as for the busiest one, and count how many processes are occupied. <LessonLink id="timeouts" /> shows how such waiting can use up every process a server has.
+A graph of processor use will not show this. A request that waits for a lock or for an answer is still in progress, and it gives the processor nothing to do. When something is slow and the servers look relaxed, look for the resource with the fewest workers as well as for the busiest one, and count the requests in progress. <LessonLink id="timeouts" /> shows how such waiting can fill up a server whose processor has little to do.
 
 ## A large group gives little warning
 
@@ -139,7 +139,7 @@ For a one-worker line the reason is simpler. There, the margin is what keeps the
 
 How much is enough? Between 65% and 70% busy at peak is a common habit, and it is not a derived result. Brendan Gregg, the author of a widely used checklist for finding performance problems, says that utilization beyond 70% [can begin to be a problem](https://www.brendangregg.com/usemethod.html), partly because the figure is an average. He describes a customer whose monitoring never showed the processors above 80%. The tool reported five-minute averages, and within them the processors were at 100% for seconds at a time. During those seconds a queue forms. So a utilization figure needs its period as well as its number of workers.
 
-A large group that has been measured can be run closer to its limit. Facebook first tested single web servers, to find how many requests a second each could answer with little delay. Multiplied by the number of servers, that gave the capacity a whole group should have. Then it steered more and more real users to one group, and stopped when the slowest 1% of answers or the error rate went past a limit. The first tests stopped at about 70% of the calculated capacity. By 2016, after about three years of finding and fixing what stopped them, they [routinely exceeded 90%](https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan). These are shares of a request rate that already allows for delay, not of processor time, so they cannot be compared directly with the 70% above. What carries over is that measuring removes part of the uncertainty that headroom has to cover.
+Part of this margin covers what nobody knows about the system, so measuring can reduce it. Facebook calculated what a group of web servers should be able to carry, from tests of single servers. Then it steered more and more real users to one group until answers became too slow or errors too frequent, fixed what had given way, and tried again. By 2016, after about three years of this, its groups [carried far more of their calculated capacity](https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan) than in the first tests.
 
 Some work needs little headroom. Nobody waits for a report made overnight, so the workers that make it can run at nearly 100%.
 
@@ -149,11 +149,11 @@ Most requests pass through several resources, each with its own workers and its 
 
 In one of Facebook's tests, answers became too slow before the web servers reached their calculated capacity. The share of each answer's time spent on the cache, a separate store that the servers read from, had risen from about 15% to about 40%. The cache as a whole was not the problem. A few of its machines held much of the most popular data and had run out of processor time. Spreading the data more evenly fixed it.
 
-A calculated example shows how the bottleneck moves. Suppose every Balcony request needs 50 ms on a server core and then 20 ms from one of the database's workers. Assume the core is free for other requests while this one is at the database. (That takes more processes than cores, since a process that waits for the answer stays occupied.) Sixteen cores can then finish 320 requests a second. Eight database workers can finish 400.
+A calculated example shows how the bottleneck moves. Suppose every request on some site needs 50 ms on a server core and then 20 ms from one of eight database workers. Assume the core is free for other requests while this one is at the database. Sixteen cores can then finish 320 requests a second. The database workers can finish 400.
 
 <TwoStops />
 
-At 300 a second a request waits 37 ms for a core and 4 ms for the database. The cores are the problem, so Balcony doubles them to 32. Traffic grows to 380. The wait for a core is gone, and the wait for the database is 42 ms, because the database is now 95% busy.
+At 300 a second a request waits 37 ms for a core and 4 ms for the database. The cores are the problem, so the team doubles them to 32. Traffic grows to 380. The wait for a core is gone, and the wait for the database is 42 ms, because the database is now 95% busy.
 
 Doubling the cores raised the limit from 320 to 400, where one might have expected 640. The money was not wasted, but the next purchase of cores would be. Before enlarging a part, ask which one fills next and how far away that is.
 
@@ -185,7 +185,7 @@ For Balcony, the answer to a slow June is more workers on a shared line, with he
   { title: 'Latency Sneaks Up On You', by: 'Marc Brooker', year: 2021, url: 'https://brooker.co.za/blog/2021/08/05/utilization.html', note: 'The one-worker model in a page, and the case for watching the slowest requests.' },
   { title: 'Queueing', by: 'Sam Rose', year: 2024, url: 'https://encore.dev/blog/queueing', note: 'Animated queues that fill, refuse and serve in different orders. Continues where the last section stops.' },
   { title: 'The USE Method', by: 'Brendan Gregg', url: 'https://www.brendangregg.com/usemethod.html', note: 'A checklist for finding the resource that is full, the 70% remark, and the averages that hid bursts at 100%.' },
-  { title: 'Kraken: Leveraging Live Traffic Tests to Identify and Resolve Resource Utilization Bottlenecks in Large Scale Web Services', by: 'Veeraraghavan et al., Facebook', year: 2016, url: 'https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan', note: 'Loading live systems until something gives way, and what gave way.' },
+  { title: 'Kraken: Leveraging Live Traffic Tests to Identify and Resolve Resource Utilization Bottlenecks in Large Scale Web Services', by: 'Veeraraghavan et al., Facebook', year: 2016, url: 'https://www.usenix.org/conference/osdi16/technical-sessions/presentation/veeraraghavan', note: 'Loading live systems until something gives way, and what gave way. The first tests stopped at about 70% of the calculated capacity, the later ones routinely passed 90%. These are shares of a request rate that already allows for delay, not of processor time.' },
   { title: 'Diagnosing latency issues', by: 'Redis documentation', url: 'https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/latency/', note: 'What it means in practice to have one worker.' },
   { title: 'Redis benchmark', by: 'Redis documentation', url: 'https://redis.io/docs/latest/operate/oss_and_stack/management/optimization/benchmarks/', note: 'Commands per second on several machines, and what changes the figure.' },
   { title: 'Agner Krarup Erlang', by: 'MacTutor History of Mathematics', url: 'https://mathshistory.st-andrews.ac.uk/Biographies/Erlang/', note: 'The telephone engineer’s problem behind the models.' },

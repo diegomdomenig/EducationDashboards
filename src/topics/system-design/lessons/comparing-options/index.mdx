@@ -10,7 +10,7 @@ Three engineers each have a remedy. The first would improve the word search that
 
 Balcony took the second way, and <LessonLink id="event-logs" /> has already shown it running. Here we go back to the moment of the choice and make it properly: how much effort it deserves, which options to drop, what the others really cost, and which guess is worth checking.
 
-(Balcony, its work estimates and its loads are illustrative. Prices and wages are real US figures, last checked on 31 December 2026.)
+(Balcony, its work estimates and its loads are illustrative. Prices and wages are real US figures, last checked on 31 December 2026. Balcony sells in pounds. To keep one currency, this lesson writes its income and its ticket price in dollars too, as if it ran in the United States.)
 
 ## Two options that belong on every list
 
@@ -18,7 +18,7 @@ People propose what they would like to build. So two options are often missing f
 
 **Doing nothing has a cost, and it can be estimated.** How often do people misspell an artist? Google once [published its own count](https://archive.google/jobs/britney.html) for one singer. Over three months, 488,941 users typed "britney spears" correctly. Another 146,258 typed one of 592 other spellings, from "brittany" to "prietny", which Google's system corrected. That is 23% of them.
 
-At the moment of the choice, Balcony has a million visits a day and sells 20,000 orders. Suppose that one order in a hundred is lost because a search found nothing, and that Balcony keeps \$5 of each order. Doing nothing then costs \$1,000 a day, or \$30,000 a month. Both inputs are guesses. They are enough to show that the problem deserves some money, and they set the amount that any other option has to beat.
+So misspelling is common. Balcony would lose far fewer orders than that. Many artists have easier names, and most people who get no result try again or find the show another way. Suppose that in the end one order in a hundred is lost. At the moment of the choice, Balcony has a million visits a day and sells 20,000 orders, which makes 200 lost orders. Suppose also that Balcony keeps \$5 of each order. Doing nothing then costs \$1,000 a day, or \$30,000 a month. Both inputs are guesses. They are enough to show that the problem deserves some money, and they set the amount that any other option has to beat.
 
 **The smallest thing** is found by asking how you would solve the problem without adding anything new, the question from Dan McKinley in <LessonLink id="choosing-database" />. At Balcony somebody did propose it. The first engineer wants to tune the <Term id="inverted-index">inverted index</Term> in the database that Balcony already has. Even if it loses, it shows what the larger options have to improve on.
 
@@ -38,7 +38,7 @@ The days of work are invented for the example. The fee is the [list price of Alg
 
 The "No" in the first column is an assumption about a plain word index, which looks up words as they are spelled. PostgreSQL also has [an extension that finds similar words](https://www.postgresql.org/docs/current/pgtrgm.html), by comparing the groups of three letters they contain. It might well be good enough, and before the decision is final we will test it.
 
-One cost is missing from the table on purpose. Both the engine and the hosted service hold a copy of the events, so both must be told of every change through the <Term id="event-log">event log</Term>. That work is the same on both sides and cannot decide between them.
+One cost is missing from the table on purpose. Both the engine and the hosted service hold a copy of the events, so both must be told of every change. At this size a job carries each change to them, as in <LessonLink id="queues" />. (The <Term id="event-log">event log</Term> came later and took over that work.) The work is the same for both, so it cannot decide between them. It does count against both when they are compared with the database query, which needs no copy.
 
 ## First ask what it would take to undo
 
@@ -62,7 +62,7 @@ Code by itself is seldom what makes a choice permanent.
 
 The question also works under pressure. In 2018 a network fault left two of GitHub's data centers, on opposite coasts of the US, each holding writes that the other lacked (<LessonLink id="failover" />). GitHub could recover quickly and throw some of them away, or keep them all and [stay degraded for a day](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/). It kept them. A slow recovery ends, and discarded user data may never come back.
 
-Now apply it to search. The index is a copy, and the event log can fill another. Replacing the engine with the hosted service means building the second copy beside the first and switching over, which takes weeks. Balcony can afford that mistake, so the choice deserves an afternoon of arithmetic and one or two cheap measurements. The rest of this lesson does them.
+Now apply it to search. The index is a copy, and another can be filled from the main database. Replacing the engine with the hosted service means building the second copy beside the first and switching over, which takes weeks. Balcony can afford that mistake, so the choice deserves an afternoon of arithmetic and one or two cheap measurements. The rest of this lesson does them.
 
 ## Remove options before giving points
 
@@ -80,7 +80,7 @@ Balcony has one requirement here: a search must find an artist whose name is sli
 
 The database query wins with 16 points and fails the requirement. Ben is still told that Zoë Maréchal is not playing. Turn on the switch and it goes.
 
-Two columns go with it. Search quality matters as much as ever, but both survivors have it in full, so it can no longer tell them apart. They are also equally easy to leave. Either way the index is a copy that can be filled again from the event log. **Compare the survivors only on what differs between them.**
+Two columns go with it. Search quality matters as much as ever, but both survivors have it in full, so it can no longer tell them apart. They are also equally easy to leave. Either way the index is a copy that can be filled again from the main database. **Compare the survivors only on what differs between them.**
 
 Then a second weakness appears. The engine leads by 6 to 5. Give running effort a weight of 2, and the hosted service leads by 9 to 8. Nobody has learned anything new about either option. Someone has changed their mind about effort, and the total reports it back as a result. A table like this is useful for finding out where people disagree. It does not resolve the disagreement.
 
@@ -139,7 +139,7 @@ The 70% is an average over all industries and may not fit software companies. Of
 
 Even that is not the return on the move. It leaves out the engineers who built the new storage system. And files had been kept in both places during the move, so part of the fall is the end of paying twice.
 
-People can also drop out of the sum, for the same reason as the event log did. When the software company 37signals left the cloud, [the same people](https://world.hey.com/dhh/the-big-cloud-exit-faq-20274010) who had looked after its programs there went on to look after them on its own machines. Their pay was equal on both sides, and the \$3.2 million it had been spending on the cloud in a year could be compared with the price of servers directly. So ask who would do different work under each option, and count that.
+People can also drop out of the sum, for the same reason as the work of keeping the copy up to date. When the software company 37signals left the cloud, [the same people](https://world.hey.com/dhh/the-big-cloud-exit-faq-20274010) who had looked after its programs there went on to look after them on its own machines. Their pay was equal on both sides, and the \$3.2 million it had been spending on the cloud in a year could be compared with the price of servers directly. So ask who would do different work under each option, and count that.
 
 ## Find the border, then see which guess could cross it
 
@@ -183,9 +183,9 @@ It works for the whole site as well. In the figure every small square is one cen
 
 <OneOrder />
 
-From launch to national scale the number of orders grew 200 times and the team from 2 people to 15, so the cost of people for each order fell from 106 cents to 4. Servers are bought in proportion to load, so from Growth to National their cost per order stayed at about half a cent.
+Two kinds of cost behave differently here. A team is paid the same however many orders come in, so growth spreads its cost thinner: from launch to national scale, people fell from 106 cents an order to 4, although the team grew as well. Servers are bought for the load, so their cost per order hardly moves. It is about half a cent at Growth and at National, with ten times the orders.
 
-Then the number of orders stayed the same while the team grew to 80, and people came to 21 cents. Balcony also bought half as many servers again, to survive the loss of a building (<LessonLink id="redundancy" />), which raised their share from 0.5 to 0.7 cents. The 80 people are not a waste. They build what will be sold next year, and the measure sets their pay against this year's orders only.
+At the last stage, this year's orders pay for next year's product. The number of orders is the same as before, but 80 people now build what will be sold later, and their pay comes to 21 cents an order. That is not a waste. The measure sets it against this year's orders only. Balcony also bought half as many servers again, to survive the loss of a building (<LessonLink id="redundancy" />).
 
 Now move the slider. Planning for busier servers is risky (<LessonLink id="queueing" />), and it saves a fraction of a cent. Balcony's 84 servers are about 9% busy on average. They are there for the daily peak and for the day a building is lost. That readiness is most of the server bill, and the whole bill is less than one square. A company that spent more on machines than on people would find the opposite.
 

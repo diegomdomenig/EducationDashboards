@@ -28,10 +28,10 @@ export function WhereIsBen() {
   const drop = (n: number, delay: number) => path(`M${sx(n)} ${sy + sh + 3}V${benY - 22}`, { x: sx(n), y: benY - 13 }, 'down', delay)
   const second = meeting ? .4 : .8, old = arrives ? '' : narrow ? ' (old)' : ' (out of date)'
   return <Figure title="A push to where Ben was" illustrative
-    controls={<><Segmented label="Ana sends" value={when} onChange={v => change(() => setWhen(v))} options={[{ value: 'before', label: '42, before he moves' }, { value: 'moved', label: '42, just after' }, { value: 'later', label: '43, five seconds later' }]} />
+    controls={<><Segmented label="Ana sends" value={when} onChange={v => change(() => setWhen(v))} options={[{ value: 'before', label: '42, before he moves' }, { value: 'moved', label: '42, just after' }, { value: 'later', label: '43, if she writes again' }]} />
       <Segmented label="How he is found" value={way} onChange={v => change(() => setWay(v))} options={[{ value: 'registry', label: 'Registry' }, { value: 'meeting', label: 'Meeting point' }]} />
       <Button onClick={() => setSent(n => n + 1)}><Send size={15} />Send again</Button></>}
-    caption="Ben’s phone moves from server 2 to server 4. Just after that, either way of finding him sends the push to the old server. Then send the next message: it arrives, and the missed one does not.">
+    caption="Ben’s phone moves from server 2 to 4. Just after that, either way of finding him sends the push to the old server. A next message would arrive, without the missed one. In the story none comes, and we return to that below.">
     <div ref={ref}><svg className="dc-map" width={W} height={H} role="img" aria-label={say}>
       <text className="lab" x={0} y={22}>{narrow ? 'Store' : 'Conversation store'}</text><text className="lab" x={findX} y={22}>{meeting ? narrow ? 'Meeting point, 88' : 'Meeting point for conversation 88' : 'Registry'}</text>
       <rect className="home" x={1} y={top} width={storeW - 2} height={bh} rx={12} /><rect className="find" x={findX + 1} y={top} width={findW - 2} height={bh} rx={12} />

@@ -53,7 +53,7 @@ One outcome may still look wrong. If the power fails after the flush and before 
 
 Every change is now written once to the log and again to its page. Yet the buyer waits for less than before. The pages lie in different places, while the log is one file that grows at its end. On the spinning disks for which databases were first built, moving to another place was the slow part: a paper from the mid-1990s reckons with [about 40 such accesses a second](https://www.cs.umb.edu/~poneil/lsmtree.pdf) for one disk. Solid-state drives have no moving parts and are far faster at this, but one short write is usually still quicker than three whole pages.
 
-The page writes also shrink in number. Page 227 of the tickets table may receive forty tickets before it is copied to disk, and then one copy covers them all.
+The page writes also shrink in number. Page 444 of the tickets table may receive forty tickets before it is copied to disk, and then one copy covers them all.
 
 <Deeper title="One flush can serve many buyers">
 
@@ -135,9 +135,11 @@ In the next figure both designs already hold 4,096 entries, and the same 1,024 n
 
 <TwoSurfaces />
 
-The figure opens after 960 new entries. The B-tree has written 967 pages in 759 separate places, because almost every new entry lands on a different page. The LSM has written 108 pages as 18 unbroken files. It pays when it reads: a search may have to try seven files, where the B-tree reads one page. At 1,024 entries a merge brings the seven files down to two, and the extra writing raises the LSM's count to 192 pages.
+The figure opens after 960 new entries. The B-tree has written 967 pages in 759 separate places, because almost every new entry lands on a different page. The LSM has written 108 pages as 18 unbroken files. It pays when it reads: a search may have to try seven files, where the B-tree reads one page. (Only reads from disk are counted. The upper levels of the tree are assumed to be in memory, as they normally are in <LessonLink id="indexes" />, and so is a small guide to each sorted file.) At 1,024 entries a merge brings the seven files down to two, and the extra writing raises the LSM's count to 192 pages.
 
-Merging is not free either, because it writes the same entry again each time. How often depends on how eagerly files are merged. In the figure each new entry has been written three times by the end. The RocksDB guide works through a database of 500 GB with a different style of merging, which leaves fewer files to search, and arrives at [about 33 bytes written for each byte stored](https://github.com/meta/rocksdb/wiki/RocksDB-Tuning-Guide). A B-tree that rewrites an 8,192-byte page for one 200-byte row writes about 40 bytes for each byte. It writes more when the entry is small, as index entries are, or when each page is written twice, and less when several changes share the page. So the difference depends on the workload and the settings, and it is best measured on your own data.
+Merging is not free either. Every merge writes old entries again, so one entry is written several times during its life. In the figure it is three times by the end. In a large database that merges eagerly, to leave fewer files to search, it can be far more: the RocksDB guide works through 500 GB and arrives at [about 33 bytes written for each byte stored](https://github.com/meta/rocksdb/wiki/RocksDB-Tuning-Guide).
+
+That is not far from what a B-tree can cost. When it rewrites a whole 8,192-byte page for one 200-byte row, it writes about 40 bytes for each byte. So an LSM does not always write much less. Its advantage is largest when entries are small and scattered, as in the bank's index, because then the B-tree rewrites a whole page for very little. It shrinks when several changes share each page. Which case you have is best measured on your own data.
 
 Facebook did measure. In 2017 it finished moving the database behind its social network from a B-tree store to one built on RocksDB. By its engineers' account, the bytes written to disk [fell by 75% and the space used by 62%](https://www.vldb.org/pvldb/vol13/p3217-matsunobu.pdf), and it needed less than half as many servers. Part of the saving in space came from better compression. Beforehand it was unclear whether such a store could cope with Facebook's reads, and the engineers added features to RocksDB to speed them up. It also helped that a separate store in memory answered most reads before they reached this database.
 

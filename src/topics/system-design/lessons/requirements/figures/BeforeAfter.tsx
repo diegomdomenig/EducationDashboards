@@ -11,10 +11,10 @@ const PAGE: { head: string; lines: { text: string; from?: Word[] }[] }[] = [
     { text: 'A buyer who asks for a free seat, and can pay, gets it in at least 99.9% of attempts, and within 5 seconds in 99% of them.', from: ['fast', 'reliable'] },
     { text: '99% of event pages are complete within 1 second, in the buyer’s browser.', from: ['fast'] },
     { text: '99.9% of requests succeed, counted over 30 days and from outside the server.', from: ['reliable'] }] },
-  { head: 'Old or lost', lines: [{ text: 'A confirmed order survives a crash. If the whole machine is destroyed, at most the last hour of orders may be missing.', from: ['reliable'] }, { text: 'The seat map may be a minute old. View counts may be lost.' }] },
-  { head: 'Limits', lines: [{ text: 'Two engineers, no night shift, a small monthly budget.' }, { text: 'Every advertised price includes the booking fee.' }] },
+  { head: 'Old or lost', lines: [{ text: 'A confirmed order survives a crash. If the database’s machine is destroyed, at most the last hour of orders may be missing.', from: ['reliable'] }, { text: 'The seat map may be a minute old. View counts may be lost.' }] },
+  { head: 'Limits', lines: [{ text: 'Two engineers, no night shift, a small monthly budget.' }, { text: 'Every advertised price includes the booking fee.' }, { text: 'A trailer plays only when pressed, and is at most 10 MB.' }] },
   { head: 'Not building', lines: [{ text: 'Resale between buyers.' }, { text: 'Access for other companies’ programs.' }, { text: 'Speed during a huge on-sale. Pages may be slow and buyers turned away. Even then, no seat is sold twice.' }] },
-  { head: 'Assuming', lines: [{ text: '50,000 visits a day, a peak of five times the average, 2% of visits buy.' }, { text: 'At most 300 people arrive in any one minute. More than 50 requests a second means an assumption has failed.' }] },
+  { head: 'Assuming', lines: [{ text: '50,000 visits a day, a peak of five times the average, 2% of visits buy. One visitor in eight plays the trailer.' }, { text: 'At most 300 people arrive in any one minute. More than 50 requests a second means an assumption has failed.' }] },
 ]
 const ALL = PAGE.flatMap(p => p.lines), UNASKED = ALL.filter(l => !l.from).length
 

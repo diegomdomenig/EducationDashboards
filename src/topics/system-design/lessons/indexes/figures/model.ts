@@ -22,9 +22,9 @@ export function descend(rows: number, key: number): Opened[] {
 }
 
 /* One year of orders, for the two sort orders */
-export const YEAR = 365, DAILY = 1000, ORDERS = YEAR * DAILY, BUYERS = 100_000, ANA = 48_213
+export const YEAR = 365, DAILY = 1000, ORDERS = YEAR * DAILY, BUYERS = 100_000, ANA = 3_302
 export type Order = { t: number; buyer: number }
-const ANA_DAYS = [33, 97, 154, 171, 262, 318]
+const ANA_DAYS = [33, 97, 155, 171, 262, 318]
 export function year() {
   const r = rng(812), orders: Order[] = Array.from({ length: ORDERS }, (_, i) => { let buyer = 1 + Math.floor(r() * BUYERS); if (buyer === ANA) buyer--; return { t: (i + r()) / DAILY, buyer } })
   ANA_DAYS.forEach((d, k) => { orders[d * DAILY + 610 + k * 37].buyer = ANA })

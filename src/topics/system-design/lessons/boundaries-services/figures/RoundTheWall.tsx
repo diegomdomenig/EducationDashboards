@@ -3,7 +3,7 @@ import { Figure, Toggle } from '@/ui'
 import './boundaries.css'
 
 const READERS = [{ name: 'Organizer reports', cols: ['event_id', 'total'] }, { name: 'Refunds', cols: ['total', 'status'] }, { name: 'Emails', cols: ['buyer_id', 'total'] }]
-const ROWS: [string, string][] = [['id', '9001'], ['event_id', '812'], ['buyer_id', 'Ana'], ['total', '£57'], ['status', 'paid']]
+const ROWS: [string, string][] = [['id', '9041'], ['event_id', '812'], ['buyer_id', 'Ana'], ['total', '£57'], ['status', 'paid']]
 const TX = 236, TW = 146, TY = 44, RH = 46, y = (c: string) => TY + RH * (ROWS.findIndex(r => r[0] === c) + .5), ry = (i: number) => 86 + i * 76
 
 function Table({ split }: { split: boolean }) {

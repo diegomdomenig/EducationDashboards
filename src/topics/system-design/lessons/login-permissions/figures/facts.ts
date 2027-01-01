@@ -1,7 +1,7 @@
 /** The facts of the relationship graph, and the search that answers "may this caller do this to this order?". */
 export type Who = 'mina' | 'olu' | 'agent' | 'dev' | 'ben' | 'ana'
 export type Action = 'view' | 'scan' | 'refund'
-export type Order = '1001' | '1002' | '1003'
+export type Order = '9041' | '9042' | '9043'
 export type Role = 'administrator' | 'manager' | 'door staff'
 export type Fact = { id: string; a: string; b: string; label: string; words: string; role?: Role }
 
@@ -16,12 +16,12 @@ export const FACTS: Fact[] = [
   { id: 'folk-at', a: 'folk', b: 'harbour', label: 'at', words: 'Sunday Folk is at Harbour Hall' },
   { id: 'fri-at', a: 'friday', b: 'varley', label: 'at', words: 'Friday’s show is at Varley Hall' },
   { id: 'fri-by', a: 'friday', b: 'owl', label: 'by', words: 'Friday’s show is by Night Owl' },
-  { id: '1002-for', a: '1002', b: 'folk', label: 'for', words: 'Order 1002 is for Sunday Folk' },
-  { id: '1003-for', a: '1003', b: 'friday', label: 'for', words: 'Order 1003 is for Friday’s show' },
-  { id: '1001-for', a: '1001', b: 'friday', label: 'for', words: 'Order 1001 is for Friday’s show' },
-  { id: '1002-buyer', a: 'ben', b: '1002', label: 'bought', words: 'Ben bought order 1002' },
-  { id: '1003-buyer', a: 'ben', b: '1003', label: 'bought', words: 'Ben bought order 1003' },
-  { id: '1001-buyer', a: 'ana', b: '1001', label: 'bought', words: 'Ana bought order 1001' },
+  { id: '9042-for', a: '9042', b: 'folk', label: 'for', words: 'Order 9042 is for Sunday Folk' },
+  { id: '9043-for', a: '9043', b: 'friday', label: 'for', words: 'Order 9043 is for Friday’s show' },
+  { id: '9041-for', a: '9041', b: 'friday', label: 'for', words: 'Order 9041 is for Friday’s show' },
+  { id: '9042-buyer', a: 'ben', b: '9042', label: 'bought', words: 'Ben bought order 9042' },
+  { id: '9043-buyer', a: 'ben', b: '9043', label: 'bought', words: 'Ben bought order 9043' },
+  { id: '9041-buyer', a: 'ana', b: '9041', label: 'bought', words: 'Ana bought order 9041' },
 ]
 const MAY: Record<Role | 'buyer', Action[]> = { administrator: ['view', 'refund'], manager: ['view', 'scan', 'refund'], 'door staff': ['scan'], buyer: ['view'] }
 const PLURAL: Record<Role | 'buyer', string> = { administrator: 'Administrators', manager: 'Managers', 'door staff': 'Door staff', buyer: 'Buyers' }

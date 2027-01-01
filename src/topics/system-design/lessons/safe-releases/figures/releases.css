@@ -22,5 +22,7 @@
 
 /* EndOfSectionSix */
 .sr-says { display: grid; margin-bottom: 14px; } .sr-says p { grid-area: 1 / 1; margin: 0 !important; font-size: 15px; line-height: 1.45; color: var(--ink); } .sr-says .ghost { visibility: hidden; }
+/* between 600 and 700px the wide map uses the figure's own padding, so that its labels stay above 12px */
+.sr-bleed { margin-inline: -24px; } .sr-bleed .bm-legend { margin-inline: 24px !important; }
 
 @media (max-width: 760px) { .sr-steps .step-text { min-height: 118px !important; } .sr-wide { flex: 1 1 100%; } .sr-count { gap: 10px 30px; } .sr-count b { font-size: 29px; } .sr-fleet { gap: 9px; } .sr-fleet > div > div { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; } .sr-rows > div { grid-template-columns: 1.15fr 1fr .8fr; gap: 8px; } }

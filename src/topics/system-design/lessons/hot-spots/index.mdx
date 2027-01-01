@@ -9,7 +9,9 @@ Tickets for a very famous artist go on sale, and Balcony's monitoring shows two 
 
 Both numbers are correct. Shard 37 is being sent about 250,000 records a second and can store 20,000. The other 99 are being sent fewer than 900 each. Records are placed by event and day (<LessonLink id="sharding" />), and half a million people are looking at the same event on the same day. That is one key, so all of it goes to shard 37.
 
-Somebody has already ordered another machine. This lesson is about why it will not help, and what does. (Balcony's numbers are illustrative. The 20,000 is an assumed limit, and the argument does not depend on its exact value.)
+Somebody has already ordered another machine. This lesson is about why it will not help, and what does. (Balcony's numbers are illustrative.)
+
+The 20,000 is an assumption. The last lesson said that one strong machine, given its records in batches, might keep up with 87,000 a second. A shard here gets less. Its machine is an ordinary one, it also stores follower copies of other shards, and it answers the live screens while it writes. The argument does not depend on the exact value: with a limit five times as high, shard 37 would still be sent more than twice what it can take.
 
 ## The average describes no shard at all
 
@@ -41,7 +43,7 @@ About 91%. A key stays only if both divisions leave the same remainder, which ha
 
 Only 9% *needs* to move, since the new shard should end up with one eleventh of the data. The rest travels between old shards for no benefit, and it does so while the store is short of capacity, which is why somebody was adding a machine. Moving data between shards when machines are added, removed or overloaded is called <Term id="rebalancing">rebalancing</Term>.
 
-**Many small pieces.** The usual remedy is to separate two questions that the remainder rule answers together: how the keys are divided, and where the parts live. Divide the keys once, into many more pieces than there are machines, and never change that division. Then keep a small table that says which machine holds which piece. Each piece is a <Term id="partition">partition</Term>. A shard is then the set of partitions that one machine currently leads: a key never changes its partition, but a partition can change its shard. A new machine takes over some whole partitions, about one eleventh of them, and nothing else moves.
+**Many small pieces.** The usual remedy is to separate two questions that the remainder rule answers together: how the keys are divided, and where the parts live. Divide the keys once, into many more pieces than there are machines, and never change that division. Then keep a small table that says which machine holds which piece. Each piece is a <Term id="partition">partition</Term>. (The P in CAP is another use of the word. There a partition is a break in the network, and here it is a part of the data.) A shard is then the set of partitions that one machine currently leads: a key never changes its partition, but a partition can change its shard. A new machine takes over some whole partitions, about one eleventh of them, and nothing else moves.
 
 The number of partitions is hard to change later, so it is chosen with room to grow. Redis Cluster has [16,384](https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/), whatever the number of machines. Notion [chose 480](https://www.notion.com/blog/sharding-postgres-at-notion) for its 32 databases, 15 on each, because 480 can be divided evenly in many ways. When some of those databases passed 90% processor use at peak, Notion [went to 96 machines with 5 pieces each](https://www.notion.com/blog/the-great-re-shard). The pieces were the same 480 as before.
 
@@ -73,9 +75,9 @@ To tell them apart, compare the busiest key's own traffic with what one shard ca
 
 This limit is built into the method. The Dynamo paper states it as an assumption: even when popularity is very uneven, there are [enough popular keys](https://www.allthingsdistributed.com/files/amazon-dynamo-sosp2007.pdf) that they can be spread over the machines. An on-sale breaks that assumption, because it has one popular key.
 
-DynamoDB, the service Amazon sells today, watches its traffic and splits a busy partition in two by itself (its partitions are stretches of hash values, and it may redraw them). Its engineers write that a partition with heavy traffic to a single item (its word for one record) [will not benefit](https://www.usenix.org/conference/atc22/presentation/elhemali), so the system recognises this case and does not split. The most it can do is give the item a partition of its own. That partition [serves at most 3,000 units of reading and 1,000 of writing a second](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html) (a unit of writing covers [up to 1 KB, and a unit of reading up to 4 KB](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/provisioned-capacity-mode.html)), however large the table around it.
+DynamoDB, the service Amazon sells today, watches its traffic and splits a busy partition in two by itself (its partitions are stretches of hash values, and it may redraw them). Its engineers write that a partition with heavy traffic to a single item (its word for one record) [will not benefit](https://www.usenix.org/conference/atc22/presentation/elhemali), so the system recognises this case and does not split. The most it can do is give the item a partition of its own, and that partition [has a fixed limit](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html), however large the table around it.
 
-A famous event's day is many records under one key, and for that case some stores have one more move. DynamoDB can tell the records under a key apart by a second value, and [divide the group](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html) by that value over several partitions. Balcony's store places records by the key alone and cannot do this. It would not help much here either. The natural second value for activity is the time, and then every new record still lands in the last piece. The same trap can catch a whole store.
+A famous event's day is many records under one key. Some stores, DynamoDB among them, can divide such a group by a second value in each record. For activity that value would be the time, and every new record would still land in the last piece. (DynamoDB's manual [makes the same exception](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/burst-adaptive-capacity.html) for values that only rise.) The same trap can catch a whole store.
 
 ## Some hot spots can be seen coming
 
@@ -137,7 +139,7 @@ Put the row on a machine of its own. It is still one row, and it still makes one
 
 Balcony's orders were never divided, and dividing them would change nothing here: 14C is one contested row in one database or in a hundred. The remedies that remain act on the attempts and leave the row where it is:
 
-- **Make the decision short.** The row is held only while the purchase transaction runs, so nothing slow, such as a call to the card company, belongs inside it (<LessonLink id="transactions" />).
+- **Make the decision short.** The row is held only while the purchase transaction runs, so nothing slow, such as a call to the payment provider, belongs inside it (<LessonLink id="transactions" />).
 - **Make refusal cheap.** Only one of the attempts can succeed. A seat map that is a few seconds old turns most of the others away before they reach the row. Those that do reach it use a conditional update. Once the sale is committed, it finds the seat taken and changes nothing. Attempts that arrive during the sale [wait for it to finish](https://www.postgresql.org/docs/current/transaction-iso.html) first, which is one more reason to keep it short.
 - **Let fewer people arrive.** This is the strongest of the three, and it is the subject of <LessonLink id="overload" />.
 
@@ -158,7 +160,7 @@ Shards divide keys, not traffic. First find out whether one key makes the heat. 
 
 </Note>
 
-Each of these remedies fitted one pattern of use. Some databases merge, split or move busy partitions by themselves, and others leave all of it to you. Balcony now has orders that must stay whole, a stream of records that had to be divided, and posters in a store of their own. <LessonLink id="choosing-database">The next lesson</LessonLink> asks which facts about a piece of data should decide where it lives.
+Each of these remedies fitted one pattern of use. Some databases merge, split or move busy partitions by themselves, and others leave all of it to you. Balcony now has orders that one leader holds easily, a stream of records that it chose to divide, and posters in a store of their own. <LessonLink id="choosing-database">The next lesson</LessonLink> asks which facts about a piece of data should decide where it lives.
 
 <Sources items={[
   { title: 'How Discord Stores Trillions of Messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'Hot partitions in a real store, and the layer that merges requests in front of it.' },

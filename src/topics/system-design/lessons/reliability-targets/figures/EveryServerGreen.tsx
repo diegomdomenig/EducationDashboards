@@ -40,11 +40,11 @@ function arrange(buys: Buy[], view: View, W: number, isNew: (b: Buy) => boolean)
   return { pos, p, cx, cw, ry, height: HEAD * 2 + 6 + FIELD + 4 }
 }
 
-const STEPS = [{ name: 'Hold the seat', ms: 12 }, { name: 'Compute the price', ms: 3 }, { name: 'Reserve the payment', ms: 100 }, { name: 'Confirm', ms: 5 }]
+const STEPS = [{ name: 'Check the hold', ms: 12 }, { name: 'Compute the price', ms: 3 }, { name: 'Reserve the payment', ms: 100 }, { name: 'Mark it sold', ms: 5 }]
 function Trace({ buy }: { buy: Buy }) {
   const [ref, W] = useWidth(), L = W > 560 ? 150 : 128, w = W - L - 8, x = (ms: number) => L + ms / 120 * w
   let t = 0
-  return <><h5>One failed purchase, {at(buy.second)}</h5><div ref={ref}><svg className="rt-svg" width={W} height={150} role="img" aria-label="Hold the seat, 12 ms. Compute the price, 3 ms, error. Reserve the payment and confirm were never reached.">
+  return <><h5>One failed purchase, {at(buy.second)}</h5><div ref={ref}><svg className="rt-svg" width={W} height={150} role="img" aria-label="Check the hold, 12 ms. Compute the price, 3 ms, error. Reserve the payment and mark it sold were never reached.">
     {STEPS.map((s, i) => { const from = t, y = i * 30; t += s.ms; const done = i < 2; return <g key={s.name}><text className="mark-label" x={0} y={y + 17} style={{ fontWeight: 500, opacity: done ? 1 : .7 }}>{s.name}</text>
       <rect x={x(from)} y={y + 4} width={Math.max(4, x(from + s.ms) - x(from))} height={18} rx={3} fill={i === 0 ? 'var(--ink-3)' : i === 1 ? 'var(--bad)' : 'none'} stroke={done ? 'none' : 'var(--line-2)'} strokeDasharray={done ? undefined : '4 3'} />
       <text className="mark-label" x={done ? x(from + s.ms) + 8 : i === 2 ? x(from) + 10 : x(from) - 10} y={y + 18} textAnchor={i === 3 ? 'end' : 'start'} style={{ fontWeight: done ? 600 : 400 }}>{i === 0 ? '12 ms' : i === 1 ? '3 ms, error' : 'never reached'}</text></g> })}
@@ -98,8 +98,8 @@ export function EveryServerGreen() {
   const tag = (name: string, value: string, x: number, line = 0, right = false) => <div key={name} className={`rt-tag ${right ? 'r' : ''} ${value !== '0%' ? 'hot' : ''}`} style={{ top: grid.ry[line] - HEAD + 2, ...right ? { right: 0 } : { left: x } }}>{name}<b>{value}</b></div>
   const second = grid.cx[1] ?? 0, tight = W < 560
   const tags = view === 'none' ? [tag('Purchases that failed', rate(() => true), 0)]
-    : view === 'building' ? [0, 1, 2].map(i => tag(`Building ${i + 1}`, rate(b => b.building === i), grid.cx[i]))
-      : view === 'organizer' ? [tag('Northlight', rate(b => b.north), 0), tag('The eleven other organizers', rate(b => !b.north), second, 0, tight)]
+    : view === 'building' ? [0, 1, 2].map(i => tag(`Building ${'ABC'[i]}`, rate(b => b.building === i), grid.cx[i]))
+      : view === 'organizer' ? [tag('Northlight', rate(b => b.north), 0), tag('All other organizers', rate(b => !b.north), second, 0, tight)]
         : view === 'version' ? [tag('New version', rate(isNew), 0), tag('Old version', rate(b => !isNew(b)), 0, 1)]
           : [tag('Northlight, new', rate(b => b.north && isNew(b)), 0), tag('Others, new version', rate(b => !b.north && isNew(b)), second, 0, tight), tag('Northlight, old', rate(b => b.north && !isNew(b)), 0, 1), tag('Others, old version', rate(b => !b.north && !isNew(b)), second, 1, tight)]
   return <Figure title="Every server is healthy, and one purchase in 67 fails" illustrative="Simulated in your browser"
@@ -107,13 +107,13 @@ export function EveryServerGreen() {
     caption="Each dot is a purchase since 13:50. Divide them in different ways and watch where the red ones go. Take the new version back as soon as you know enough. Then reset, open a purchase and its log entry first, and compare the number of failures.">
     <div className="rt-servers"><div aria-hidden>{Array.from({ length: 84 }, (_, i) => <i key={i} />)}</div><span>84 of 84 servers healthy</span></div>
     <div className="rt-field" ref={box} style={{ height: grid.height }}><canvas ref={canvas} style={{ height: grid.height }} onClick={e => { const i = near(e); if (i >= 0) open(i) }} onMouseMove={e => { e.currentTarget.style.cursor = near(e) >= 0 ? 'pointer' : 'default' }} role="img" aria-label={`${buys.length} purchases, ${failures.length} failed. ${VIEWS.find(v => v.value === view)!.label}.`} />{tags}</div>
-    <p className="rt-key"><span><i style={{ background: 'var(--bad)' }} />failed (select one to open it)</span><span><i style={{ background: 'color-mix(in oklab, var(--ink-3) 52%, var(--surface))' }} />worked</span></p>
+    <p className="rt-key"><span><i style={{ background: 'var(--bad)' }} />failed (select one to open it)</span><span><i style={{ background: 'color-mix(in oklab, var(--ink-3) 52%, var(--surface))' }} />worked</span>{(view === 'organizer' || view === 'both') && <span>Each narrow block is one organizer or a group of small ones</span>}</p>
     <div className="rt-live" aria-live="polite"><div><b>{clock(now)}</b>{back === null ? 'and still failing' : `failures ended at ${clock(back)}`}</div><div><b>{failures.length}</b>failed attempts so far</div>
       <div>Burn rate over the last hour: {burn.toFixed(1)}<div className={`rt-gauge ${rings ? 'on' : ''}`}><i style={{ width: `${Math.min(100, burn / 20 * 100)}%` }} /><u style={{ left: `${LEVEL / 20 * 100}%` }} /></div>{rings ? 'Above 14.4: the alarm for all purchases is ringing' : `The alarm rings at ${LEVEL}`}</div></div>
     <div className="rt-actions"><Button primary={back === null && (seen.includes('version') || seen.includes('both'))} disabled={back !== null} onClick={takeBack}><Undo2 size={15} />Take new version back, 2 min</Button>
       <Button onClick={another}>{pick === null ? 'Open a failure, 10 min' : 'Open another failure'}</Button>
       <Button disabled={pick === null || log} onClick={() => { setLog(true); setNow(now + 15) }}>Find its log entry, 15 min</Button><Button onClick={reset}><RotateCcw size={15} />Reset</Button></div>
     {runs.length > 0 && <p className="rt-runs">Your runs: {runs.map((t, i) => <span key={t}>{i ? ', ' : ''}ended at {clock(t)} with <b>{lost(t)}</b> failures</span>)}.</p>}
-    {pick !== null && <div className="rt-one"><Trace buy={ALL[pick]} />{log && <div className="rt-log">{at(ALL[pick].second)} <b>error</b> in “compute the price”: <b>discount rule of type 'member' not known</b><br />organizer=northlight version=new building={ALL[pick].building + 1} purchase={48100 + pick}</div>}</div>}
+    {pick !== null && <div className="rt-one"><Trace buy={ALL[pick]} />{log && <div className="rt-log">{at(ALL[pick].second)} <b>error</b> in “compute the price”: <b>discount rule of type 'member' not known</b><br />organizer=northlight version=new building={'ABC'[ALL[pick].building]} purchase={48100 + pick}</div>}</div>}
   </Figure>
 }

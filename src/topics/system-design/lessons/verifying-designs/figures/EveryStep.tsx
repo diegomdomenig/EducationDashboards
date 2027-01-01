@@ -38,7 +38,7 @@ export function EveryStep() {
         })}</Fragment>)}</div>
       <p className="vs-case">{title(c)}</p>
       <div ref={box} className="vs-lanes"><Lanes run={run} play={play} /></div>
-      <PlayBar play={play} idle="Ana has pressed “Pay”. Worker A begins." />
+      <PlayBar play={play} idle="Ana chooses seat 14C. Worker A begins." />
       <dl className="vs-read">{promises.map(([tag, text, ok, note]) => <div key={tag} style={{ ['--c' as string]: !settled ? 'var(--line-2)' : ok ? 'var(--good)' : 'var(--bad)' }}>
         <dt><b>{tag}</b> {text}</dt><dd>{!settled ? 'not settled yet' : ok ? 'holds' : 'broken'}</dd>{note && <small>{note}</small>}</div>)}</dl>
     </div>

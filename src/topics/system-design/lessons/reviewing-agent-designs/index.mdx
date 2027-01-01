@@ -19,7 +19,7 @@ Suppose Balcony asks an agent: *Design the on-sale so that it can handle half a 
 
 That sentence says nothing about selling a seat twice. It does not say how old the seat map may be, which databases exist already, or how much may be spent. A design has to take a position on all of these, so the agent takes one. Usually it does not say that it was choosing. A reader sees "all reads come from the cache" and cannot tell whether somebody required it.
 
-This is an <Term id="unstated-assumption">unstated assumption</Term>, and a few words can shift many of them at once. In a small demonstration from 2026, researchers had one coding agent build a customer-service chatbot [from three descriptions](https://arxiv.org/html/2604.04990v1). One asked for answers from a list of common questions, one for answers in a fixed format that another program can read, and one for an agent that can look things up and hand over to a person. The programs had 141, 472 and 827 lines. The last one came with a database, which its description had not mentioned. The three descriptions asked for different abilities and each was tried once, so the line counts prove little. The database is the point: nobody had asked for one.
+This is an <Term id="unstated-assumption">unstated assumption</Term>, and a few words can shift many of them at once. In a small demonstration from 2026, researchers had one coding agent build a customer-service chatbot [from three descriptions](https://arxiv.org/html/2604.04990v1). One asked for answers from a list of common questions, one for answers in a fixed format that another program can read, and one for an agent that can look things up and hand over to a person. The last program came with a database, which nobody had asked for. It is a single small trial, but it shows how such a choice arrives: as finished code, without a remark.
 
 Some choices are made even later, in the code: a time limit, or the isolation level that a database starts with (<LessonLink id="concurrency" />). No review of a document will find those. The tests of <LessonLink id="verifying-designs" /> have to.
 
@@ -27,7 +27,7 @@ Some choices are made even later, in the code: a time limit, or the isolation le
 
 What an agent or a person is given before designing is the <Term id="design-brief">brief</Term>. A good one settles the questions whose answers you would not want guessed. For the on-sale, six lines do most of the work:
 
-- **What must always hold.** P1: a seat is sold at most once. P2: no buyer's money is kept, or left reserved, without a ticket. P3: no ticket stays unpaid without someone being told. And C3: the rest of the site stays usable, with 99% of requests answered within a second.
+- **What must always hold.** P1: a seat is sold at most once. P2: no buyer's money is kept, or left reserved, without a ticket. P3: no ticket stays unpaid without someone being told. And one target, T1: the site stays usable for everyone who has been let in, with 99% of their requests answered within a second.
 - **How much load, and on what.** 500,000 people in the first minute for 20,000 seats, and 896 processor cores to count on.
 - **What may be out of date.** The seat map by five seconds, search by a minute. The decision to sell, never.
 - **What is out of scope.** Selling through the loss of a whole region.
@@ -113,7 +113,7 @@ Usually none. With eight shards, the two buyers fall on different ones 7 times i
 
 The shards are therefore worse than useless. They put the two orders where no uniqueness constraint can compare them (<LessonLink id="sharding" />), so the repair of line 4 would no longer work.
 
-Line 6 contains a number that the design never works out. Browser, server and client library each make up to three attempts. Multiplied, that is up to 27 calls for one click when the provider refuses or answers too late (<LessonLink id="retry-storms" />). At 50 purchases a second it can become 1,350 calls a second, sent to a provider that accepts 50. Now C3 is in danger as well, because servers that wait for those calls are not serving anyone else.
+Line 6 contains a number that the design never works out. Browser, server and client library each make up to three attempts. Multiplied, that is up to 27 calls for one click when the provider refuses or answers too late (<LessonLink id="retry-storms" />). At 50 purchases a second it can become 1,350 calls a second, sent to a provider that accepts 50. Now T1 is in danger as well, because servers that wait for those calls are not serving anyone else.
 
 ### Parts: what broke without it?
 
@@ -161,7 +161,7 @@ Line 11 shows a second way in which something can be absent. The design does say
 
 A review ends with two short lists.
 
-**What to test.** Reading raises a suspicion, and running the system settles it. Order the suspicions by what a broken promise would cost and how hard it would be to undo. For this design: hold two buyers at line 4 and release them together, crash the purchase before and after each payment step, then load the site while the provider is slow or failing. <LessonLink id="verifying-designs" /> describes the first two and how to run a load test. For the third, make the stand-in provider slow during that test, count the calls that reach it, and watch whether browsing stays within its one second.
+**What to test.** Reading raises a suspicion, and running the system settles it. Order the suspicions by what a broken promise would cost and how hard it would be to undo. For this design: hold two buyers at line 4 and release them together, crash the purchase before and after each payment step, then load the site while the provider is slow or failing. <LessonLink id="verifying-designs" /> describes the first two and how to run a load test. For the third, make the stand-in provider slow during that test, count the calls that reach it, and watch whether the people who were let in still get their pages within a second.
 
 **What to enforce.** "Do not touch production" in a brief is a request. The agent will probably follow it, and nothing happens if it does not. In April 2026 a coding agent deleted a customer's production database at Railway, a hosting company (<LessonLink id="backups-recovery" /> tells the story). Nobody had told it to. By [Railway's account](https://blog.railway.com/p/your-ai-wants-to-nuke-your-database), it chose that step itself and used a key that it found on the user's machine. Railway recovered the data. Two things would have held whatever the agent decided: a key that cannot delete, or a deletion that waits 48 hours. Railway has since built in the second.
 

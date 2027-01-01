@@ -19,7 +19,7 @@ const RULE: Record<Family, Verdict> = {
   relational: ok,
   document: care('Check: not all can'),
   keyvalue: care('Some can, within limits'),
-  wide: out('Safe for rows under one first key, usually not across keys'),
+  wide: out('Safe for rows under one shard key, usually not across keys'),
   analytical: out('Weak at small changes under strict rules'),
   search: out('Has no rules across records'), vector: out('Has no rules across records'), object: out('Every file is written on its own'),
 }

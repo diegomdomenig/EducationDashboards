@@ -5,7 +5,7 @@ export type Cut = 'one' | 'step' | 'decision'
 export const CUTS: Record<Cut, { name: string; fns: Fn[] }[]> = {
   one: [{ name: 'The whole program', fns: ['page', 'search', 'activity', 'map', 'hold', 'order', 'price', 'card', 'refund', 'ticket', 'email', 'report'] }],
   step: [{ name: 'Browse', fns: ['page', 'search', 'activity'] }, { name: 'Choose', fns: ['map', 'hold'] }, { name: 'Pay', fns: ['order', 'price', 'card'] }, { name: 'Afterwards', fns: ['refund', 'ticket', 'email', 'report'] }],
-  decision: [{ name: 'Finding events', fns: ['page', 'search'] }, { name: 'Activity', fns: ['activity'] }, { name: 'Seats and orders', fns: ['map', 'hold', 'order', 'ticket'] }, { name: 'Payment provider', fns: ['card'] }, { name: 'Money', fns: ['price', 'refund', 'report'] }, { name: 'Messages', fns: ['email'] }],
+  decision: [{ name: 'Finding events', fns: ['page', 'search'] }, { name: 'Activity', fns: ['activity'] }, { name: 'Seats and orders', fns: ['map', 'hold', 'order', 'ticket'] }, { name: 'Payments', fns: ['card'] }, { name: 'Money', fns: ['price', 'refund', 'report'] }, { name: 'Messages', fns: ['email'] }],
 }
 export type Change = { name: string; fns: Fn[] }
 const c = (name: string, s: string): Change => ({ name, fns: s.split(' ') as Fn[] })

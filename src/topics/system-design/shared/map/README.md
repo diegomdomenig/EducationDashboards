@@ -50,24 +50,32 @@ Ids: part `db`, copy `db/2`, content `servers.sessions`, building `building/B`, 
 | `selected`, `onSelect` | selection is held by the lesson. Tab enters the map, arrow keys move, Enter selects |
 | `alsoSelectable`, `onlySelectable` | parts are selectable by default; add links, copies, contents or buildings, or restrict to a list |
 | `added` | default: what the stage added, in the accent colour. Pass ids, or `[]` for none |
-| `states` | id to `'broken' 'slow' 'unreachable' 'doubt' 'affected' 'gone' 'unjustified'`, or for an attacker `'read' 'change' 'destroy' 'captured'`. `{ state, tag }` changes the word on the part, `tag: ''` removes it. A part's state passes to its copies, a building's to the copies in it. `gone` is for contents |
+| `mark` | `{ count: 1, state: 'broken', label: '1 of 84' }`: that many machines of the main program in a state of their own (the last group, bottom row), with the label under them. Works at every stage from 3 on |
+| `states` | id to `'broken' 'slow' 'unreachable' 'doubt' 'affected' 'gone' 'unjustified'`, or for an attacker `'read' 'change' 'destroy' 'captured'`. `{ state: 'plain', tag: 'May' }` puts a neutral label on a part or copy and leaves its look alone. `{ state, tag }` changes the word on the part, `tag: ''` removes it. A part's state passes to its copies, a building's to the copies in it. `gone` is for contents |
 | `notes` | id to a load label under the name |
 | `flows` | link id to `{ label, amount (0 to 1, line width), state: 'cut' 'slow' 'strong' 'off' }` |
 | `focus` | ids that keep full strength while the rest fades |
 | `routes` | `[{ from, to, label }]`: arrows hop by hop in the attacker's colour, drawn once. Use with `hideLinks` |
-| `areas` | id to `{ value, label }`: squares on one area scale instead of shapes |
-| `lost` | number of servers drawn as stopped (stages 3 to 5) |
+| `areas` | id to `{ value, label, at }`: squares on one area scale instead of shapes. `at` (`'right' 'above' 'left'`) moves the label; by default it stands beside the square, clear of the selection bracket, and above it in the compact drawing |
+| `areaSide` | width of the largest square in the wide drawing (default 84). In the compact drawing it is always 46 |
+| `lost` | number of servers crossed out as stopped (stages 3 to 5) |
 | `extras`, `hide`, `hideLinks`, `names`, `contents`, `copies`, `counts`, `buildings={false}`, `legend={false}` | change what is drawn. `copies={{ db: [{ id: '1', name: 'N1', role: 'leader', building: 'East' }] }}` replaces the machines of a part; the bands follow the building names |
 | `size` | `'auto'` (compact below 700px), `'wide'`, `'compact'` |
 
+## Where things stand
+- The CDN belongs to another company and stands outside the wall, between the browsers and Balcony. It fetches files over `files>cdn` and public pages over `balancer>cdn`, and answers over `cdn>browsers`. When a fault stops one of these, set its `flows` entry to `cut` or `off`.
+- Tags stand on the edge of a part or beside it. The tag of a part with copies stands between or below them; in the compact drawing it stands at the right end of the line with the name, as do `notes`.
+- A cut is marked in the middle of the link, in both drawings.
+- In the compact drawing, links off the main line run in the margins and between the columns, and `servers>db` and `servers>orders-db` share the left margin on their way to N1.
+
 ## The panels
-- `BuyersPage`: `view` (`page`, `error`, `nothing`, `waiting`), `posters`, `seats` (`fresh`, `old`, `none`), `seat` (14C: `free`, `yours`, `sold`, `doubt`), `signedIn`, `buy`, `message`, `actions` (what stops and what continues). It keeps one size.
+- `BuyersPage`: `view` (`page`, `error`, `nothing`, `waiting`), `posters`, `seats` (`fresh`, `old`, `none`), `seat` (14C: `free`, `held`, `yours`, `sold`, `doubt`), `signedIn`, `buy`, `message`, `actions` (what stops and what continues). It keeps one size.
 - `RecapPanel`: `recaps` by id with `broke`, `added`, `problem`, optional `title` and `more` (a `LessonLink`); `labels` and `order` rename and reorder the lines. Children go below (the "Break this" button). It keeps the height of the longest text.
 - `MapReadout`: puts both under the map, stacked on a phone.
 
 ## Known limits
-- Keep tags to about 12 characters on a database copy and 16 elsewhere; load labels to about 9 characters on the short links around the cache.
-- In the compact drawing the parts keep their order but run top to bottom, and only the buyer's path and a few neighbours show links at rest. Other links appear when one of their ends is selected or when the link has an entry in `flows`. More than three `routes` get crowded there.
+- Keep tags to about 12 characters on a database copy and 16 elsewhere; load labels to about 9 characters on the short links around the cache. In the compact drawing keep notes to about 20 characters, and the area label of a database with copies to about 10.
+- In the compact drawing the parts keep their order but run top to bottom, and only the buyer's path, the CDN and a few neighbours show links at rest. Other links appear when one of their ends is selected or when the link has an entry in `flows`. More than three `routes` get crowded there.
 - `states` for a part and its copies together: the copy's own state wins.
 - Copies beyond three need short names; copies of parts outside the central strip stand side by side and show no building.
 - The gateway's way to the payment provider is not drawn. Say it in the text, or use `routes`.

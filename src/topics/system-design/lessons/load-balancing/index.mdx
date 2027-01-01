@@ -3,9 +3,9 @@ import { ThreeRules } from './figures/ThreeRules'
 import { FastFailure } from './figures/FastFailure'
 import { SixVerdicts } from './figures/SixVerdicts'
 
-Balcony now has six servers with 16 cores each. At peak, requests are dealt out to them in turn, 192 a second to each, and every server is 60% busy. Then a fault in one machine halves its speed. It reports no errors and keeps answering. A minute later, one visitor in six waits about twelve seconds for a page.
+Balcony now has six servers with 16 cores each. At peak, requests are dealt out to them in turn, 192 a second to each, and every server is 60% busy. Then a fault in one machine halves its speed. It reports no errors and keeps answering. A minute later, one request in six waits about twelve seconds. A visit makes about 20 requests, so hardly any visitor escapes (<LessonLink id="latency-throughput" />).
 
-The site as a whole has capacity to spare. The traffic needs about 58 cores: 1,150 requests a second at 50 ms each. The five healthy servers have 80, and the slow one still does the work of 8. But the waiting requests cannot get to the free cores. Which server should each request go to, when neither the servers nor the requests are equal? (Balcony's figures are illustrative and calculated.)
+The site as a whole has capacity to spare. The traffic needs about 58 cores: 1,150 requests a second at 50 ms each. The five healthy servers have 80, and the slow one still does the work of 8. But the waiting requests cannot get to the free cores. Which server should each request go to, when neither the servers nor the requests are equal? (Balcony's figures are illustrative and calculated. To keep the sums simple, they leave out the time a request waits for the database, except where the text says otherwise.)
 
 ## Taking turns ignores how fast each server is
 
@@ -29,9 +29,9 @@ Balcony's 96 cores can be arranged in either way. In the figure, the same cores 
 
 <OneMoment />
 
-At 90% busy, one line for all averages 51 ms. Six lines of 16 average 68 ms, and 96 separate lines average 500 ms.
+The two ends are known from that lesson: at 90% busy, 51 ms with one line and 500 ms with a line at every core. Six servers of 16 lie between them, at 68 ms.
 
-At Balcony's peak of 60%, six lines cost less than a millisecond. For equal, healthy servers with room to spare, the choice of rule hardly matters. It matters when load is high, when each line has few workers behind it, or when one server is ill.
+**At Balcony's peak of 60%, the split into six costs less than a millisecond.** For equal, healthy servers with room to spare, the choice of rule hardly matters. It matters when load is high, when each line has few workers behind it, or when one server is ill.
 
 One shared line in front of all the servers is possible, and some systems work that way. The balancer must then hold every waiting request and know at each moment which server has a free worker. Most balancers do something lighter: they send each request on at once, and choose the server well. A good choice imitates the shared line, using whatever the balancer happens to know.
 
@@ -151,15 +151,17 @@ At peak Balcony needs 57.5 cores. Each server that is taken out leaves more for 
 
 A check that wrongly removes three healthy servers causes an overload where there was none. An overloaded server answers its health check late as well, so the next one is removed, and each removal makes the following one more likely.
 
-AWS saw what wrong removals cost on 20 October 2025. In its network load balancers, some checks failed although the servers behind them were healthy. The machines at fault were the ones doing the checking: new ones had been put to work before their network settings reached them. Results switched back and forth between failing and healthy, which overloaded the checking system and delayed its checks. The delays set off an automatic response that moved traffic away from whole zones, AWS's name for groups of data centres, and good capacity went out of service with them. [At 9:36 AM engineers switched that response off](https://aws.amazon.com/message/101925/), and the healthy capacity came back. AWS said it would limit how much capacity one balancer can remove in this way. (<LessonLink id="retry-storms" /> tells the rest of that day.)
+AWS saw on 20 October 2025 how much healthy capacity wrong checks can remove. In its network load balancers, some checks failed although the servers behind them were healthy. The machines at fault were the ones doing the checking: new ones had been put to work before their network settings reached them. Results switched back and forth between failing and healthy, which overloaded the checking system and delayed its checks.
+
+AWS groups its data centres into zones, and when checks are late or failing, an automatic rule moves traffic out of a zone that looks ill. It did so here, and healthy servers went out of service together with their zone. [At 9:36 AM engineers switched the rule off](https://aws.amazon.com/message/101925/), and the healthy capacity came back. AWS said it would limit how much capacity one balancer can remove in this way. (<LessonLink id="retry-storms" /> tells the rest of that day.)
 
 The same limit is worth having anywhere: a check may remove one or two servers by itself, and beyond that a person decides.
 
 ## Servers need time to leave and to join
 
-Servers also come and go on purpose. Balcony replaces its program several times a week, one server at a time.
+Servers also come and go on purpose. Since an update no longer stops the site, Balcony now releases several times a week, one server at a time.
 
-**Leaving.** At 192 requests a second and 50 ms each, a server has about ten requests in progress at any moment. Stopping it at once fails all ten. The balancer should first stop sending it new requests, let it finish those it has, up to a time limit, and only then stop it. This is called <Term id="draining">draining</Term>.
+**Leaving.** At 192 requests a second and about 100 ms each, waiting for the database and other services included, a server has about 19 requests in progress at any moment. Stopping it at once fails all of them. The balancer should first stop sending it new requests, let it finish those it has, up to a time limit, and only then stop it. This is called <Term id="draining">draining</Term>.
 
 **Joining.** A new server is not at full speed in its first moments. It has connections to open and data to load, and in some languages the program is slow until it has run for a while. It also has no requests in progress, so fewest in progress sends it a burst straight away. Google keeps some of its servers out of the rotation after a restart and gives them practice work until they are up to speed.
 

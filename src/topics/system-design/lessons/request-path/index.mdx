@@ -14,7 +14,7 @@ The site is Balcony, which sells tickets for local venues. It is invented, its f
 
 Three programs take part, normally on separate machines.
 
-Ana's browser asks. A program that starts an exchange by asking is a <Term id="client">client</Term>. Balcony's own program waits for such questions and answers them, which makes it a <Term id="server">server</Term>. It decides what should happen, but it does not keep the record of what was sold. That belongs to a third program, the <Term id="database">database</Term>, which stores facts and finds them again when asked.
+Ana's browser asks. A program that starts an exchange by asking is a <Term id="client">client</Term>. Balcony's own program waits for such questions and answers them, which makes it a <Term id="server">server</Term>. (The machine that such a program runs on is called a server too, and this course uses the word both ways.) Balcony's server decides what should happen, but it does not keep the record of what was sold. That belongs to a third program, the <Term id="database">database</Term>, which stores facts and finds them again when asked.
 
 None of them can look inside another. Each knows only what it has been told in a message, and every message has to cross a network.
 
@@ -28,7 +28,7 @@ Host: balcony.example
 {"seat": "14C"}
 ```
 
-`POST` says that the browser is submitting something. The rest of the first line says what: a new order for event 812, which is Friday's show. The server checks it, asks the database to record the sale, waits for the answer, and sends a response back to the browser. (Taking payment is left out for now.)
+`POST` says that the browser is submitting something. The rest of the first line says what: a new order for event 812, which is Friday's show. The server checks it, asks the database to record the sale, waits for the answer, and sends a response back to the browser. (Two things are left out for now: the payment, and seat 14D beside hers, which Ana buys for a friend in the same order.)
 
 Nothing in those lines depends on a browser. A partner's program could send the same text. The set of requests that Balcony accepts, with the answers it promises, is its <Term id="api">API</Term>. A program that others use over a network in this way, like the directory above, is called a <Term id="service">service</Term>.
 
@@ -74,7 +74,9 @@ This gives a way to read any reply. Ask whether it reports what the program did.
 
 The rules that browsers and web servers follow are written down in a standard called HTTP. It says that after a lost connection a browser [should not repeat a request like Ana's purchase by itself](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2), unless it can tell that repeating is safe or that the first one was never applied. This is advice, and the standard notes that some programs take the risk and repeat such a request anyway. You may have met the rule on screen. Reload a page that came from submitting a form, and Chrome warns that this ["might cause any action you took to be repeated"](https://chromium.googlesource.com/chromium/src/+/main/components/dialog_strings.grdp). It leaves the decision to you, because it has no way to know.
 
-Ana can do something safer than pressing "Buy" again: open "My orders", a question that changes nothing. If order 1001 is there, the matter is settled. If it is not, the matter is still open, because her first request may be delayed or still being worked on. Looking can prove that the purchase happened. It cannot prove that it never will.
+Suppose Ana presses "Buy" again, and her first request had worked. The server answers "seat already taken". That is true, and it misleads her, because the buyer who took the seat is Ana. Once the site also takes payment, a second press might charge her twice.
+
+She can do something safer: open "My orders", a question that changes nothing. If order 9041 is there, the matter is settled. If it is not, the matter is still open, because her first request may be delayed or still being worked on. Looking can prove that the purchase happened. It cannot prove that it never will.
 
 There is a good answer to this, a way to make pressing the button twice harmless, and <LessonLink id="idempotency" /> builds it. Until then, treat a missing reply as "unknown", never as "failed".
 
@@ -90,7 +92,7 @@ So for every fact, somebody has to decide where it lives and what happens if tha
 
 <WhatSurvives />
 
-A restart erases memory and spares the disk. Losing the machine takes both. Order 1001 survives either accident to the server, because it was never kept there. Cutting the link erases nothing, although no page that needs data works until it is back. One accident takes the orders themselves: losing the database's machine and its disk.
+A restart erases memory and spares the disk. Losing the machine takes both. Order 9041 survives either accident to the server, because it was never kept there. Cutting the link erases nothing, although no page that needs data works until it is back. One accident takes the orders themselves: losing the database's machine and its disk.
 
 Two weak points are visible already. The logins and posters tie Balcony to one particular server, which starts to hurt when it needs a second one (<LessonLink id="stateless-servers" />). And the database has no copy, so losing its disk is final. Later sections repair that. There is also a promise to check: that when a database answers "saved", the data has really reached the disk. <LessonLink id="storage-engines" /> shows how it keeps that promise.
 
@@ -100,9 +102,9 @@ Suppose nothing fails. A page still needs several messages in each direction, an
 
 The time for a message to reach another machine and for an answer to come back, leaving out the work done there, is a <Term id="round-trip">round trip</Term>. It has a floor that no engineering can lower. Light in a glass fibre covers about 200,000 km a second. New York to London is 5,585 km, so there and back is 11,170 km and takes [at least 56 ms](https://hpbn.co/primer-on-latency-and-bandwidth/). In 2015 a new Atlantic cable opened along the shortest possible route, at an estimated cost of more than $300 million. It brought the round trip to about 59 ms, some 5 ms better than the other cables, a gain that matters to firms whose computers trade against each other.
 
-Most routes are further from the floor, because cables bend around things and equipment along the way adds time. London to Sydney is about 17,000 km each way, so the floor is 170 ms. [Microsoft measures 261 ms](https://learn.microsoft.com/en-us/azure/networking/azure-network-latency) between its data centres there. London to Virginia takes 78 ms.
+Most routes are further from the floor, because cables bend around things and equipment along the way adds time. London to Sydney is about 17,000 km each way, so the floor is 170 ms. [Microsoft measures 261 ms](https://learn.microsoft.com/en-us/azure/networking/azure-network-latency) between its data centres there.
 
-One round trip of 78 ms is hard to notice. But after the name lookup, which usually goes to a directory nearby, a first visit usually needs three before anything appears:
+The route used from here on is London to Virginia, where the same measurements give 78 ms for a round trip. One of those is hard to notice. But after the name lookup, which usually goes to a directory nearby, a first visit usually needs three before anything appears:
 
 1. one to open the connection;
 2. one to agree on encryption, so that nobody on the way can read the messages;
@@ -136,13 +138,13 @@ The trip times are medians between one company's data centres. A home or mobile 
 
 The connection itself (TCP) takes one round trip: each side has to hear from the other before it can rely on the channel. Encryption (TLS) needs the two sides to agree on keys. In version 1.2 of the protocol that took two further trips, and [version 1.3 cut it to one](https://blog.cloudflare.com/introducing-tls-1-3/). HTTP/3, the newest version of the web's protocol, [does both jobs in a single trip](https://www.rfc-editor.org/rfc/rfc9001.html#section-1), so a first visit there needs two trips in all.
 
-A browser that has visited recently can go further and send its request along with the first encrypted message, with no trip in between. The price is that somebody on the network who copies that message [can send it to the server again](https://blog.cloudflare.com/introducing-0-rtt/). For reading a page this does no harm. For a purchase, the copy could buy a second time. When Cloudflare introduced the feature, it therefore accepted only requests that read a page and carry no extra parameters in the address.
+A browser that has visited recently can go further and send its request along with the first encrypted message, with no trip in between. The price is that somebody on the network who copies that message [can send it to the server again](https://blog.cloudflare.com/introducing-0-rtt/). For reading a page this does no harm. For a purchase, the copy could order or charge a second time. When Cloudflare introduced the feature, it therefore accepted only requests that read a page and carry no extra parameters in the address.
 
 </Deeper>
 
 <Note kind="key">
 
-A request is a chain of messages between programs that cannot see into each other. Any message can be lost, and a missing reply does not say whether the work was done. Even when none is lost, each costs a trip.
+A request is a chain of messages between programs that cannot see into each other. Any message can be lost, and a missing reply does not say whether the work was done. Even when none is lost, every question that has to wait for its answer costs a round trip.
 
 </Note>
 

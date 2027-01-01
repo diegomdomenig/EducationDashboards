@@ -78,7 +78,9 @@ Two questions have been mixed together so far. How much recent data is gone for 
 
 That makes two hours and five minutes, before anybody has checked the result or moved a single row. A snapshot every six hours would limit the replay to 36 minutes. It would do nothing about the 58.
 
-So once the log is saved, the two are bought separately. Saving it more often reduces the loss. More frequent snapshots, faster storage or less data shorten the wait. (Without a saved log, a more recent snapshot does both.) A system can be good at one and bad at the other. Neither number is for engineers to choose alone. Somebody has to say what an hour without sales costs, and what it costs to lose a minute of orders (<LessonLink id="requirements" />).
+So once the log is saved, the two are bought separately. Saving it more often reduces the loss. More frequent snapshots, faster storage or less data shorten the wait. (Without a saved log, a more recent snapshot does both.) A system can be good at one and bad at the other. Neither number is for engineers to choose alone. Somebody has to say what an hour without sales costs, and what it costs to lose a minute of orders.
+
+When Balcony was small, it accepted losing up to the last hour of orders (<LessonLink id="requirements" />). On a busy evening that would now be about 40,000. So it tightens the promise to **one minute of loss and three hours of waiting**. The first needs the saved log. The second also needs more frequent snapshots: with the nightly one, a failure just before 03:00 leaves 24 hours of log to replay, and the copy would be ready only after 3 hours and 22 minutes. With a snapshot every six hours it is ready after 94 minutes at most, which leaves almost an hour and a half for checking.
 
 Now the same sum for Balcony's other large store, the stream of seat-map activity. A year of it is 270 TB, divided into 100 shards of 2.7 TB each (<LessonLink id="sharding" />).
 
@@ -168,7 +170,7 @@ It helps to look for decisions behind the events. In GitLab's account, the copy 
 
 ## What was decided before 14:07
 
-Return to Balcony at 14:31. If all it has is replicas, no copy of the orders is left. The event log keeps a few days and the provider has the charges, so some orders can be pieced together and most of the 140 million cannot. With last night's snapshot, 46,000 orders are missing and the rest are back in about an hour. With the snapshot and the saved log, every order can return in a little over two hours, plus the time to check and merge.
+Return to Balcony at 14:31. If all it has is replicas, no copy of the orders is left. The event log keeps seven days, its older events are in cheap file storage, and the provider has the charges. From these, many orders could be pieced together, slowly and with gaps. Orders from before the log existed have left only their charges. With last night's snapshot, 46,000 orders are missing and the rest are back in about an hour. With the snapshot and the saved log, every order can return in a little over two hours, plus the time to check and merge. Only the last of these can keep the new promise of one minute and three hours.
 
 If the copy sits on storage as slow as GitLab's, two hours become more than a day. If one login can delete the database, the snapshot and the log together, a stolen password can make the loss permanent. And if nobody has tried a restore, Balcony does not know which of these cases it is in.
 

@@ -11,7 +11,7 @@ A sale at Balcony no longer concerns one database. Search, the program that emai
 
 ## Two healthy servers can leave it wrong
 
-Search at Balcony is now a separate <Term id="search-engine">search engine</Term>, because buyers misspell artists' names and the database's own word search does not cope with that. For every show it keeps a copy of the number of places left. In <LessonLink id="queues" /> that copy was updated by a job, a few seconds after the sale. An agent asked to make it fresher proposes this (a constructed example):
+Search at Balcony is a separate <Term id="search-engine">search engine</Term>, because of the misspelled names. For every show it keeps a copy of the number of places left. In <LessonLink id="queues" /> that copy was updated by a job, a few seconds after the sale. An agent asked to make it fresher proposes this (a constructed example):
 
 > When an order is placed or refunded, save the change in the orders database, then send the new number of places directly to the search engine. Results are then always up to date.
 
@@ -108,13 +108,13 @@ What decides the partition is the event's key (<LessonLink id="sharding" />). Ev
 
 <WhatStaysInOrder />
 
-With the order id as key, one order's events are always read in sequence, so "refunded" never comes before "sold". But S-58 has many orders, and the number of places left is a fact about all of them together. With the show id as key, everything about S-58 stays in sequence, and that includes every event of each of its orders. The coarser key keeps more in order. In exchange, all the work for one popular show falls on one partition, which makes the show a <Term id="hot-key">hot key</Term>.
+With the order id as key, one order's events are always read in sequence, so "refunded" never comes before "sold". But S-58 has many orders, and the number of places left is a fact about all of them together. With the show id as key, everything about S-58 stays in sequence, and that includes every event of each of its orders. The coarser key keeps more in order. In exchange, all the work for one popular show falls on one partition, which could make the show a <Term id="hot-key">hot key</Term>.
 
 A key stays in its partition only while the number of partitions stays the same. Adding some [can send a key elsewhere](https://kafka.apache.org/42/operations/basic-kafka-operations/), while its older events remain where they were. So the number is chosen with room to grow, as in <LessonLink id="hot-spots" />.
 
 Not every reader needs its entries in sequence. Accounting adds and subtracts amounts, and a sum is the same in any order. Search replaces one number by another, so for search the last one read wins.
 
-Balcony takes the show id. Even the famous on-sale sells only 50 orders a second. At three events each (placed, paid, ticket issued) that is 150 events a second in one partition, a small load. The seat-map activity stream, with up to 250,000 records a second, would need a different choice.
+Balcony takes the show id. Even the famous on-sale sells only 50 orders a second. At three events each (placed, paid, ticket issued) that is 150 events a second in one partition. The key is busy, and far from too hot for one machine. The seat-map activity stream, with up to 250,000 records a second, would need a different choice.
 
 The New York Times chose to keep everything in one order. In 2017 it described a log that holds everything it has published since 1851, [in a single partition](https://www.confluent.io/blog/publishing-apache-kafka-new-york-times/). An article refers to its images, which have entries of their own, and no reader may meet an article before the images in it. So one sequence has to cover them all. A single partition also has to fit on one disk. That was no obstacle, since 166 years of publishing came to less than 100 GB.
 
@@ -134,15 +134,23 @@ An accidental deletion is the rarer reason to replay. More often, a program that
 
 <Check q="The search index is lost. The log keeps seven days. Can the index be rebuilt?">
 
-Not from the log alone. A show that has sold nothing for a week has no entry left in it. First note where the log ends now. Then copy the current numbers from the orders database. Then read the log from the noted position. Some changes will be read although the copy already contains them. That is harmless here, since each entry carries the complete new number and the newest comes last. In the opposite order, a change made between the copy and the note could be missed. Debezium, which feeds logs from PostgreSQL, [notes the position first](https://debezium.io/documentation/reference/stable/connectors/postgresql.html) for this reason.
+Not from the log alone. A show that has sold nothing for a week has no entry left in it. But the orders database still holds every show and its number of places left. A copy of those, together with the log, is enough.
 
 </Check>
+
+**A copy and a log have to be joined in the right order.** First note where the log ends. Then copy the current numbers from the orders database. Then read the log from the noted position.
+
+Suppose the log ends at entry 500, and Balcony notes that. While the copy is being made, a place is sold and becomes entry 501. The copy may contain that sale or not, depending on the moment at which it reached the show. Reading on from 501 is right in both cases. The entry carries the complete new number, so writing it a second time changes nothing.
+
+Now take the other order: copy first, note afterwards. The copy passes the show, the place is sold, and then the end of the log is noted as 501. Reading starts at 502. The copy does not contain the sale and the reader never sees it. Debezium, which feeds logs from PostgreSQL, [notes the position first](https://debezium.io/documentation/reference/stable/connectors/postgresql.html) for this reason.
 
 **How far back does the log go?** That is a setting. Kafka deletes entries after [168 hours](https://kafka.apache.org/42/configuration/broker-configs/), seven days, unless told otherwise. Keeping them longer costs storage. To rebuild search, the old entries themselves are not needed, only what they add up to: for each show, its name and its number of places left. A copy of that is tiny, and reading the last few days of the log brings it up to date. A new follower starts in the same way in <LessonLink id="replication" />. The figure compares the three choices on three things Balcony might want to do.
 
 <HowFarBack />
 
 Such a copy says how things stand and not how they came to. The orders database can tell you that order 9001 is refunded. How many refunds there were on each day last spring can be counted only from the entries.
+
+**Balcony keeps seven days in the log.** To rebuild search it starts from the orders database, as described above. For questions about the past, one more reader copies every event into cheap file storage. At 1 KB each, a year of events is 219 GB there, which costs little to keep, and the log itself stays small.
 
 <Deeper title="Keeping only the newest entry for each key">
 
@@ -170,13 +178,15 @@ Balcony chose differently. Its orders database refuses to sell a place twice, wh
 
 ## What a permanent record costs
 
-A record that cannot be changed is useful until something in it has to go. A buyer asks Balcony to delete everything it holds about her. If Balcony keeps its log for years, her name is in events from all of them, and in every copy made from them. Entries are not meant to be changed: a reader that has already passed one would never see the correction.
+A record that cannot be changed is useful until something in it has to go. A buyer asks Balcony to delete everything it holds about her. The log forgets her within seven days. The events copied to file storage go back years, and if they contain her name, it is in all of them and in every copy made from them. Entries are not meant to be changed: a reader that has already passed one would never see the correction.
 
 The simplest answer is given on the day the event is designed. Put a customer number in the event, and keep the name and address in one table that can be changed. When that row is deleted, the number in the log leads nowhere. What must be erased in a given case is a legal question, but it is much easier to meet when personal details are in one place.
 
 An event is also read by programs that its author does not know. Once other teams depend on its fields, changing them is a matter of keeping a promise, which is the subject of <LessonLink id="api-design" />.
 
-And a log is one more system to run. **A jobs table is enough** when there are one or two readers, the same team owns them, and nobody needs to read old entries again. That was Balcony in its earlier stages. Size alone would not have changed this: 600,000 events a day are 7 a second on average, about 35 at an ordinary evening's peak and 150 during the famous on-sale. Balcony takes the log now because several systems need the same events, because it wants to be able to rebuild them, and because it already needs somewhere to buffer the activity stream.
+And a log is one more system to run. **A jobs table is enough** when there are one or two readers, the same team owns them, and nobody needs to read old entries again. That was Balcony while only its own workers reacted to a sale. Size alone would not have changed this: 600,000 events a day are 7 a second on average, about 35 at an ordinary evening's peak, and about 185 while the famous on-sale runs beside it. Balcony takes the log now because several systems need the same events, because it wants to be able to rebuild them, and because it already needs somewhere to buffer the activity stream.
+
+The jobs table stays. Work that one program must do once for one purchase, such as the charge, the ticket file and the buyer's email, is still a job. News that several systems want, such as "sold" or "refunded", becomes an event. So the job that updated search is gone, and search reads the log.
 
 There is a larger step that this lesson does not recommend by default. In <Term id="event-sourcing">event sourcing</Term>, an application stores *only* events and derives all its current state from them. It gains a complete history and can say how things stood at any past moment. A bank account is a familiar case: the balance is the sum of the entries. The costs are lasting ones. Every question about the present needs a derived copy to answer it. Events written years ago must stay readable to the code of today. And a replay must not repeat calls to outside systems, which, as Martin Fowler wrote in 2005, ["don't know the difference between real processing and replays"](https://martinfowler.com/eaaDev/EventSourcing.html). It fits where people regularly ask for the history itself, as in accounting. Balcony mostly needs to know whether a seat is free.
 
@@ -190,7 +200,7 @@ Record each change once, in the place that decides, and forward it from there. I
 
 Order 9004 is now written once. Search, email and accounting each hear of it, in its proper place among the other changes to S-58, and if one of them is lost it can be read back.
 
-Then the organizers discover the log. One wants to know how fast the crowd is arriving at the doors tonight. Another wants last month's sales, correct to the penny. Both are sums over the same kind of events, and it turns out that they should not be computed in the same way. <LessonLink id="batch-stream">The next lesson</LessonLink> explains why.
+Then the organizers discover the log. One wants to know how fast the crowd is arriving at the doors tonight. Another wants last month's sales, correct to the penny. Both are sums over events in a log, and it turns out that they should not be computed in the same way. <LessonLink id="batch-stream">The next lesson</LessonLink> explains why.
 
 <Sources items={[
   { title: 'Using logs to build a solid data infrastructure (or: why dual writes are a bad idea)', by: 'Martin Kleppmann', year: 2015, url: 'https://martin.kleppmann.com/2015/05/27/logs-for-data-infrastructure.html', note: 'The crossing writes, step by step, and the case for one ordered list.' },

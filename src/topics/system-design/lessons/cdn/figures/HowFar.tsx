@@ -15,16 +15,16 @@ const CITIES = [
 ] as { id: string; km: number; bearing: number; near?: [string, number] }[]
 type City = (typeof CITIES)[number]
 type Edges = 'none' | 'three' | 'all'
-type Ask = 'poster' | 'seats'
+type Ask = 'poster' | 'tickets'
 const SAME_CITY = 10, WORK = 50, trip = (km: number) => km / 100
 
 /** Minimum wait of a new visitor, in ms: two setup trips, the request's own way, work in London. */
 function wait(c: City, edges: Edges, ask: Ask) {
-  const london = trip(c.km), work = ask === 'seats' ? WORK : 0
+  const london = trip(c.km), work = ask === 'tickets' ? WORK : 0
   const edge = edges === 'none' ? null : edges === 'all' ? { at: c.id, ms: SAME_CITY } : c.near ? { at: c.near[0], ms: c.near[1] ? trip(c.near[1]) : SAME_CITY } : null
   if (!edge || edge.ms >= london) return { setup: 2 * london, request: london, work, total: 3 * london + work, via: null }
-  // a fresh answer still has to come from London, starting at the edge's own city
-  const request = edge.ms + (ask === 'seats' ? trip(CITIES.find(k => k.id === edge.at)!.km) : 0)
+  // an answer that may not be stored still has to come from London, starting at the edge's own city
+  const request = edge.ms + (ask === 'tickets' ? trip(CITIES.find(k => k.id === edge.at)!.km) : 0)
   return { setup: 2 * edge.ms, request, work, total: 2 * edge.ms + request + work, via: edge.at }
 }
 
@@ -53,8 +53,8 @@ export function HowFar() {
   return <Figure title="How far each city is from its answer, in time"
     illustrative="Calculated minimum times"
     controls={<><Segmented label="Edge locations" value={edges} onChange={setEdges} options={[{ value: 'none', label: 'None' }, { value: 'three', label: 'Three cities' }, { value: 'all', label: 'Every city' }]} />
-      <Segmented label="What is requested" value={ask} onChange={setAsk} options={[{ value: 'poster', label: 'Stored poster' }, { value: 'seats', label: 'Fresh seat map' }]} /></>}
-    caption="Put an edge in every city, then ask for the fresh seat map, which no edge may store. The cities move only part of the way back. With three edges, look at Johannesburg. Select a city for its numbers.">
+      <Segmented label="What is requested" value={ask} onChange={setAsk} options={[{ value: 'poster', label: 'Stored poster' }, { value: 'tickets', label: '“Your tickets”, never stored' }]} /></>}
+    caption="Put an edge in every city, then ask for “Your tickets”, which no edge may store. The cities move only part of the way back. With three edges, look at Johannesburg. Select a city for its numbers.">
     <div ref={box} className="hf">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Seven cities around London, each at its true compass direction. Distance from London is waiting time.">
         <defs><clipPath id="hf-clip"><rect width={W} height={H} rx="10" /></clipPath></defs>
@@ -65,7 +65,7 @@ export function HowFar() {
         {CITIES.map(c => {
           const far = wait(c, 'none', ask).total, w = wait(c, edges, ask), on = c.id === id, [fx, fy] = at(c.bearing, far), [x, y] = at(c.bearing, w.total), T = small ? 6 : 9, bunch = near.includes(c)
           const gap = Math.abs(far - w.total) * k, together = gap < (small ? 14 : 40), spot = SIDE[c.id], [side, dx, dy] = (small && spot.small) || spot.name, [lx, ly] = at(c.bearing, together ? Math.max(far, w.total) : far), [nside, ndx, ndy] = spot.now
-          const tx = lx + dx, ty = c.id === 'Leeds' ? cy - (small ? 38 : 50) - (ask === 'seats' ? 26 * k : 0) : ly + dy, loud = !small || on
+          const tx = lx + dx, ty = c.id === 'Leeds' ? cy - (small ? 38 : 50) - (ask === 'tickets' ? 26 * k : 0) : ly + dy, loud = !small || on
           return <g key={c.id} role="button" tabIndex={0} aria-pressed={on} aria-label={`${c.id}: ${ms(w.total)} ms`} className={`hf-city ${on ? 'on' : ''}`} onClick={() => setId(c.id)} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setId(c.id) } }}>
             <line x1={cx} y1={cy} x2={fx} y2={fy} className="hf-hit" />{gap > 1 && <line x1={x} y1={y} x2={fx} y2={fy} className="hf-was" />}
             {on ? <>{seg(c.bearing, 0, w.setup, 'hf-setup', T)}{seg(c.bearing, w.setup, w.setup + w.request, 'hf-request', T)}{seg(c.bearing, w.setup + w.request, w.total, 'hf-work', T)}</> : seg(c.bearing, 0, w.total, 'hf-now', 1.4)}
@@ -86,7 +86,7 @@ export function HowFar() {
         <dl><div><dt><i className="hf-k1" />Setup, two round trips</dt><dd>{ms(now.setup)} ms</dd></div><div><dt><i className="hf-k2" />The request’s own trip</dt><dd>{ms(now.total) - ms(now.setup) - now.work} ms</dd></div><div><dt><i className="hf-k3" />Work in London</dt><dd>{now.work} ms</dd></div></dl>
         <div className="hf-mean"><b>{ms(mean)} ms</b><span>average of the seven cities</span></div>
       </div>
-      <p className="cdn-note">The least possible times: light in fibre along the shortest path, a new secure connection in two trips (TCP and TLS 1.3), and 10 ms assumed to an edge in the same city.</p>
+      <p className="cdn-note">The least possible times: light in fibre along the shortest path, a new secure connection in two trips (TCP and TLS 1.3), and 10 ms assumed to an edge in the same city. Waiting for the database is left out.</p>
     </div>
   </Figure>
 }

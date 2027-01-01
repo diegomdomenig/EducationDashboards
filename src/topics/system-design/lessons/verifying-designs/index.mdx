@@ -6,7 +6,9 @@ import { Evidence } from './figures/Evidence'
 
 212 tests passed, 0 failed. Balcony's on-sale has been built from the document in <LessonLink id="explaining-design" />, and this is the last line of its test report. (Balcony is invented, and its numbers are illustrative.)
 
-The program differs from the document in two places. The document takes a seat with one conditional update. The program first reads whether the seat is free, and then writes. Beneath that, the document has a uniqueness constraint, so that the database itself refuses a second valid ticket for a seat. Nobody added it. Either one would have prevented the race of <LessonLink id="concurrency" />. Without both, a seat can be sold twice.
+The program differs from the document in three places. The document takes the hold on a seat with one conditional update. The program first reads whether the seat is free, and then writes the hold. The document checks again, when the seat is sold, that the hold is still this buyer's. The program marks the seat sold for whoever has paid. Beneath both, the document has a uniqueness constraint, so that the database itself refuses a second valid ticket for a seat. Nobody added it.
+
+Two buyers who look at the same moment can now both be given the hold. It is the race of <LessonLink id="concurrency" />. Any one of the three protections would have kept it from selling the seat twice. With none of them, both buyers pay and both receive a ticket.
 
 None of the 212 tests could have noticed. In each of them, one buyer finishes before the next one starts. The report is accurate about what was tried, and it says nothing about the promise that matters most.
 
@@ -14,13 +16,13 @@ So how can anyone know whether the system keeps the promises in its design? Two 
 
 ## Ask what you would see if the promise were false
 
-The document makes two promises without exceptions, P1 and P2, and sets one target, C3, which allows one slow answer in a hundred. This lesson calls all three promises. Each becomes testable once it is turned into an observation that would prove it wrong.
+The document makes two promises without exceptions, P1 and P2, and sets one target, T1, which may be missed now and then. Each becomes testable once it is turned into an observation that would prove it wrong.
 
-| Promise | It is broken if you find |
+| Promise or target | It is broken or missed if you find |
 |---|---|
 | **P1.** A seat is sold at most once. | Two valid tickets for one seat |
 | **P2.** No buyer's money is kept, or left reserved, without a ticket. | A payment or reservation more than 15 minutes old, with no ticket, refund or cancellation |
-| **C3.** The rest of Balcony stays usable during the on-sale. | With the door letting in 100 people a second from the waiting page, fewer than 99% of their requests answered within one second |
+| **T1.** The site stays usable for everyone who has been let in: 99% of their requests are answered within a second. | With the door letting in 100 people a second from the waiting page, fewer than 99% of their requests answered within one second |
 
 The 15 minutes in P2 are needed because every purchase is halfway for a moment (<LessonLink id="workflows" />). A hold on a seat lasts at most 12 minutes, and the rest is a margin. A check without a time limit would report every healthy purchase.
 
@@ -52,7 +54,7 @@ group by event_id, seat
 having count(*) > 1
 ```
 
-It should return no rows, ever. Balcony can run it every few seconds, during tests and in production. A second query looks for old payments without an outcome. For C3 the check is a measurement: the share of requests answered within a second, taken every minute (<LessonLink id="reliability-targets" />). A check of this kind is a <Term id="invariant-check">running check</Term>. The nightly comparison of payment records in <LessonLink id="idempotency" /> was one already, for a single promise.
+It should return no rows, ever. Balcony can run it every few seconds, during tests and in production. A second query looks for old payments without an outcome. For T1 the check is a measurement: the share of these requests answered within a second, taken every minute (<LessonLink id="reliability-targets" />). A check of this kind is a <Term id="invariant-check">running check</Term>. The nightly comparison of payment records in <LessonLink id="idempotency" /> was one already, for a single promise.
 
 **It does not replace the constraint.** The constraint refuses the second ticket. The check finds it a few seconds later, when a buyer already has it. But the constraint can be missing, as it is here, or a later change can remove it. And most promises have no constraint at all: no database rule can say that a payment at another company must lead to a ticket within 15 minutes.
 
@@ -68,7 +70,7 @@ A running check is only as good as the events it gets to see, though. On a quiet
 
 In <LessonLink id="concurrency" />, 18 of the 20 possible orders of two purchases sold the seat twice. That sounds like a fault any test with two buyers would catch. But those orders are far from equally likely.
 
-Suppose the program needs 5 ms from checking the seat to committing the sale. A test sends two buyers for 14C at random moments within one second. If Ben arrives more than 5 ms after Ana, her sale is already committed and he reads "sold". The same holds the other way round. So the seat is sold twice only if they arrive less than 5 ms apart, and the chance of that is about 1%. A test that tries once passes 99 times in 100. To have a 95% chance of seeing the fault even once, the test has to be repeated 299 times.
+Suppose the program needs 5 ms from reading that the seat is free to saving the hold. A test sends two buyers for 14C at random moments within one second. If Ben arrives more than 5 ms after Ana, her hold is already saved and he reads "taken". The same holds the other way round. So both get the hold, and later a ticket, only if they arrive less than 5 ms apart, and the chance of that is about 1%. A test that tries once passes 99 times in 100. To have a 95% chance of seeing the fault even once, the test has to be repeated 299 times.
 
 <Deeper title="Where 1% and 299 come from">
 
@@ -84,11 +86,11 @@ Every cell in the figure is one attempt. Its width stands for one second, and th
 
 <RaceWall />
 
-The program is equally wrong in every cell of the wall. Only the way of testing changes, and with it the number of failures goes from 0 to 400.
+The program is equally wrong in every cell of the wall. Only the way of testing changes, and with it the number of failures goes from 0 to 400. The two protections in the figure act at different moments. The conditional update refuses the second hold. The constraint lets both buyers take the hold and refuses the second ticket, after that buyer has already entered a card.
 
 The same arrangement is how you test the repair. Before the repair it must fail every time. Afterwards it must give one sale and one refusal every time. If a fault appears once in a hundred attempts, a single pass after the repair shows almost nothing.
 
-The place of the pause may have to move with the repair. A conditional update checks and writes in one statement, so there is no longer a moment in between, and both purchases are held right before it. If the repair is a lock, Ben has to wait for Ana's purchase to end before he can even check, so he never reaches the pause. The test must then let Ana continue after a short wait, or it would wait forever on a correct program.
+The place of the pause may have to move with the repair. A conditional update checks and writes in one statement, so there is no longer a moment in between, and both purchases are held right before it. If the repair is a lock, Ben has to wait until Ana's hold is saved before he can even check, so he never reaches the pause. The test must then let Ana continue after a short wait, or it would wait forever on a correct program.
 
 ### Meetings that nobody thought of
 
@@ -120,7 +122,7 @@ P2. The provider sees a new wish and reserves another £60. One of the two reser
 
 </Check>
 
-The grid in the figure holds all 18 cases, and the drawing beneath it plays the one you choose. It opens on the case above. Run a few others, or try them all, and then change the two switches.
+The grid in the figure holds all 18 cases, and the drawing beneath it plays the one you choose. It calls every machine that runs a step a worker, also the server that takes the hold. It opens on the case above. Run a few others, or try them all, and then change the two switches.
 
 <EveryStep />
 
@@ -140,6 +142,8 @@ The people who wrote the document protected the buyer and forgot the venue. It w
 
 It is broken if there is a valid ticket more than 15 minutes old with no completed payment and no alert about it. The fourth check in the first figure looks for such tickets. Nobody is alerted in that small example, so every old unpaid ticket breaks the promise. Switch the check on and the unpaid ticket is found.
 
+Balcony already has the means to keep this promise. The sweeper of <LessonLink id="workflows" /> looks for purchases that have been `sold` for too long, puts them back in the queue, and in the end hands them to a person. But the on-sale document does not mention it, and the figure leaves it out too. As long as no promise says what it is for, nobody would notice if it were never built for this sale, or were switched off.
+
 ### Why these cases deserve the effort
 
 In 2014 researchers at the University of Toronto [examined 198 failures](https://www.eecg.utoronto.ca/~stumm/Papers/Yuan-OSDI-14.pdf) that users had reported in five widely used distributed systems, among them Cassandra and Redis. They looked separately at the worst ones, which hit most or all users. In 92% of those, the software had noticed an error that it should have survived, and then handled it wrongly. In a quarter of the worst failures the error was ignored altogether. In one, the code for handling it wrote a log message and left a note to do the rest later.
@@ -148,11 +152,11 @@ Code for handling errors runs rarely, so it is rarely tested. The same study is 
 
 Faults should first be caused in a copy of the system. Some teams go on to do it in production, because only production has the real data, the real settings and the real traffic. That should start with a small group of users, with a way to stop at once and a known way back (<LessonLink id="safe-releases" />). Amazon says that [733 such experiments](https://aws.amazon.com/blogs/aws/how-aws-powered-prime-day-2024-for-record-breaking-sales/) were run to prepare its shop for the Prime Day sale in 2024. How much testing in production is worth the risk is disputed, and it depends mostly on how quickly an experiment can be stopped.
 
-A restore drill is the same idea applied to data. You lose the database on purpose, in a safe place, and measure how long it takes to get it back and what is missing (<LessonLink id="backups-recovery" />). It tests a promise that every system with data makes, whether written down or not: orders that are lost can be brought back. That promise is broken if the drill ends without them.
+A restore drill is the same idea applied to data. You lose the database on purpose, in a safe place, and measure how long it takes to get it back and what is missing (<LessonLink id="backups-recovery" />). It tests the promise made there: a disaster costs at most one minute of orders, and selling starts again within three hours. That promise is broken if more orders are missing when the drill ends, or if it takes longer.
 
 ## A load test that waits for replies hides the trouble
 
-C3 is a promise about many people at once. To examine it, Balcony sends artificial traffic and watches where delay begins to rise and which part fills first. This is a <Term id="load-test">load test</Term>. The obvious way to write one has a flaw that makes an overloaded system look healthy.
+T1 is a target for many people at once. To examine it, Balcony sends artificial traffic and watches where delay begins to rise and which part fills first. This is a <Term id="load-test">load test</Term>. The obvious way to write one has a flaw that makes an overloaded system look healthy.
 
 It is to simulate users. Each one sends a request, waits for the reply, and sends the next. Take one server with 16 workers, and requests that need 50 ms of work on average, some more and some less. It can finish 320 requests a second. Each user gets about 20 replies a second, so twelve users send about 240 requests a second, which keeps the server 75% busy.
 
@@ -180,7 +184,7 @@ Waiting load is the right test when the real callers wait. Twelve workers that t
 
 ### What to look for
 
-The document's estimate says what should fill first, so the test can contradict it. The provider accepts 50 payments a second and half of those let in buy, so checkout fills just above 100 people a second. The processors of the 56 servers that remain if one building is lost fill at 321.
+The document's estimate says what should fill first, so the test can contradict it. The provider accepts 50 payments a second for this sale and half of those let in buy, so checkout fills just above 100 people a second. The processors of the 56 servers that remain if one building is lost fill at 321.
 
 So the test runs on 56 servers, with the usual evening traffic underneath. It lets in 100 people a second, later 200, later 321. Each rate is kept up for longer than five minutes, the length of a visit, because until the first visitors leave, the number inside is still growing. The test also needs far more seats than the hall's 20,000. Otherwise it sells out within minutes, and the load stops before it has built up.
 
@@ -206,7 +210,7 @@ Each method finds a kind of fault that the others miss. The figure starts with t
 
 These judgements follow from the reasoning in this lesson. They are not measurements.
 
-Four methods are enough to cover all five promises, and even with all seven switched on, every row still ends with something left open. Forced races cover the meetings you arranged, injected faults cover the steps you listed, and a load test covers the crowd you imagined. A running check covers what has already happened. Each says "not found under these conditions", and the conditions belong in the report with the result.
+Four methods are enough to cover all five columns, and even with all seven switched on, every row still ends with something left open. Forced races cover the meetings you arranged, injected faults cover the steps you listed, and a load test covers the crowd you imagined. A running check covers what has already happened. Each says "not found under these conditions", and the conditions belong in the report with the result.
 
 **Where to begin** follows from cost (<LessonLink id="comparing-options" />). Running checks come first, because they are cheap and watch several promises at once. After that, start with the promise whose breach is hardest to undo. Two people with a ticket for one seat cannot both sit in it, so force the race. Money wrongly reserved can be released, but each case costs a buyer's trust, so crash the purchase around each payment step next. Then test the load: if the site turns slow, the door can let in fewer people while the sale runs. The forced race takes one test, and it would have stopped the program at the top of this page.
 

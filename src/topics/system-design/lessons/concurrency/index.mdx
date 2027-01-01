@@ -32,7 +32,9 @@ A fault that appears only when two pieces of work overlap in a particular way is
 
 18 out of 20 is a count of possible sequences. It is not the chance of a double sale. In real traffic the purchases must fall within a few milliseconds of each other, so on a quiet day the fault never shows, and it arrives on the night when everyone wants the same seats.
 
-It can also be made to happen on purpose. In 2015 a security researcher used two browsers to send the same $5 transfer from one Starbucks gift card twice at once. [Five attempts failed and the sixth went through twice](https://sakurity.com/blog/2015/05/21/starbucks.html). A year earlier an attacker had sent the Bitcoin site Flexcoin "thousands of simultaneous requests" to move coins between accounts, so that an account could be [overdrawn "before balances were updated"](https://web.archive.org/web/20160408190656/http://www.flexcoin.com/). It lost 896 bitcoins and closed.
+The same gap appeared in <LessonLink id="data-models" />. In the test of a Rails application there, a check in the program let 70 duplicates through under simultaneous requests, and a uniqueness constraint let through none.
+
+A race can also be made to happen on purpose. In 2015 a security researcher used two browsers to send the same $5 transfer from one Starbucks gift card twice at once. [Five attempts failed and the sixth went through twice](https://sakurity.com/blog/2015/05/21/starbucks.html). A year earlier an attacker had sent the Bitcoin site Flexcoin "thousands of simultaneous requests" to move coins between accounts, so that an account could be [overdrawn "before balances were updated"](https://web.archive.org/web/20160408190656/http://www.flexcoin.com/). It lost 896 bitcoins and closed.
 
 **The transaction did not help.** It promised that each purchase would happen completely or not at all, and both did. With the settings most databases start with, a transaction makes no promise that what it read is still true when it writes.
 
@@ -54,6 +56,8 @@ This is a <Term id="conditional-update">conditional update</Term>. If two of the
 
 **Let a rule refuse the second ticket.** <LessonLink id="data-models" /> left a gap: Balcony had no database constraint saying that a seat has at most one valid ticket. A plain rule of "no two tickets for the same event and seat" would be too strict, since refunded tickets stay in the table as history. PostgreSQL can apply a uniqueness rule [to only some of the rows](https://www.postgresql.org/docs/current/indexes-partial.html), here the tickets that have not been refunded. A second insert for 14C [waits to see whether the first commits](https://www.postgresql.org/docs/current/index-unique-checks.html), and if it does, fails with an error. The rest of that purchase must then be undone too. PostgreSQL refuses to continue a transaction after such an error, but some databases, [MySQL among them](https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html), undo only the failed statement. The program has to roll back itself, or it could still commit an order without a ticket.
 
+The database enforces the rule with one more index, on event and seat, and every index is paid for at each write (<LessonLink id="indexes" />). A new ticket now changes four pages where it used to change three. At 1,000 orders a day that is a small price for a promise no program can break.
+
 Return to the figure and switch the code version. With the constraint, Ben's belief is still out of date, as before. It no longer matters, because the decision is not made on his belief.
 
 | | What the second buyer meets | Fits when |
@@ -64,7 +68,7 @@ Return to the figure and switch the code version. With the constraint, Ben's bel
 
 The first is called pessimistic, because it assumes a conflict and queues for it. Going ahead and finding out at the write is called optimistic, and costs less when conflicts are rare.
 
-Balcony uses two of them. The conditional update gives Ben a clear "this seat has just been sold" before any other work is done. The constraint stands underneath as the guarantee, because the next program to insert tickets, an import script or another agent's feature, may forget the first.
+Balcony uses two of them. The conditional update gives Ben a clear "this seat has just been sold" before any order or ticket is inserted. The constraint stands underneath as the guarantee, because the next program to insert tickets, an import script or another agent's feature, may forget the first.
 
 ## When each holds what the other needs
 
@@ -104,11 +108,11 @@ The other way is to ask the database to notice the problem by itself. To see wha
 
 ## Each reader works from a snapshot
 
-A writer and a reader could take turns at a row, but most databases avoid it. When Ana's purchase changes the seat, the old version of the row stays beside the new one, and everyone else keeps reading the old version until she commits. Keeping <Term id="row-versions">row versions</Term> in this way means, in PostgreSQL's words, that ["reading never blocks writing and writing never blocks reading"](https://www.postgresql.org/docs/current/mvcc-intro.html).
+In <LessonLink id="transactions" />, the old version of a changed row made a rollback easy. It has a second use. A writer and a reader could take turns at a row, but most databases avoid it: while Ana's purchase is changing the seat, everyone else keeps reading the old version, until she commits. Keeping <Term id="row-versions">row versions</Term> in this way means, in PostgreSQL's words, that ["reading never blocks writing and writing never blocks reading"](https://www.postgresql.org/docs/current/mvcc-intro.html).
 
 What a reader sees is therefore a picture of the data as committed at one moment. Databases call it a snapshot. It is consistent, and it may already be old. Both buyers saw "free" because both snapshots were taken before either sale.
 
-The old versions have to be cleared away in the background once nobody can need them. A single transaction left open for hours may still need them all, so the clearing stops and the tables grow. This is another reason to keep transactions short.
+This is also why a transaction left open for hours makes the tables grow, as that lesson described. Its snapshot may still need every old version, so none of them can be cleared away.
 
 How often does a transaction take a new snapshot, and what happens when it writes to something that has changed since? The database's answer to these two questions is a setting.
 
@@ -122,7 +126,7 @@ The setting is called the <Term id="isolation-level">isolation level</Term>. Eac
 
 **Read committed.** Every statement takes a fresh snapshot. The transaction never sees uncommitted work, and that is about all. Both of our races can happen. This is the default in PostgreSQL, Oracle and SQL Server. (SQL Server, unless a setting is changed, [makes readers wait for a changed row](https://learn.microsoft.com/en-us/sql/t-sql/statements/set-transaction-isolation-level-transact-sql) instead of showing the old version. Both races remain possible there.)
 
-The fresh snapshot is what makes the lock on Ben's row work: the count that follows the wait sees the other tab's three tickets. Under repeatable read the snapshot is taken before the wait, so the count would still find none, and Ben would get six. A stronger level can therefore break a fix that relies on a lock. PostgreSQL's manual [warns about this case](https://www.postgresql.org/docs/current/applevel-consistency.html).
+The fresh snapshot is what makes the lock on Ben's row work: the count that follows the wait sees the other tab's three tickets. Under repeatable read the transaction has only one snapshot, taken at its first statement, and here that statement is the request for the lock. So tab 2 takes its snapshot, then waits, and when it finally counts it is still looking at the data from before tab 1 committed. It finds no tickets, and Ben gets six. A stronger level can therefore break a fix that relies on a lock. PostgreSQL's manual [warns about this case](https://www.postgresql.org/docs/current/applevel-consistency.html).
 
 Those descriptions follow PostgreSQL. Other databases use the same names, which come from the SQL standard, for different behaviour. The Hermitage project tests this by running overlapping transactions against each database. In its results below, compare the two databases listed under "Repeatable read".
 
@@ -130,7 +134,7 @@ Those descriptions follow PostgreSQL. Other databases use the same names, which 
 
 MySQL's repeatable read allows the lost update that PostgreSQL's prevents, and it is MySQL's default. Oracle's serializable is a level at which write skew can happen. PostgreSQL itself used the word that way until version 9.1, when [what had been called serializable was renamed repeatable read](https://www.postgresql.org/docs/current/transaction-iso.html) and a stricter level took over the name. So when a design says "we use repeatable read", ask of which database, and which anomalies that leaves.
 
-**Why not serializable everywhere?** Because the database keeps the promise by refusing transactions. PostgreSQL allows both of Ben's tabs to run and remembers what each has read. Tab 1 counted his tickets, and tab 2 then added some, so tab 1 must come first. Tab 2 also counted them, and tab 1 then added some, so tab 2 must come first. No one-at-a-time order fits both, and PostgreSQL aborts one. It sometimes aborts a transaction that would have been harmless, because it looks for signs of trouble and does not wait for proof. MySQL makes reads take locks instead, so readers and writers block each other and deadlocks become more likely.
+**Why not serializable everywhere?** Because the database keeps the promise by refusing transactions. PostgreSQL allows both of Ben's tabs to run and remembers what each has read. Tab 1 counted his tickets and did not see the three that tab 2 added. If the two had run one after the other, that would mean tab 1 ran first. Tab 2 did not see tab 1's three either, so by the same argument tab 2 ran first. No one-at-a-time order fits both, and PostgreSQL aborts one. It sometimes aborts a transaction that would have been harmless, because it looks for signs of trouble and does not wait for proof. MySQL makes reads take locks instead, so readers and writers block each other and deadlocks become more likely.
 
 The application must then run the aborted transaction again from its beginning. This has to be written, and it has to be harmless: a purchase that sends an email inside its transaction may send it twice. The promise also covers only transactions that run at this level. If the website's purchase is serializable and an import script adds tickets at the default level, the limit [can still be broken](https://www.postgresql.org/docs/current/applevel-consistency.html).
 
@@ -147,6 +151,8 @@ So the check must be repeated at the write, whatever the page said. This is why 
 - the database's default level, with a conditional update or a constraint, for rules about one row;
 - for rules that span rows, either a locked row that stands for the rule, also at the default level, or serializable with retries in every program that touches those rows.
 
+Balcony follows this at the default level. A purchase first locks the buyer's row and counts the tickets. It then claims its seats with conditional updates, in order of seat number so that no circle can form, and inserts the order and the tickets. The uniqueness constraint stands underneath.
+
 Both choices still cost something when many purchases want the same row. At a standing show every purchase lowers one count of places left, so purchases either queue for that row or are aborted and repeated. This is called contention. Two numbers show it growing: how many transactions are aborted and retried, and how long they wait for locks.
 
 <Note kind="key">
@@ -161,7 +167,11 @@ This closes the section on data. The map shows what it added to Balcony's one da
 
 <EndOfSectionTwo />
 
-Purchases are now whole, each seat has one buyer, and a confirmed purchase survives a crash. It does not survive the loss of the disk: choose "Destroy its disk" on the map, and every purchase since the last copy is gone. Later sections deal with that.
+Inside the database, purchases are now whole, each seat has one buyer, and a confirmed purchase survives a crash. Two things are still open.
+
+The card charge happens outside the database, which is why the map shows a charge under way as "in doubt" after every kind of failure. A crash at the wrong moment can still leave a payment without an order, or an order without a payment (<LessonLink id="transactions" />). <LessonLink id="idempotency" /> and <LessonLink id="workflows" /> close that gap.
+
+And a confirmed purchase does not survive the loss of the disk. Choose "Destroy its disk" on the map, and every purchase since the last copy is gone. <LessonLink id="requirements" /> allowed for losing at most an hour of orders, so a copy has to reach another machine at least once an hour. Nothing in this section makes one. <LessonLink id="replication" /> and <LessonLink id="backups-recovery" /> do.
 
 Part of the price is waiting, for locks and for retries, and with about 1,000 orders a day hardly anyone notices.
 

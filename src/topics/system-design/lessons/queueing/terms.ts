@@ -1,7 +1,7 @@
 export default {
   "worker": {
     "term": "Worker",
-    "def": "Something that takes one piece of work and finishes it before starting the next, such as a server process."
+    "def": "Something that takes one piece of work and finishes it before starting the next, such as a processor core."
   },
   "utilization": {
     "term": "Utilization",

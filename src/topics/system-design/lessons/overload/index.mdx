@@ -82,7 +82,7 @@ So consider three things Balcony could do with the machines it has.
 
 **Let everyone in.** Requests pile up in line, and within half a minute the wait is longer than people's patience. They reload, each reload is one more request, and every answer goes to someone who has stopped listening. This is the collapse of the last lesson. It lasts as long as the crowd does.
 
-**Refuse requests at random.** The line stays short, and the requests that get through are answered quickly. Everyone who is refused tries again until it works. So half a million people move forward together, at about a fifth of the normal pace. The first ones finish after 24 minutes. Then hundreds of thousands want to pay at once, and the payment provider has agreed to take only 50 charges a second. The seats are gone after 31 minutes. By then nearly the whole crowd has been served from the first page to the last, and 96% of that work went to people who leave without a ticket.
+**Refuse requests at random.** The line stays short, and the requests that get through are answered quickly. Everyone who is refused tries again until it works. So half a million people move forward together, at about a fifth of the normal pace. The first ones finish after 24 minutes. Then hundreds of thousands want to pay at once, and the payment provider has agreed to take only 50 charges a second for this sale, beside Balcony's ordinary orders. The seats are gone after 31 minutes. By then nearly the whole crowd has been served from the first page to the last, and 96% of that work went to people who leave without a ticket.
 
 **Admit people at a set rate.** Let 100 people in per second, and give those inside everything they need. Everybody else waits outside, where they cost next to nothing. The first visits finish after 5 minutes, and the last seat is paid for after 12.
 
@@ -98,7 +98,7 @@ In reality random refusal would do worse, because refusals are not free. At 1 ms
 
 Set the slider in the figure to 200. The seats do not sell any faster. The first buyers finish at the same moment as before, and after that payments go through at 50 a second, as they did with 100. The extra people wait inside, at the checkout, instead of outside.
 
-The servers could handle a faster door. What sets its speed is the slowest step on the way to a ticket. In Balcony's case that is the payment provider, with its 50 charges a second. If half of those who come in end up buying, 100 people a second keep the checkout exactly busy. At 50 a second the checkout is half idle and the sale takes 18 minutes.
+The servers could handle a faster door. What sets its speed is the slowest step on the way to a ticket. In Balcony's case that is the payment provider, with its 50 charges a second for this sale. If half of those who come in end up buying, 100 people a second keep the checkout exactly busy. At 50 a second the checkout is half idle and the sale takes 18 minutes.
 
 A visit lasts 300 seconds, so at most 100 × 300 = 30,000 people are inside at once. Each visit needs one second of a core, so 100 visits started per second keep 100 cores busy. That brings the site to 675 of 896, or 75% busy.
 
@@ -112,7 +112,7 @@ Outside, 460,000 people are still looking at something. The page that holds them
 
 It has to be so cheap that half a million people cannot overload it. If each browser asks every 30 seconds whether its turn has come, that is about 17,000 questions a second. If each cost as much as an ordinary page, the asking alone would keep more than 800 of Balcony's 896 cores busy. So the page is a small fixed file, delivered by the CDN (<LessonLink id="cdn" />), and so is the answer to the question. It is one number, the same for everybody: "now admitting up to place 12,300". Each browser compares that with its own place. The questions are spread at random over the 30 seconds, so that they do not arrive together.
 
-Each visitor's place is signed by Balcony, like the tokens in <LessonLink id="stateless-servers" />, and checked at the door. Changing the number does not help, and reloading the page neither loses the place nor gains a better one.
+Each visitor's place is signed by Balcony's servers, like the tokens in <LessonLink id="stateless-servers" />, and checked at the door. Changing the number does not help, and reloading the page neither loses the place nor gains a better one.
 
 Waiting rooms are common enough to be sold ready-made. Cloudflare [introduced one in January 2021](https://blog.cloudflare.com/cloudflare-waiting-room/), first offered to sites where people were booking COVID-19 vaccinations. A customer had to set the total number of active users and the number of new users per minute. Those are the two numbers worked out above: 30,000 inside, and 100 a second through the door.
 

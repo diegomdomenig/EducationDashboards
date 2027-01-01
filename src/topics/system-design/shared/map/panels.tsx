@@ -9,7 +9,7 @@ export type BuyersPageProps = {
   posters?: boolean
   seats?: 'fresh' | 'old' | 'none'
   /** seat 14C as this buyer sees it */
-  seat?: 'free' | 'yours' | 'sold' | 'doubt'
+  seat?: 'free' | 'held' | 'yours' | 'sold' | 'doubt'
   signedIn?: boolean
   /** the button under the seats */
   buy?: 'works' | 'slow' | 'stops'
@@ -19,7 +19,7 @@ export type BuyersPageProps = {
   actions?: { label: string; state: ActionState; note?: string }[]
   title?: string
 }
-const SEAT = { free: 'Seat 14C is free', yours: 'Seat 14C is yours', sold: 'Seat 14C is taken', doubt: 'Seat 14C: not known' }
+const SEAT = { free: 'Seat 14C is free', held: 'Seat 14C is held for you', yours: 'Seat 14C is yours', sold: 'Seat 14C is taken', doubt: 'Seat 14C: not known' }
 
 /** What one buyer sees. Always the same size, so that only the content changes. */
 export function BuyersPage({ view = 'page', posters = true, seats = 'fresh', seat = 'free', signedIn = true, buy = 'works', message, actions, title = 'What a buyer sees' }: BuyersPageProps) {

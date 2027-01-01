@@ -73,9 +73,9 @@ Expiry is blind. It discards good copies on schedule and keeps bad ones until th
 
 The order matters: first commit the change, then delete the copy. If the delete comes first, a visitor who arrives in between reads the old value from the database and puts it straight back.
 
-With deletion in place, expiry can be long. In exchange there is a duty: every piece of code that changes the number of seats, including the refund page and the script that imports a venue's own sales, has to delete the copy too. One that forgets leaves a wrong answer that nothing corrects. Facebook attached the names of the affected copies to the database change itself. A small program beside each database [reads what has been committed](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) and sends out the deletes, so no other piece of code has to remember them.
+With deletion in place, expiry can be long. In exchange there is a duty: every piece of code that changes the number of seats, including the refund page and the script that imports a venue's own sales, has to delete the copy too. One that forgets leaves a wrong answer that nothing corrects. Facebook attached the names of the affected copies to the database change itself. A small program beside each database [reads what has been committed](https://www.usenix.org/system/files/conference/nsdi13/nsdi13-final170_update.pdf) and sends out the deletes. The code that makes the change still has to name the copies, but a delete that goes missing can be sent again, because it stands in the database's own log.
 
-Where each program sends its own deletes, one can also be lost on the way, for example when the program stops between changing the database and deleting the copy. So the two rules are used together: deletion to keep copies fresh, and expiry to limit how long a missed one can do harm.
+Where each program sends its own deletes, one can be lost for good, for example when the program stops between changing the database and deleting the copy. So the two rules are used together: deletion to keep copies fresh, and expiry to limit how long a missed one can do harm.
 
 ### Where to keep the copies
 
@@ -95,13 +95,13 @@ Show it on the seat map. If it is wrong, somebody clicks on a seat that has gone
 
 </Check>
 
-Balcony stores each event's seat map with an expiry of 30 seconds. An agent is then asked to make checkout faster. It proposes (a constructed example) to read availability from the cached map, save the order in a new table that the map will read as well, answer the buyer at once, and let a job issue the tickets every minute. What it says about the present system is accurate, and the plan reads like a simplification. Nowhere does it say that a protection has been removed.
+Balcony stores each event's seat map with an expiry of 30 seconds. An agent is then asked to make checkout faster. It proposes (a constructed example) to read availability from the cached map, save the order in a new table that the map will read as well, answer the buyer at once, and let a job issue the tickets every minute. Its first sentence is already doubtful, because a purchase waits for the lock only when another buyer wants the same seat. Otherwise the plan reads like a simplification. Nowhere does it say that a protection has been removed.
 
 Follow seat 14C. At 12:00:00 the cache stores the map with 14C free. At 12:00:05 Ana buys the seat. At 12:00:20 Ben's checkout reads the cached map, finds 14C free, saves his order and tells him that the seat is his.
 
 <OneSeatTwoAnswers />
 
-<LessonLink id="concurrency" /> left two protections in place. The first was the conditional update, which marks the seat sold only if it is still free, and so tells the second buyer at once that it has gone. The proposal drops it, because that is the wait it set out to avoid. The second was the database's own rule of one valid ticket for each seat. It is still there, and it works: when the job runs at 12:01:00, it refuses to issue Ben's ticket. By then he has had a confirmation for 40 seconds. If the job wrote its tickets somewhere without that rule (switch off "Database allows one ticket per seat" in the figure), both buyers would arrive on Friday with a ticket for 14C.
+<LessonLink id="concurrency" /> left two protections in place. The first was the conditional update, which marks the seat sold only if it is still free, and so tells the second buyer at once that it has gone. The proposal drops it to avoid the wait. The second was the database's own rule of one valid ticket for each seat. It is still there, and it works: when the job runs at 12:01:00, it refuses to issue Ben's ticket. By then he has had a confirmation for 40 seconds. If the job wrote its tickets somewhere without that rule (switch off "Database allows one ticket per seat" in the figure), both buyers would arrive on Friday with a ticket for 14C.
 
 The race in that lesson needed two purchases within a few milliseconds of each other. Here the check may be 30 seconds out of date, so a busy show would produce such cases all evening. A shorter expiry makes them rarer and never rules them out. Deleting the map on every sale would make them rarer still, but there is always a moment between the sale and the delete, and the next section shows that a copy can be wrong even after the delete.
 
@@ -125,9 +125,11 @@ Deleting the copy is also safer than writing the new value into it. Two changes 
 
 ## When a popular answer expires, everyone asks at once
 
-So far each miss has cost one query. For a popular event it can cost many. Friday's show is looked up 42 times a second, rounded to 40 here. When its copy expires, the first visitor misses and a query starts. If the query takes 200 ms, about 8 lookups arrive before the answer is stored. All of them miss, and each starts the same query.
+So far each miss has cost one query. For an answer that is popular and slow to work out, it can cost many. Take the list of the week's most popular events. It stands on the front page and is asked for 40 times a second, and working it out takes 200 ms. When the copy expires, the first visitor misses and a query starts. About 8 lookups arrive before the answer is stored. All of them miss, and each starts the same query.
 
-If the database is having a bad moment and the query takes 2 seconds, 80 lookups arrive in that time. Now 80 identical queries run at once on a database that was already slow. Deleting the copy has the same effect as its expiry, so a show that is selling fast can set this off with every sale.
+If the database is having a bad moment and the query takes 2 seconds, 80 lookups arrive in that time. Now 80 identical queries run at once on a database that was already slow. Deleting the copy has the same effect as its expiry, so if the list were deleted whenever a ticket is sold, every sale would set this off.
+
+A quick lookup, such as the one for Friday's show, is stored again within a few milliseconds, usually before the next visitor asks. It is at risk only when the database is already slow.
 
 <SameQuestion />
 

@@ -3,7 +3,7 @@ import { DrawTheBoundary } from './figures/DrawTheBoundary'
 import { OneRow } from './figures/OneRow'
 import { WhereTheCharge } from './figures/WhereTheCharge'
 
-Ana bought seats 14C and 14D on Monday. On Tuesday, with nobody else on the site, another buyer opened the seat map, saw 14D for sale and bought it. Both hold valid tickets for 14D, although the two purchases were a day apart.
+Ana bought seats 14C and 14D. The next day, with nobody else on the site, another buyer opened the seat map, saw 14D for sale and bought it. Both hold valid tickets for 14D, although the two purchases were a day apart.
 
 The database lost nothing. It holds Ana's order, her two tickets and a seat 14C marked as sold, exactly as they were written. But the Balcony server restarted in the middle of her purchase, and the program never reached its last step, which was to mark 14D as sold.
 
@@ -25,7 +25,7 @@ Nothing. Each write was a complete change of its own, and the log shows three co
 
 </Check>
 
-If the program stops after the first step, there is an order with no tickets. After the second, Ana has one ticket of the two she wanted. After the third, she has both, and both seats are still for sale. After the fourth, 14C is marked sold and 14D is still for sale. These are four different kinds of damage, and Tuesday's buyer met the last one.
+If the program stops after the first step, there is an order with no tickets. After the second, Ana has one ticket of the two she wanted. After the third, she has both, and both seats are still for sale. After the fourth, 14C is marked sold and 14D is still for sale. These are four different kinds of damage, and the buyer on the next day met the last one.
 
 A different order of steps does not help. If the seats are marked first, a stop leaves seats that are sold to nobody. Every order of five steps has four places between them.
 
@@ -73,7 +73,7 @@ The two designs look different and share the idea. However many pages a transact
 
 ### Without `begin`, every statement stands alone
 
-If the program does not say `begin`, PostgreSQL [treats each statement as a transaction of its own](https://www.postgresql.org/docs/current/tutorial-transactions.html), and so does [MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-autocommit-commit-rollback.html). Ana's purchase on Monday was five transactions, and four of them committed.
+If the program does not say `begin`, PostgreSQL [treats each statement as a transaction of its own](https://www.postgresql.org/docs/current/tutorial-transactions.html), and so does [MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-autocommit-commit-rollback.html). Ana's purchase was five transactions, and four of them committed.
 
 You may meet the label <Term id="acid">ACID</Term> for what a transaction promises: atomic, consistent, isolated, durable. Atomic is this lesson. Durable is what the log provided. Isolated is about what overlapping transactions can see and do to each other, which is the subject of <LessonLink id="concurrency" />. Consistent means that the data obeys the rules it should obey. Most of that is up to the application, as the next section shows.
 
@@ -103,7 +103,7 @@ The rule says nothing about payment, because the payment is recorded outside Bal
 
 When Ana's transaction has marked 14C as sold but has not committed, a second transaction may want to change the same row. It cannot go ahead, because it does not know what the row will be: sold if Ana's commits, free if it rolls back. So it waits. The first transaction holds a <Term id="lock">lock</Term> on every row it has changed, and [keeps it until it ends](https://www.postgresql.org/docs/current/explicit-locking.html). In PostgreSQL this holds up only others who want to change that row. People who want to read it see the old version and carry on.
 
-For 14C that rarely matters, since few people want the same seat in the same moment. Some rows are wanted by everyone. A standing show has no seats, so Balcony keeps one number for it, `places_left`, and every order for the show lowers it.
+For 14C that rarely matters, since few people want the same seat in the same moment. Some rows are wanted by everyone. Balcony opened with numbered seats only, but some venues have since asked for standing shows. Such a show has no seats to sell one by one, so Balcony keeps one number for it, `places_left`, and every order for the show lowers it.
 
 <Check q="An order for the standing show needs 10 ms of work in the database. Its transaction also waits 2 seconds for the payment provider while it holds the row. How many orders a second can the show take?">
 
@@ -117,7 +117,7 @@ A faster server would not help, because the database has almost nothing to do. T
 
 With a payment call of 2 seconds, orders arrive at one a second and leave at one every two. After a minute 29 are through and 30 are waiting, and the line keeps growing for as long as orders arrive at that rate. With the call moved outside, nobody waits.
 
-Real systems meet this even when each transaction is short, if enough of them want the same few rows. GitLab.com records when each software package was last downloaded. On 27 July 2026 one user downloaded a few packages in a sudden burst, and [every download updated its package's row](https://gitlab.com/gitlab-com/gl-infra/production/-/issues/22584). The updates lined up behind each other. A database accepts a limited number of connections, and the waiting requests held on to theirs until none were left for the rest of the site. Pages that had nothing to do with packages failed too. The servers returned about 9.5 million errors in the worst quarter of an hour, over a column that records the time of the last download.
+Real systems meet this even when each transaction is short, if enough of them want the same few rows. GitLab.com records when each software package was last downloaded. On 27 July 2026 one user downloaded the same few packages over and over in a sudden burst, and [every download updated its package's row](https://gitlab.com/gitlab-com/gl-infra/production/-/issues/22584). The updates lined up behind each other. A database accepts a limited number of connections, and the waiting requests held on to theirs until none were left for the rest of the site. Pages that had nothing to do with packages failed too. The servers returned about 9.5 million errors in the worst quarter of an hour, over a column that records the time of the last download.
 
 **Keep slow work outside.** Anything that waits for a network or a person belongs before `begin` or after `commit`. GitLab's own guide for its programmers gives an [example of what to avoid](https://docs.gitlab.com/development/database/transaction_guidelines/). Inside one transaction, the code sets `notification_email_sent` to true and then sends the email. If the email service is slow, the row stays locked.
 

@@ -18,7 +18,7 @@ const time = (s: number) => s < 3600 ? `${Math.round(s / 60)} minutes` : `${Math
 export function HowFarBack() {
   const [keep, setKeep] = useState<Keep>('week'), n = RULES[keep].days, events = n * PER_DAY, gb = events * KB / 1e9
   return <Figure title="What each choice lets you do later" illustrative="Illustrative; the last week is drawn larger"
-    caption="Seven days is Kafka’s default. With a copy of search’s numbers beside it, the index can be rebuilt too. The third wish asks about the past itself, and only the full log can grant it."
+    caption="Seven days is Kafka’s default. With a copy of search’s numbers beside it, the index can be rebuilt too. The third wish asks about the past itself, and only the old entries can grant it."
     source={{ label: 'Kafka broker settings (168 hours)', url: 'https://kafka.apache.org/42/configuration/broker-configs/' }}
     controls={<Segmented label="Balcony keeps" value={keep} onChange={setKeep} options={[{ value: 'week', label: 'seven days' }, { value: 'snap', label: 'a copy of the numbers and seven days' }, { value: 'all', label: 'everything' }]} />}>
     <div className="ev-back">

@@ -4,7 +4,7 @@ import './verifying.css'
 
 /** 3 shows it directly, 2 in part (see the word), 1 only by luck, 0 not at all. */
 type Level = 0 | 1 | 2 | 3
-const PROMISES = [['P1', 'one ticket for a seat'], ['P2', 'no money without a ticket'], ['P3', 'no unpaid ticket'], ['C3', 'usable in the crowd'], ['Restore', 'lost orders come back']] as const
+const PROMISES = [['P1', 'one ticket for a seat'], ['P2', 'no money without a ticket'], ['P3', 'no unpaid ticket'], ['T1', 'usable once let in'], ['Restore', 'lost orders come back']] as const
 const METHODS: { name: string; by: Level[]; open: string; word?: string }[] = [
   { name: 'Ordinary tests', by: [1, 1, 1, 0, 0], open: 'every order of events except the one that ran' },
   { name: 'Running checks', by: [2, 2, 2, 2, 0], word: 'afterwards', open: 'what could happen and has not happened yet' },
@@ -23,7 +23,7 @@ export function Evidence() {
   return <Figure title="What each method can show about Balcony" illustrative="Reasoned, not measured"
     caption="Switch methods on. Try to fill the bottom row with as few as possible, and read what each of them leaves open."
     controls={<><Button onClick={() => setOn(METHODS.map(() => true))}>All methods</Button><Button onClick={() => setOn(METHODS.map((_, i) => i === 0))}>Ordinary tests only</Button></>}>
-    <div className="ve" role="table" aria-label="Methods against promises">
+    <div className="ve" role="table" aria-label="Methods against promises and the target">
       <div className="ve-row head" role="row"><span role="columnheader">Method</span>{PROMISES.map(([p, t]) => <span key={p} role="columnheader"><b>{p}</b><small>{t}</small></span>)}</div>
       {METHODS.map((m, i) => <div className="ve-row" role="row" key={m.name} data-on={on[i]}>
         <span role="rowheader"><label><input type="checkbox" checked={on[i]} onChange={e => setOn(on.map((v, k) => k === i ? e.target.checked : v))} /><b>{m.name}</b></label><small>Leaves open: {m.open}</small></span>

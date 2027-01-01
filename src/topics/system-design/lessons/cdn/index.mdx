@@ -4,9 +4,9 @@ import { PageInStrips } from './figures/PageInStrips'
 import { BuildTheKey } from './figures/BuildTheKey'
 import { EndOfSectionThree } from './figures/EndOfSectionThree'
 
-A fan in Sydney is planning a trip to England and opens the page for Friday's show at Varley Hall. The request reaches Balcony's servers in London, and 50 ms later the answer leaves them. By the time anything appears in her window, more than half a second has passed.
+A fan in Sydney is planning a trip to England and opens the page for Friday's show at Varley Hall. The request reaches London, where Balcony's servers work on it for 50 ms. By the time anything appears in her window, more than half a second has passed.
 
-Those 50 ms are all the time spent in Balcony's own programs, and removing them entirely would hardly change what she sees. The rest is distance. This lesson is about answering from somewhere nearer, and about what may safely be answered from there. (Balcony's numbers are illustrative.)
+Those 50 ms are all the processor time that Balcony's own programs need, and removing them entirely would hardly change what she sees. The rest is distance. This lesson is about answering from somewhere nearer, and about what may safely be answered from there. (Balcony's numbers are illustrative. They leave out the time a request waits for the database, which would add some tens of milliseconds.)
 
 ## Distance sets a minimum
 
@@ -36,9 +36,9 @@ In the figure, each city lies in its true direction from London, but its distanc
 
 Assume that a round trip to an edge in the same city takes 10 ms. With an edge in every city, a stored poster then reaches everyone within 30 ms: three trips of 10.
 
-The second kind of request is less obvious. A seat map that must be fresh cannot be stored, so every request for it still has to reach London. Yet Sydney's wait drops from 560 ms to 250. The two setup trips go only to the edge and take 20 ms. The request then takes 10 ms to the edge and back and 170 to London and back, and London works for 50. No setup with London is needed, because the edge keeps a connection to London open all day and shares it among visitors.
+The second kind of request is less obvious. "Your tickets", the part of the page that lists what a visitor has bought, is meant for one person and must be current. No edge may store it, so every request for it still has to reach London. Yet Sydney's wait drops from 560 ms to 250. The two setup trips go only to the edge and take 20 ms. The request then takes 10 ms to the edge and back and 170 to London and back, and London works for 50. No setup with London is needed, because the edge keeps a connection to London open all day and shares it among visitors.
 
-This gain needs an edge that is really near. Suppose there are only three, in New York, Mumbai and Sydney. A visitor in Johannesburg is sent to Mumbai. Each setup trip takes 70 ms where London would take 91, which saves about 42 ms in all. But her request now travels by way of Mumbai, and that detour costs about 51 ms. Her fresh seat map arrives slightly later than if she had asked London directly.
+This gain needs an edge that is really near. Suppose there are only three, in New York, Mumbai and Sydney. A visitor in Johannesburg is sent to Mumbai. Each setup trip takes 70 ms where London would take 91, which saves about 42 ms in all. But her request now travels by way of Mumbai, and that detour costs about 51 ms. Her own tickets arrive slightly later than if she had asked London directly.
 
 ## The edge also carries the weight
 
@@ -82,7 +82,9 @@ With the ages from the table, about 40 requests a second are left, and nearly al
 
 **The seat map can be stored although it changes.** Two seconds sounds too short to be worth anything. But 40 requests a second become one every two seconds, so the edge answers 79 out of 80. On a page this busy, a longer age would save almost nothing more and would show older seats.
 
-Ages add up when one cache fills from another. In <LessonLink id="caching" /> Balcony's own cache kept seat maps for up to 30 seconds. An edge that fetches one of those and keeps it for 2 seconds more can show a map 32 seconds old. So Balcony sets both to 2 seconds, and nobody sees a map more than about 4 seconds old. A buyer who picks a seat sold in that time is told so at the purchase.
+In <LessonLink id="caching" />, a change also deleted the copy. That delete reaches Balcony's own store and not the edges. A CDN can be asked to delete a page everywhere, and when an organizer moves a show to another day that is worth doing. But it is one more message that can be late or lost. So each age in the table is chosen as if no delete will come.
+
+Ages add up when one cache fills from another. Until now Balcony's own cache kept seat maps for up to 30 seconds. An edge that fetches one of those and keeps it for 2 seconds more can show a map 32 seconds old. So Balcony sets both to 2 seconds, and nobody sees a map more than about 4 seconds old. A buyer who picks a seat sold in that time is told so at the purchase.
 
 **The poster can be stored for a year although it may change tomorrow.** Suppose the band sends a corrected poster. The old one now sits in many edges and in thousands of browsers. A CDN will delete a file from its edges on request. Nobody can reach into a visitor's browser and delete it there.
 
@@ -148,7 +150,7 @@ Valve's account does not say what the faulty rule was. Both symptoms are what a 
 
 The safest rule is that nothing may be shared unless somebody has said so. The server states it with every answer. `private`, as in the figure, means that only the visitor's own browser may keep a copy. `no-store` means that nobody may. Balcony marks everything `private` by default and lists the few addresses that are public. A new page that somebody forgot to think about is then slow, and not leaked.
 
-The web's standards protect only some logins. A program can prove who it is in a part of the request made for that purpose, called the Authorization header. Shared caches [may not reuse the answers to such requests](https://www.rfc-editor.org/rfc/rfc9111.html#section-3.5) unless the server allows it. But most websites recognise visitors by a cookie, a small piece of text that the browser stores and sends back with each request. The rule does not cover cookies. The standard even warns that an answer which sets a cookie [can be, "and often is", given to later visitors](https://www.rfc-editor.org/rfc/rfc9111.html#section-7.3).
+The web's standards protect only some logins. A program can prove who it is in a part of the request made for that purpose, called the Authorization header. Shared caches [may not reuse the answers to such requests](https://www.rfc-editor.org/rfc/rfc9111.html#section-3.5) unless the server allows it. But most websites, Balcony included, recognise visitors by a cookie, such as the one that holds Ana's session identifier (<LessonLink id="stateless-servers" />). The rule does not cover cookies. The standard even warns that an answer which sets a cookie [can be, "and often is", given to later visitors](https://www.rfc-editor.org/rfc/rfc9111.html#section-7.3).
 
 Some providers are more careful than the standard. Cloudflare [does not store web pages or JSON data by default](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/), nor answers that set a cookie. Such a default protects a site until somebody switches it off to make the site faster, which is what a rule like "keep all pages for a minute" does.
 

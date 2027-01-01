@@ -12,7 +12,7 @@ export function ThreeClaims() {
   const [mb, setMb] = useState(20)
   const claims = [
     { text: 'The traffic needs ten servers.', need: 'True only above 94 busy cores. Up to there, nine servers are enough.', v: busy.map(v => v / NINE), said: busy.map((v, i) => i === 1 ? v.toFixed(2) : num(v)) },
-    { text: 'Orders need a storage system of their own.', need: 'True only above 100 new rows per second, a cautious limit for one database.', v: rows.map(v => v / 100), said: rows.map(num) },
+    { text: 'Orders need a storage system of their own.', need: 'True only above 100 rows written per second, a cautious limit for one database.', v: rows.map(v => v / 100), said: rows.map(num) },
     { text: 'The trailer will fill the network link.', need: 'True only above 1,000 megabits per second, pages included.', v: link(mb).map(v => v / 1000), said: link(mb).map(mbit) },
   ]
   return <Figure title="Where each range lies decides the claim" illustrative controls={<div className="el-wide"><Slider label="Trailer sent per visit, on average" value={mb} min={1} max={50} step={.25} format={v => `${v} MB`} onChange={setMb} /></div>}

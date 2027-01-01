@@ -27,11 +27,11 @@ Two kinds of sentence come before the design. **Goals** say what must be true wh
 
 ## The on-sale, written down
 
-Here is the document. Nothing in it is new: each mechanism was built in an earlier lesson, and this is the first time they stand together. Every underlined sentence makes a claim. The color shows what the claim rests on, and choosing one shows its reason.
+Here is the document. Almost nothing in it is new. Nearly every mechanism was built in an earlier lesson, and this is the first time they stand together. Every underlined sentence makes a claim. The color shows what the claim rests on, and choosing one shows its reason.
 
 <OnSaleDocument />
 
-Three of the four goals have a label, because the next lessons use them by name. **P1**, a seat is sold at most once, and **P2**, no money without a ticket, are promises with no exceptions. **C3** is a target. It says that the site stays usable, and it allows one admitted request in a hundred to take longer than a second.
+Three of the four goals have a label, because the next lessons use them by name. **P1**, a seat is sold at most once, and **P2**, no money without a ticket, are promises with no exceptions. **T1** has another letter because it is another kind of goal: T stands for target, a level to reach that may be missed now and then. The site stays usable for everyone who has been let in, and one of their requests in a hundred may take longer than a second.
 
 Turn on "Show only what nobody has checked". Most of the page goes pale. Five assumptions and four open questions stay, and the design stands on them. A reviewer with half an hour should spend it there.
 
@@ -39,9 +39,11 @@ Turn on "Show only what nobody has checked". Most of the page goes pale. Five as
 
 Read from top to bottom, the document is one argument.
 
-**The estimate shows that the site as it is will fail.** If all 500,000 people are let in and move at a normal pace, they need about 1,700 processor cores. Balcony keeps 575 busy on an ordinary evening and has 896 to count on, which is what remains if one of its three buildings is lost (<LessonLink id="redundancy" />). Most of the crowd has to wait outside. So the design needs a **waiting page** that costs Balcony's servers nothing, and a **door**: a check in front of the servers that lets people in at a set rate. Even the places in the line have to be handed out by the CDN. If each person sent Balcony's servers one ordinary request for a place within the first minute, that alone would keep about 415 cores busy, and only 321 are free.
+**The estimate shows that the site as it is will fail.** If all 500,000 people are let in and move at a normal pace, they need about 1,700 processor cores. Balcony keeps 575 busy on an ordinary evening and has 896 to count on, which is what remains if one of its three buildings is lost (<LessonLink id="redundancy" />). Most of the crowd has to wait outside. So the design needs a **waiting page** that costs Balcony's servers nothing, and a **door**: a check in front of the servers that lets people in at a set rate.
 
-**The slowest step sets the speed of the door.** The payment provider accepts 50 charges a second. If half of the people admitted buy, 100 people a second keep it exactly busy. A wider door would only move the line from the waiting page to the checkout (<LessonLink id="overload" />).
+**Even the places in the line cannot come from Balcony.** In <LessonLink id="overload" /> Balcony's servers signed each visitor's place. Here everybody needs one within the first minute. If each person sent the servers one ordinary request for it, that alone would keep about 415 cores busy, and only 321 are free. So the CDN does this work. Besides keeping copies, many CDNs can [run a small program at the edge](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions.html). This one checks the signed token that a visitor received when signing in, and signs one place for each account.
+
+**The slowest step sets the speed of the door.** The payment provider accepts 50 charges a second for this sale, beside Balcony's ordinary orders. If half of the people admitted buy, 100 people a second keep it exactly busy. A wider door would only move the line from the waiting page to the checkout (<LessonLink id="overload" />).
 
 At 50 charges a second, 20,000 seats take 400 seconds, a little under seven minutes. The first buyers need about five minutes inside before they pay. So if every hold ends in a payment, the last seat is paid for about 12 minutes after the sale opens. Seats from abandoned holds follow about ten minutes later.
 
@@ -53,7 +55,7 @@ When the rule is not stated, people guess. Many Ticketmaster customers believed 
 
 **Something may still run slow.** Then purchases are served before browsing, and the records of what visitors looked at are dropped first, since no sale depends on them.
 
-No part stands in the list because big systems usually have one. Each answers a line under "What breaks" or serves a goal. The key answers (c), serving purchases first protects C3, and the draw settles who goes first once most people have to wait. That gives a reader a quick check: point at a part and ask which line it is there for. A part without an answer can go.
+No part stands in the list because big systems usually have one. Each answers a line under "What breaks" or serves a goal. The key answers (c), serving purchases first protects T1, and the draw settles who goes first once most people have to wait. That gives a reader a quick check: point at a part and ask which line it is there for. A part without an answer can go.
 
 ## How wrong may the estimate be?
 
@@ -69,7 +71,7 @@ The fourth has none. The number of people who want to pay depends on the guess t
 
 It does, because a wrong share costs only time. If a quarter of the people buy, 80,000 have to be admitted instead of 40,000. At 100 a second the door is open for twice as long, and the last payment comes after about 18 minutes instead of 12. Widening the door during the sale would win most of that back. If everybody buys, the door closes sooner and the last buyer waits about three minutes to pay, well within a hold of ten. Either way, every seat is sold once.
 
-The figure holds the limits still, and one of them is a guess as well. Nobody has seen the provider accept 50 charges a second. If it manages 25, half of all buyers are in line by the time the last one reaches the checkout. That one waits nearly seven minutes, on top of the time the hold has already used. Then holds begin to run out at the checkout. So the speed of the door has to follow the payments that really arrive, and the 100 is only where it starts.
+The figure holds the limits still, and one of them is a guess as well. Nobody has seen the provider accept 50 charges a second. Suppose it manages 25. Buyers reach the checkout at 50 a second for 400 seconds, 20,000 in all. By then only 10,000 have been served, and the other 10,000 need another 400 seconds. So the last one waits nearly seven minutes. If that buyer had already spent four minutes typing in card details, the hold is almost 11 minutes old when the payment goes through, and even the extended hold ends at 12. With a little more delay, seats are lost at the checkout. So the speed of the door has to follow the payments that really arrive, and the 100 is only where it starts.
 
 <Check q="A reviewer finds that an order changes 10 rows, not 5. What should happen to the document?">
 
@@ -81,9 +83,9 @@ The number is corrected, to about 500 row writes a second, and the conclusion st
 
 A list of parts can look complete while the parts do not fit together. The way to find out is to take one purchase and follow it from start to end, asking at each step which sentence of the document says what happens.
 
-First, a purchase that goes well. Ana is drawn to place 12,300 and admitted after about two minutes. She picks seat 14C and the hold is hers. She pays, £60 is reserved, the seat is marked sold, the money is taken and the ticket is sent. Every step has a part responsible for it.
+First, a purchase that goes well. Ana is drawn to place 12,300 and admitted after about two minutes. She picks seat 14C and the hold is hers. She pays, and £60 is reserved. The seat is marked sold and her ticket is created, and the page tells her that the seat is hers. Then the money is taken and the email is sent. Every step has a part responsible for it.
 
-Then the first engineer's question. Ana pays late, 9 minutes and 50 seconds into her hold. Paying extends it to 12 minutes. The payment provider is having a bad evening and gives no answer. After a few seconds the page tells Ana that her payment is pending, and behind the page Balcony keeps asking, always with the same key.
+Then the first engineer's question. Ana pays late, 9 minutes and 50 seconds into her hold. Paying extends it to 12 minutes. The payment provider is having a bad evening and gives no answer. After a few seconds the page tells Ana "we are confirming your payment", and behind the page Balcony keeps asking, always with the same key.
 
 <Check q="The extended hold ends at minute 12 and the provider has still not answered. May the seat go back on sale?">
 
@@ -129,21 +131,21 @@ Communities that build software in public have made this a rule. The guide for p
 
 A design document describes a moment, and after the sale hardly anybody opens it. Some of its decisions live for years. In 2011 Michael Nygard described what happens to a newcomer who meets an old decision without its reason. They can [blindly accept it or blindly change it](https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions), and both can do harm.
 
-He proposed a <Term id="decision-record">decision record</Term>: one or two pages for each important decision, kept beside the code, with a title, the context, the decision, its status and its consequences. If a decision is reversed, its record is kept and marked as superseded. Here is one for Balcony (illustrative):
+He proposed a <Term id="decision-record">decision record</Term>: one or two pages for each important decision, kept beside the code, with a title, the context, the decision, its status and its consequences. The half page about search at the end of <LessonLink id="comparing-options" /> was nearly one. It lacked a status and the consequences. If a decision is reversed, its record is kept and marked as superseded. Here is a complete one for Balcony (illustrative):
 
-> **Orders are not split over several machines**
+> **Places in a very large sale are drawn**
 >
 > *Status:* accepted.
 >
-> *Context:* On an ordinary evening orders make about 60 row writes a second at the peak. The big on-sale adds about 250 for a few minutes. One machine takes thousands. Many buyers of one seat want the same row, and splitting does not divide a row.
+> *Context:* Far more people come in the first minute than can be let in, so most have to wait and something must decide who goes first. Within that minute, order of arrival mostly measures connection speed and automation.
 >
-> *Decision:* All orders and seats stay in one database with one leader.
+> *Decision:* Everybody who is signed in and present when sales open takes part in one draw, with one place for each account. Later arrivals follow behind.
 >
-> *Consequences:* A purchase can be one transaction. Buyers of the same seat wait for each other at its row, and the door limits how many there are.
+> *Consequences:* Somebody who has waited for hours can get a late place. One person with a thousand accounts has a thousand chances. The rule has to be announced before the sale.
 >
-> *Look at this again if* the daily peak passes a tenth of what this machine is measured to take, or if replacing it takes longer than we can accept.
+> *Look at this again if* more than one place in twenty goes to accounts that are later found to be bots.
 
-The last line comes from <LessonLink id="comparing-options" />. It turns "we decided this once" into something a stranger can test.
+The consequences include what is bad about the decision, so nobody has to discover it later. The last line turns "we decided this once" into something a stranger can test.
 
 ### When to leave it out
 
@@ -202,5 +204,6 @@ The two engineers now have their answers, and a particular line to point at when
   { title: '2017 Letter to Shareholders', by: 'Jeff Bezos, Amazon', year: 2018, url: 'https://www.aboutamazon.com/news/company-news/2017-letter-to-shareholders', note: 'The six-page memo, and how long a good one takes.' },
   { title: 'Ticketmaster President’s Queue Comments Open New Transparency Questions', by: 'TicketNews', year: 2026, url: 'https://www.ticketnews.com/2026/05/ticketmaster-presidents-queue-comments-open-new-transparency-questions-over-ticket-sales-process/', note: 'An unstated rule for who goes first, and what people assumed.' },
   { title: 'Rate limits', by: 'Stripe documentation', url: 'https://docs.stripe.com/rate-limits', note: 'Default limits, counted in requests. Larger ones can be requested.' },
+  { title: 'Customize at the edge with functions', by: 'Amazon CloudFront documentation', url: 'https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/edge-functions.html', note: 'One CDN that runs its customers’ small programs, for example to check who is asking.' },
   { title: 'Delivery Framework', by: 'Hello Interview', url: 'https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery', note: 'One publisher’s stages and minutes for an interview. The company sells preparation.' },
 ]} />

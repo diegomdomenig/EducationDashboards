@@ -14,7 +14,7 @@ const recaps: Record<string, Recap> = {
   files: r('A poster saved on one server was missing on the others.', 'One shared store for whole files.', 'A file and the row that names it can disagree.', 'stateless-servers'),
   cdn: r('Every picture travelled all the way from Balcony’s machines.', 'Copies close to the visitors.', 'A wrong copy stays until it expires or is removed.', 'cdn'),
   collector: r('Browsers send up to 87,000 small records a second.', 'A small service that takes them in batches.', 'One more program to run and to watch.', 'sharding'),
-  activity: r('270 TB a year is more than one leader should hold.', 'A store split by event and time.', 'A question that names no event has to go to every part.', 'sharding'),
+  activity: r('A whole year of activity, 270 TB and growing, had to stay within quick reach.', 'A store split by event and time.', 'A question that names no event has to go to every part.', 'sharding'),
   coordinator: r('Ana had paid, and there was no ticket.', 'Code that stores how far each purchase has come.', 'Halfway states that somebody has to watch.', 'workflows'),
   workers: r('Every buyer waited for a slow email company.', 'Programs that do the work after the reply.', 'Work can pile up where nobody sees it.', 'queues'),
   relay: r('A crash between saving an order and passing it on left search and reports wrong.', 'A program that forwards what the database has saved.', 'It can send an event twice.', 'event-logs'),
@@ -53,7 +53,7 @@ const QUESTIONS: { q: string; a: Answer[] }[] = [
     { from: 1, text: 'The database. There is no other copy.', parts: ['db'] },
     { from: 3, text: 'Still the database. The cache and the CDN hold copies that may be old.', parts: ['db', 'cache', 'cdn'] },
     { from: 4, text: 'The leader. Its followers are faithful and late.', parts: ['db'] },
-    { from: 5, text: 'The leader, for orders and seats. The search index and the reports can be rebuilt from the log.', parts: ['db', 'log', 'search', 'reports'] },
+    { from: 5, text: 'The leader, for orders and seats. The search index and the reports are copies that can be rebuilt.', parts: ['db', 'log', 'search', 'reports'] },
     { from: 7, text: 'For a sale, the orders database. For an event or an account, the main database.', parts: ['orders-db', 'db'] },
     { from: 9, text: 'For a refund, the payment provider and the run record. The workspace never holds the only copy.', parts: ['orders-db', 'run-record', 'payment', 'workspace'] }] },
   { q: 'What if it happens twice, or stops halfway?', a: [
@@ -72,7 +72,7 @@ const QUESTIONS: { q: string; a: Answer[] }[] = [
   { q: 'Do we need this yet, and can we undo it?', a: [
     { from: 1, text: 'Two machines and nothing else. This is the easiest system to change that Balcony will ever have.', parts: ['servers', 'db'] },
     { from: 3, text: 'More servers, because one was full. They are also easy to remove again.', parts: ['servers', 'balancer'] },
-    { from: 4, text: 'Only the activity stream outgrew one leader, so only it was split.', parts: ['activity', 'collector'] },
+    { from: 4, text: 'Only the activity stream was split, to keep a growing year of it within quick reach. Orders did not need it.', parts: ['activity', 'collector'] },
     { from: 5, text: 'A table of jobs was enough of a queue. The log came when several programs needed every order.', parts: ['db', 'workers', 'log'] },
     { from: 7, text: 'Two services left the main program. The rest stayed modules, which are easier to move.', parts: ['servers', 'search-service', 'activity'] },
     { from: 9, text: 'The agent handles 20 cases first. Steps that cannot be undone go to a person.', parts: ['loop', 'gateway'] }] },

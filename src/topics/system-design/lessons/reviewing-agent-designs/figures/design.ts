@@ -38,7 +38,7 @@ export const LINES: Line[] = [
     other: ['The provider reserves £60 for Ana, under a key. The reply is lost.', 'The server asks again with the same key and gets the same answer.', 'Ben’s card is refused. His purchase is cancelled and the seat is free again.', 'Ana’s seat is marked sold, and then her £60 is taken, once.'],
     why: 'A repeated request without a key is a second charge. And a ticket issued before the payment stays valid when no payment comes.',
     verdict: 'One key per purchase, money reserved first, and a recorded workflow that finishes or cancels.', lessons: ['idempotency', 'workflows'] },
-  { n: 6, step: 'arithmetic', mark: 'bad', says: 'endangers C3', ask: 'Where does the work wait?', text: 'For resilience, the browser, the server and the client library each make up to three attempts.', alt: 'repaired',
+  { n: 6, step: 'arithmetic', mark: 'bad', says: 'endangers T1', ask: 'Where does the work wait?', text: 'For resilience, the browser, the server and the client library each make up to three attempts.', alt: 'repaired',
     written: ['The provider refuses every call, or answers too late. The browser makes 3 attempts.', 'For each of them the server makes 3. That is 9.', `For each of those the library makes 3. One click causes up to ${CALLS} calls.`, `At ${SALES} purchases a second that is up to ${fmt(SALES * CALLS)} calls a second, and the provider accepts ${SALES}.`],
     other: ['The provider refuses, or answers too late. The browser makes 1 attempt and waits.', 'The server passes it on once.', 'Only the library tries again: at most 3 calls.', 'A retry budget stops even those while most calls fail.'],
     why: 'Each layer multiplies the attempts of the one before it, when the provider can take least.',

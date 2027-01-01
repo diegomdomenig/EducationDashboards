@@ -18,7 +18,7 @@ Researchers at Microsoft looked at faults of this kind in Azure, its cloud servi
 The remedy is to measure what the user gets. Balcony already has a sentence for this, from <LessonLink id="requirements" />: a buyer who asks for a free seat, and can pay, gets it in at least 99.9% of attempts. To turn the sentence into a number, somebody has to decide what counts as a success:
 
 - A ticket is a success. So is "this seat has just been sold", if it is true. The buyer got a correct answer.
-- An error page is a failure. So is a page that still says "we are checking your payment" when the browser gives up, because the buyer does not know whether she has a seat.
+- An error page is a failure. So is a purchase that stays on "we are confirming your payment" (<LessonLink id="timeouts" />) and has not become a ticket within a minute. If it does become one, it is a success. This rule matters: the one-second limit cuts off about 100 good calls a day, and counting them all as failures would use half of what the target below permits.
 - A card refused by the bank counts as a success here, since Balcony did its part. That is a decision, and it has a blind spot: if a fault in Balcony causes the refusals, this measure will not show it. So the share of refused cards is worth a separate look.
 
 Divide the successes by all attempts, and the result is a <Term id="sli">service level indicator</Term>. It is best counted at the balancer or in the browser. A program that has crashed does not count its own failures.
@@ -69,7 +69,7 @@ The unit matters too. A fault at four in the morning takes as many minutes from 
 
 Every purchase needs the payment provider. Suppose the provider promises 99.9% as well, and delivers exactly that. Then it may fail for 43 minutes in 30 days, and Balcony's whole budget is gone before Balcony has made a single mistake.
 
-There are three ways out. Balcony can lower its own target. It can find a provider that fails less, or a second one to switch to. Or it can arrange purchases so that they survive the provider's absence: keep the seat, record the order and take the money later (<LessonLink id="workflows" />). The third removes the provider from the list of things that must work at that moment.
+There are three ways out. Balcony can lower its own target. It can find a provider that fails less, or a second one that takes the new payments while the first is down (<LessonLink id="redundancy" />). Or it can accept orders without the provider, keep the seat and take the money when the provider is back. That removes the provider from the list of things that must work at that moment. It also goes further than the purchase in <LessonLink id="workflows" />, where the money is reserved before the seat is sold. Some of the cards will be declined later, and their seats were kept from other buyers in the meantime. So the page may only say that the seat is kept until the payment is settled.
 
 Google's engineers have a rule of thumb for this: a part that you cannot do without should have [one more nine than you promise](https://sre.google/static/pdf/calculus_of.pdf). For a target of 99.9% that means 99.99%. A provider at that level uses about 4 of the 43 minutes and leaves room for several other parts and for Balcony's own faults.
 
@@ -131,9 +131,9 @@ Here is the path through it.
 
 **What else do they share?** At 13:48 Balcony began to put a new version of its program on a tenth of the servers, and by 13:50 they were taking visitors. By version, the new one fails for 15% and the old one never. Again one group holds all the failures, and again most of that group is fine.
 
-Put the two together and every failure falls into one cell, in which nothing succeeds. Purchases for Northlight on the new version always fail. No other purchase does. The sizes agree as well: 15% of the sales times 10% of the servers is 1.5%, the number at the start.
+Put the two together and every failure falls into one group, in which nothing succeeds. Purchases for Northlight on the new version always fail. No other purchase does. The sizes agree as well: 15% of the sales times 10% of the servers is 1.5%, the number at the start.
 
-**Where does it stop?** Pick one failed purchase. A <Term id="trace">trace</Term> is the record of one request on its way through all the parts, with the time spent in each. This one holds the seat in 12 ms, begins to compute the price, and ends 3 ms later with an error. The payment step is missing, so this buyer was not charged. Northlight will want to know that about all of them, and one trace cannot prove it. Comparing the other failed purchases with the payment provider's list of charges can.
+**Where does it stop?** Pick one failed purchase. A <Term id="trace">trace</Term> is the record of one request on its way through all the parts, with the time spent in each. This one takes 12 ms to check that the seat is still held, begins to compute the price, and ends 3 ms later with an error. The payment step is missing, so this buyer was not charged. Northlight will want to know that about all of them, and one trace cannot prove it. Comparing the other failed purchases with the payment provider's list of charges can.
 
 **Why there?** The step that failed left a <Term id="log-entry">log entry</Term>, a line that the program wrote about what had happened to it. (This is neither the database's write-ahead log nor the event log. The three share only the name.) It says that a discount rule of type "member" is not known. The new version expects discount rules in a new form. Northlight is the only organizer whose rules are still stored in the old one.
 
@@ -172,7 +172,7 @@ The alarms above count harm to buyers. Earlier lessons each named a number of an
 
 | Part | Watch | What it warns of |
 |---|---|---|
-| Servers (<LessonLink id="queueing">queueing</LessonLink>) | How busy they are, and how many processes are occupied | Pages become slow |
+| Servers (<LessonLink id="queueing">queueing</LessonLink>) | How busy they are, and how many requests are in progress | Pages become slow |
 | Database connections (<LessonLink id="stateless-servers">stateless servers</LessonLink>) | Connections in use against the limit, and the wait to get one | Every page that needs data stands still |
 | Cache (<LessonLink id="caching">caching</LessonLink>) | Misses a second, with the hit rate beside it | The database is asked more than it can answer |
 | Follower (<LessonLink id="replication">replication</LessonLink>) | How far it is behind | Buyers do not see their own orders |

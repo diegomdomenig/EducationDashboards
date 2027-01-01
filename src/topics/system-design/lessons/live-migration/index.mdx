@@ -14,7 +14,7 @@ Balcony could close the shop for an hour. That would use up more than the 43 min
 
 Inside the main program the orders already have an owner, the module "Seats and orders" (<LessonLink id="boundaries-services" />). But a line between modules does not divide the database underneath, and three things still cross it.
 
-- **Restoring.** When a script deleted the orders at 14:07 (<LessonLink id="backups-recovery" />), putting the whole database back to 14:06 would also have rewound everyone else's work: new events, changed passwords, seating plans.
+- **Restoring.** When a script deleted the orders at 14:07 (<LessonLink id="backups-recovery" />), putting the whole database back to 14:06 would also have rewound everyone else's work: new events, changed passwords, seating plans. The way round it is to restore the whole database on a separate machine and pick the missing orders out of it. That works, but everyone's data has to be copied back to recover the purchase's part.
 - **Load.** A heavy query over events uses the same processor and disks as a ticket sale.
 - **Upgrades.** A new version of the database software interrupts everybody at once.
 
@@ -26,7 +26,7 @@ In a system that keeps running, there is hardly ever one moment at which everyth
 
 A <Term id="live-migration">live migration</Term> accepts this and plans the time in between. It is a chain of states. Each one is a working system that could stay as it is for a while, and each step to the next is small. <LessonLink id="workflows" /> treated "halfway" as a state with a name and a way out. Here a whole system is left halfway on purpose, for weeks.
 
-The chain has three parts, often called <Term id="expand-contract">expand, migrate, contract</Term>. Add the new beside the old. Move everything that uses the old across, a little at a time. Then remove the old. <LessonLink id="api-design" /> did the first part when it put a new field beside an old one.
+The chain has three parts, often called <Term id="expand-contract">expand, migrate, contract</Term>. (Here "contract" is a verb, to shrink. It has nothing to do with the contract of an API.) Add the new beside the old. Move everything that uses the old across, a little at a time. Then remove the old. <LessonLink id="api-design" /> did the first part when it put a new field beside an old one.
 
 Even renaming a column is such a move. Add a column with the new name, write to both, fill in the old rows, read from the new one, stop writing the old one, and delete it. Six small steps replace one, and after each of them the site works.
 
@@ -36,7 +36,7 @@ For the orders the same steps are harder, because the new column is in another d
 
 Suppose only the `orders` table moves. Selling 14C means marking the seat sold and writing the order, and a transaction made the two inseparable (<LessonLink id="transactions" />). They would now lie in two databases, and no ordinary transaction covers both. A crash between the two writes leaves a sold seat without an order. Two-phase commit could span them, but it would tie the two databases together again (<LessonLink id="boundaries-services" />).
 
-So the unit that moves is the purchase transaction, with everything it touches. For Balcony that means the orders and tickets, the seats, the holds, the <Term id="idempotency-key">idempotency keys</Term>, the <Term id="outbox">outbox</Term> and the saved state of purchases in progress.
+So the unit that moves is the purchase transaction, with everything it touches. For Balcony that means the orders and tickets, the seats, the holds, the <Term id="idempotency-key">idempotency keys</Term>, the jobs that are saved together with an order, the <Term id="outbox">outbox</Term> and the saved state of purchases in progress.
 
 One promise is easy to forget, because none of these tables keeps it. A buyer may have at most four tickets for a show, and the purchase keeps to this by first locking the buyer's own row (<LessonLink id="concurrency" />). That row belongs to the buyer's account. The accounts serve logins all over the site, and they stay behind. A lock in one database does nothing for a transaction in the other. So the new database gets a small table of its own, with one row for each buyer and show, and the purchase will lock that row.
 
@@ -44,9 +44,11 @@ In the figure, the wall between the databases runs down the middle. Tap a table 
 
 <MovableWall />
 
-With the whole purchase moved, all six promises hold. There is still a price. "My tickets" used to be one query that joined orders to events. Now the program asks one database for the orders and the other for the events they name. If it does so one order at a time, 20 orders cost 20 extra queries. Asked for in one batch, they cost one (<LessonLink id="indexes" />).
+With the whole purchase moved, all seven promises hold. There is still a price. "My tickets" used to be one query that joined orders to events. Now the program asks one database for the orders and the other for the events they name. If it does so one order at a time, 20 orders cost 20 extra queries. Asked for in one batch, they cost one (<LessonLink id="indexes" />).
 
 Two protections are lost as well. The database used to refuse an order for an event that does not exist, and now the program has to check. And if one of the two databases is ever restored to an earlier moment, they may disagree and have to be compared.
+
+And a sale could now depend on two databases. Every purchase asks whether the show is on sale and what the ticket costs, and those facts stay on the other side. If it had to ask there each time, both databases would have to be up, and an upgrade of the old one would still stop ticket sales. So the new database keeps its own copy of these few facts, which follows the originals within moments. If the old one is down, sales go on with the last facts that arrived. The cost is that a new price, or a stop to the sale of a show, takes effect a moment late.
 
 One preparation comes before any data is copied. Every read and write of these tables must go through the module that owns them. If a forgotten report still queries `orders` directly, it will go on reading the old table after the move, and nobody will be told. Only when there is a single way in is there a single place to switch.
 
@@ -151,7 +153,7 @@ Reading the mark is not enough, though. A purchase could read "not moved", the m
 
 A whole purchase takes longer than one transaction, and some will be between two steps at the switch. They move with their show. Ana may be waiting for her bank at that moment. Her hold, the state of her purchase and its idempotency key are in the new database when the answer comes, so the purchase continues there. If her browser repeats the request, it finds the same key and does not start a second purchase.
 
-Background programs need the same rule as buyers. The outbox and the saved purchases are lists of work, and each list now exists in both databases. A program that announces orders or ends old holds may act only on shows that its own database decides. Otherwise the work is done twice. Announcements keep their ids across the move, so if one is sent twice around the switch, its readers recognize it (<LessonLink id="idempotency" />).
+Background programs need the same rule as buyers. The jobs, the outbox and the saved purchases are lists of work, and each list now exists in both databases. A program that carries out jobs, announces orders or ends old holds may act only on shows that its own database decides. Otherwise the work is done twice. Announcements keep their ids across the move, so if one is sent twice around the switch, its readers recognize it (<LessonLink id="idempotency" />).
 
 Begin with a small, quiet show. Then move 1% of shows, then more, and keep well away from the day of a big on-sale.
 
@@ -169,7 +171,11 @@ The figure continues the afternoon of plan E. After the switch two orders are bo
 
 <WayBack />
 
-Two details decide whether this way back can be used. During these weeks both databases create orders. If each counted on from the same last number, they would give one number to two different orders, and a copied row would collide with an order that has nothing to do with it. So before the first show moves, the numbers are divided, for example even ones for the old database and odd ones for the new. And the backward copy passes through translation code too, so it deserves the same distrust as the first one. The comparison goes on after the switch, with the roles exchanged.
+Two details decide whether this way back can be used. The first is the order numbers. During these weeks both databases create orders. If each counted on from the same last number, they would give one number to two different orders, and a copied row would collide with an order that has nothing to do with it. So before the first show moves, the numbers are divided, for example even ones for the old database and odd ones for the new.
+
+Order numbers then stop rising with time. At first the old database sells far more, so its numbers run ahead, and an order created in the new one gets a number well below the latest. A partner's program that asks for "everything above the last number I saw" would miss it. The API never promised rising numbers, but <LessonLink id="api-design" /> named them among the things that callers build on. So lists for partners have to be sorted by time of purchase, and partners who rely on the numbers have to be found and told before the first show moves.
+
+The backward copy is the second detail. It passes through translation code too, so it deserves the same distrust as the first one. The comparison goes on after the switch, with the roles exchanged.
 
 One day the backward copy has to stop, or Balcony will run two databases for ever. That is the <Term id="point-of-no-return">point of no return</Term>. Nothing visible happens at that moment. The old tables are still there, and deleting them comes later. But an hour afterwards more than 8,000 orders exist only in the new database, and going back means losing them or migrating again in the other direction.
 
@@ -205,7 +211,7 @@ Follow changes before copying history, and compare before trusting. Keep each de
 
 ## What the purchase has gained
 
-The purchase now has its own database. If a script damages the orders again, they can be restored without touching anyone else's data. The partners who connected to the API in the last lesson noticed nothing, apart from a few seconds in which one show could not be sold.
+The purchase now has its own database. If a script damages the orders again, they can be restored without copying or touching anyone else's data, though the sales made since would still have to be merged in. Partners had to give up relying on rising order numbers. Apart from that, those who connected to the API in the last lesson noticed only a few seconds in which one show could not be sold.
 
 There are many such partners by now, and door staff, and agents that work for organizers. Each of them logs in correctly. So far Balcony has asked nothing more of them, and it will hand any order to anyone who names it. <LessonLink id="login-permissions">The next lesson</LessonLink> asks what each of them should be allowed to do.
 

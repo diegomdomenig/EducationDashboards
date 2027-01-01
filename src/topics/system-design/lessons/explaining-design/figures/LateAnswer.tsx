@@ -9,12 +9,12 @@ type Step = { at: string; what: string; more: string; seat: Owner; label?: strin
 const WELL: Step[] = [
   { at: '0:00', what: 'Ana picks seat 14C', more: 'The hold is hers.', seat: 'ana', label: 'held', rule: 'hold' },
   { at: '2:10', what: 'She presses “Pay”', more: 'The request to reserve £60 goes out with its key.', seat: 'ana', rule: 'key' },
-  { at: '2:11', what: 'The provider answers: reserved', more: 'The hold is still hers, so the seat is marked sold.', seat: 'ana', label: 'sold', rule: 'late', key: true },
-  { at: '2:12', what: 'The £60 is taken', more: 'The ticket follows a moment later.', seat: 'ana', rule: 'steps' },
+  { at: '2:11', what: 'The provider answers: reserved', more: 'The hold is still hers, so the seat is marked sold and her ticket is created.', seat: 'ana', label: 'sold', rule: 'late', key: true },
+  { at: '2:12', what: 'The £60 is taken', more: 'The email follows a moment later.', seat: 'ana', rule: 'steps' },
 ]
 const LATE: Step[] = [
   { at: '0:00', what: 'Ana picks seat 14C', more: 'The hold is hers.', seat: 'ana', label: 'held', rule: 'hold' },
-  { at: '9:50', what: 'She presses “Pay”', more: 'Her hold now ends at 12:00. The provider is silent, and Balcony keeps asking.', seat: 'ana', rule: 'key' },
+  { at: '9:50', what: 'She presses “Pay”', more: 'Her hold now ends at 12:00. The provider is silent. The page says “we are confirming your payment”, and Balcony keeps asking.', seat: 'ana', rule: 'key' },
   { at: '12:00', what: 'The hold ends', more: 'The seat goes back on sale.', seat: 'free', label: 'free', rule: 'hold' },
   { at: '12:05', what: 'Ben takes 14C', more: 'It is free, so the hold is his.', seat: 'ben', label: 'held', rule: 'hold' },
   { at: '12:40', what: 'The provider answers: £60 reserved for Ana', more: 'The hold is no longer hers.', seat: 'ben', rule: 'late', key: true },

@@ -37,13 +37,13 @@ export function TwoSurfaces() {
   const alive: { from: number; n: number }[] = [{ from: 0, n: BASE }, ...runs.filter(open)], gone = runs.filter(f => !open(f))
   const rows = (from: number) => Array.from({ length: ROUNDS }, (_, i) => <line key={i} x1={from} x2={W} y1={top + i * h + h - .5} y2={top + i * h + h - .5} stroke="var(--line)" opacity={i < b ? 1 : .5} />)
   const label = <text className="axis-label" y={stripY - 9}>On disk now</text>, hit = (page: number) => <rect className="ts-hit" x={(page + .5) * unit - 1} y={stripY - 5} width={2} height={26} />
-  const facts = (pages: number, places: number, files: number) => <dl className="se-facts"><div><dt>Pages written</dt><dd>{pages.toLocaleString('en-US')}</dd></div><div><dt>Separate places written</dt><dd>{places}</dd></div>{look && <div><dt>Pages read to find a key</dt><dd>{files === 1 ? '1' : `up to ${files}`}</dd></div>}</dl>
+  const facts = (pages: number, places: number, files: number) => <dl className="se-facts"><div><dt>Pages written</dt><dd>{pages.toLocaleString('en-US')}</dd></div><div><dt>Separate places written</dt><dd>{places}</dd></div>{look && <div><dt>Pages read from disk for one key</dt><dd>{files === 1 ? '1' : `up to ${files}`}</dd></div>}</dl>
   return <Figure title="The same 1,024 new entries, written in two ways" illustrative="Simulated in your browser"
     caption="Across is the place on disk, down is time, and both panels use one scale. Compare the scattered ticks with the solid runs. Then move from 960 entries to 1,024 and watch the last merge leave fewer files to search."
     controls={<><Slider label="New entries stored" value={b} min={1} max={ROUNDS} format={v => (v * BATCH).toLocaleString('en-US')} onChange={setB} /><Toggle label="Look up one key" checked={look} onChange={setLook} /></>}>
     <div ref={box} className="ts">
       <div><h5>B-tree <span>each entry goes to its own page</span></h5>
-        <svg width={W} height={H} role="img" aria-label={`B-tree: ${tw} pages written in ${T.places[b - 1]} separate places. A lookup reads one page.`}>{rows(0)}
+        <svg width={W} height={H} role="img" aria-label={`B-tree: ${tw} pages written in ${T.places[b - 1]} separate places. A lookup reads one page from disk.`}>{rows(0)}
           {T.marks.map((m, i) => m.round < b && <rect key={i} className="t" x={m.id * unit} y={top + m.round * h + 1} width={Math.max(1, unit)} height={h - 2.5} />)}
           {label}<rect className="ts-live" x={0} y={stripY} width={T.size[b - 1] * unit} height={16} rx={3} />{look && hit(T.find[b - 1])}
         </svg>{facts(tw, T.places[b - 1], 1)}</div>

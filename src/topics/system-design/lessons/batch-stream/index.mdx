@@ -8,7 +8,7 @@ The manager of Varley Hall asks for a number at ten to eight on Friday evening. 
 
 Balcony's accountant asks for a number too: last month's sales, show by show, correct to the penny. Tomorrow is early enough.
 
-Both numbers are sums over events that Balcony already keeps. Computed the accountant's way, the manager's answer arrives after the show has begun. Computed the manager's way, the accountant gets a total that may still change after the invoice has gone out. This lesson explains the two ways, and then the difficulty beneath them: an event happens at one time and is heard of at another. (All of Balcony's numbers are illustrative.)
+Both numbers are sums over events. The sales and refunds are in Balcony's <Term id="event-log">event log</Term> already, and since the log exists, the scanners at the doors write to it too: each ticket scan is an event. Computed the accountant's way, the manager's answer arrives after the show has begun. Computed the manager's way, the accountant gets a total that may still change after the invoice has gone out. This lesson explains the two ways, and then the difficulty beneath them: an event happens at one time and is heard of at another. (All of Balcony's numbers are illustrative.)
 
 ## Keep reports away from the database that sells tickets
 
@@ -136,7 +136,7 @@ A batch job is corrected and run again for each of the seven days, and each resu
 
 What differs is what people see during the repair. Replaced day by day, the week's sum passes through values that were never true under any rule. With a second table it is wrong until the switch and right afterwards. A batch job can also write to a second table and switch, and for figures that people add up it should.
 
-Neither repair is possible once the events have been deleted. If the log keeps seven days, totals from eight days ago can be repaired only from a copy that is kept longer. This is a good reason to store raw events somewhere cheap for a long time.
+Neither repair is possible once the events have been deleted. Balcony's log keeps seven days, so totals from eight days ago can be repaired only from the copy of every event in cheap file storage (<LessonLink id="event-logs" />). This is a good reason to keep such a copy for a long time.
 
 ## Pay for freshness where somebody acts on it
 

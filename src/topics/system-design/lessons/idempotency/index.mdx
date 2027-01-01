@@ -124,11 +124,21 @@ Brandur Leach described this pattern in 2017 for any program that calls others: 
 
 **Some receivers take no keys.** Email services differ here. [Resend accepts them](https://resend.com/docs/dashboard/emails/idempotency-keys), for example. With a service that does not, no design removes the uncertainty, and Balcony has to choose the cheaper mistake. A second confirmation is a nuisance, and a missing one leaves Ana wondering, so an email that may not have gone out is sent again. For money there is no cheap mistake. A payment provider that offers neither keys nor a way to look up past requests should not be used.
 
-**Sometimes asking again brings no news.** Stripe's interface has two parts with different rules, and [card payments](https://docs.stripe.com/api/payment_intents/create) go through version 1. If version 1 answered with a 500, it stores that 500 and [returns it to every retry with the same key](https://docs.stripe.com/error-low-level). A new key might charge twice. What remains is to look: Balcony attaches its purchase number to every charge, so it can search the provider's records for P-7731.
+**Sometimes asking again brings no news.** Some providers store an unclear answer too, and repeat it to every retry. Asking again with the same key is then useless, and a new key might charge twice. What remains is to look. Balcony attaches its purchase number to every charge, so it can search the provider's records for P-7731. It finds one of three things:
 
-If the charge is there, the order is paid. If the records show that it failed, that is the definite no that allows `charge-2`. Finding nothing proves less. The first request may still be running, and the search may lag behind: at Stripe a new charge normally becomes searchable [within a minute, and later than that during an outage](https://docs.stripe.com/search). So Balcony looks again later. Providers also send a message of their own when a charge goes through, and Balcony can match it by the purchase number. Until something definite arrives, the order stays "charging" and no new key is made. What is still open after that is a question for the provider's support staff.
+- **The charge is there.** The order is paid.
+- **The charge is there and failed.** That is a definite no, and it allows `charge-2`.
+- **Nothing is there.** That proves little. The first request may still be running, or the search may lag behind. Balcony looks again later.
 
-Version 2, which serves other parts of Stripe's business, behaves differently. It [tries to complete the failed work](https://docs.stripe.com/api-v2-overview.md) and returns an updated answer. Both rules can be defended, and a caller has to know which one it is dealing with.
+Providers also send a message of their own when a charge goes through, and Balcony can match it by the purchase number. Until something definite arrives, the order stays "charging" and no new key is made. What is still open after that is a question for the provider's support staff.
+
+Stripe is an example. For [card payments](https://docs.stripe.com/api/payment_intents/create) it stores an answer of 500 and [returns it to every retry with the same key](https://docs.stripe.com/error-low-level), and a new charge normally shows up in its search [within a minute, and later than that during an outage](https://docs.stripe.com/search).
+
+<Deeper title="Two rules at one company">
+
+Stripe's interface has two parts. Card payments go through version 1, which repeats a stored 500 as described. Version 2, which serves other parts of Stripe's business, [tries to complete the failed work](https://docs.stripe.com/api-v2-overview.md) and returns an updated answer. Both rules can be defended, and a caller has to know which one it is dealing with.
+
+</Deeper>
 
 ### What "exactly once" can mean
 
@@ -144,7 +154,7 @@ A receiver cannot keep every key for ever, and once it has forgotten a key, a re
 
 <Check q="Ana's payment job fails on Friday at nine in the evening and lands in the dead-letter queue. On Monday at nine somebody fixes the fault and restarts the job, with its original key. Is that safe?">
 
-It depends on how long the provider remembers. Sixty hours have passed. Stripe's version 1 promises to keep a key for 24 hours. After that, the same key can charge Ana again.
+It depends on how long the provider remembers. Sixty hours have passed. For card payments, Stripe promises to keep a key for 24 hours. After that, the same key can charge Ana again.
 
 </Check>
 

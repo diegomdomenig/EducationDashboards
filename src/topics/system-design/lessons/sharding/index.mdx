@@ -3,7 +3,7 @@ import { ShortOfASplit } from './figures/ShortOfASplit'
 import { HundredShards } from './figures/HundredShards'
 import { TornTable } from './figures/TornTable'
 
-Two plans reach Balcony's engineers in the same week. The orders team is nervous about the national launch and wants to divide the orders database over ten machines. The organizers' team wants to record what visitors look at on every seat map, and to keep the records for a year. Both plans contain the sentence "one database will not be enough".
+Two plans reach Balcony's engineers in the same week. The orders team is nervous about how fast national sales are growing and wants to divide the orders database over ten machines. The organizers' team wants to record what visitors look at on every seat map, and to keep the records for a year. Both plans contain the sentence "one database will not be enough".
 
 One of them is wrong by a factor of about 300, and it takes a few minutes of multiplication to see which. The other asks for more than Balcony wants to keep on any single machine, so its data ends up divided. After that, one choice, made once, decides which questions stay cheap and which rules the database can still enforce.
 
@@ -23,7 +23,7 @@ The write rate looks alarming, and it does not settle the matter. These records 
 
 There is no sharp line at which a database becomes too large, but the trouble can be measured by how long one copy takes. In the usual arrangement each machine keeps a copy of its own, and a lost machine is replaced by copying everything to a new one. At 1 GB a second (a round number for illustration) 10 TB take 3 hours, 100 TB take more than a day, and 270 TB take three days. During those days Balcony has one copy fewer, and losing another is much more dangerous than usual. Restoring a backup takes as long.
 
-Some databases avoid part of this. The machines of Amazon's Aurora [share one store](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html), so a new machine copies no tables. But Aurora still has a single writer by default, and its store [stops at 256 TiB](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_Limits.html), which is 281 TB. One year of activity would take 96% of that, before any index and with no room for growth.
+Some databases let several machines [share one store](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Overview.StorageReliability.html), so a new machine has nothing to copy (<LessonLink id="choosing-database" /> explains how). They have limits too. Amazon's Aurora [stops at about 281 TB](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/CHAP_Limits.html), and one year of activity would nearly fill it.
 
 <Check q="At the big on-sale, 500,000 people arrive within a minute for 20,000 seats. Is that a reason to divide the orders?">
 
@@ -155,9 +155,13 @@ A basket could also be handled without any shared transaction, as two purchases 
 
 ## A hundred leaders to look after
 
-A shard can fail like any other database, so everything from the last four lessons applies to each one. It needs followers, a way to notice a dead leader and a safe way to replace it. With two followers per shard, Balcony stores 300 copies of 2.7 TB, or 810 TB. (These need not be 300 machines, since a machine that leads one shard can hold follower copies of others.)
+A shard can fail like any other database. It needs followers, a way to notice a dead leader and a safe way to replace it.
 
-There is also a new piece of data: the list that says which shard lives on which machine. It is tiny and changes rarely, and if two servers disagree about it, records go to the wrong place. This is the kind of fact that is worth the cost of agreement by majority.
+It does not need everything that orders need. A lost activity record harms nobody, so a shard confirms a batch without waiting for a follower. If its leader dies, the last few records may be gone. Only the choice of each leader has to be agreed, and one small group of machines can make it for all hundred shards.
+
+With two followers per shard, Balcony stores 300 copies of 2.7 TB, or 810 TB. (These need not be 300 machines, since a machine that leads one shard can hold follower copies of others.)
+
+There is also a new piece of data: the list that says which shard lives on which machine. It is tiny and changes rarely, and if two servers disagree about it, records go to the wrong place. This is the kind of fact that is worth the cost of agreement by majority, and the group that chooses the leaders can keep it.
 
 So the week's two plans end differently. Orders stay whole, on one leader with two followers. Activity gets a store of its own, with 100 shards, by event and day.
 

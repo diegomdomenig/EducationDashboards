@@ -7,7 +7,11 @@ On a Friday evening Ben buys seat 20A. Twenty milliseconds after he presses "Pay
 
 He reloads the page. Other buyers press "Pay" again. The seat is sold and the money has arrived, and the only thing still missing is an email.
 
-Even on a good evening the page does more than it needs to while the buyer waits. Balcony saves the order (20 ms), charges the card (100 ms), makes the ticket file (500 ms), sends the email (300 ms) and updates the search index (80 ms). That is one second, of which saving the order takes a fiftieth. (All of Balcony's figures in this lesson are illustrative.) If the page answers earlier, some of the work is still undone when the buyer reads the answer. This lesson is about what the page may then promise, and what it takes to keep the promise.
+Even on a good evening the page does more than it needs to while the buyer waits. Balcony saves the order (20 ms), charges the card (100 ms), makes the ticket file (500 ms), sends the email (300 ms) and updates the search index (80 ms). That is one second, of which saving the order takes a fiftieth. (All of Balcony's figures in this lesson are illustrative.)
+
+Updating search is a step of its own because Balcony has added a <Term id="search-engine">search engine</Term> since <LessonLink id="choosing-database" />. Buyers misspell artists' names, and the database's own word search does not cope with that. (<LessonLink id="comparing-options" /> goes through that choice in detail.) The engine keeps its own copy of what can be found, and somebody has to tell it about each sale.
+
+If the page answers earlier, some of the work is still undone when the buyer reads the answer. This lesson is about what the page may then promise, and what it takes to keep the promise.
 
 ## The reply has to be true when it is sent
 
@@ -27,9 +31,9 @@ Sometimes that answer will not come, for example because the server restarts in 
 
 > We have your seat and are confirming your payment. This usually takes less than a minute. You can close this page and come back to it.
 
-This is honest because it says what is already certain, when to expect the rest, and where to look for it. The page must also be able to show a bad ending later: "Your payment failed and the seat has been released."
+This is honest because it says what is already certain, when to expect the rest, and where to look for it. The page must also be able to show a bad ending later: "Your card was declined. We are keeping your seat for a few more minutes, so that you can try another card."
 
-The seat needs such a state too. Until now it was free or sold. It gets a third status, `held`, which means that it is kept for one buyer while the purchase is being completed. A <Term id="seat-hold">hold</Term> ends by itself if the purchase does not finish. How long it lasts, and what happens when it runs out, is settled in <LessonLink id="workflows" />.
+The seat needs such a state too. Until now it was free or sold. It gets a third status, `held`, which means that it is kept for one buyer while the purchase is being completed. For now this begins when the buyer presses "Pay". A <Term id="seat-hold">hold</Term> ends by itself if the purchase does not finish. How long it lasts, and what happens when it runs out, is settled in <LessonLink id="workflows" />, which also moves its beginning to an earlier moment.
 
 The rules of the web have an answer for work that has been taken on and is not finished: status 202, "Accepted". The standard calls it ["intentionally noncommittal"](https://www.rfc-editor.org/rfc/rfc9110.html#name-202-accepted), and warns that the request "might or might not eventually be acted upon". Balcony wants to promise more than that. Accepted should mean that the work will be done, or that the buyer will be told that it could not be. That depends on where the unfinished work is kept.
 
@@ -37,7 +41,7 @@ The rules of the web have an answer for work that has been taken on and is not f
 
 The simplest place is the memory of the server that handled the purchase: answer the buyer, then carry on with the ticket and the email. A restart empties that memory. The buyer has been told that everything is fine, and no program knows that a ticket is owed.
 
-So the list of unfinished work must be stored somewhere that survives. Such a list is called a <Term id="job-queue">queue</Term>. The program that adds a job to it is the <Term id="producer">producer</Term>, here the server that handled the purchase. A separate program, a <Term id="background-worker">worker</Term>, takes jobs from the list and does them. (In <LessonLink id="queueing" /> a worker was anything that serves a line. Here it is a program that no user is waiting for.)
+So the list of unfinished work must be stored somewhere that survives. Such a list is called a <Term id="job-queue">queue</Term>. The program that adds a job to it is the <Term id="producer">producer</Term>, here the server that handled the purchase. A separate program, a <Term id="background-worker">worker</Term>, takes jobs from the list and does them. (In <LessonLink id="queueing" /> a worker was one processor core serving a line of requests. Here it is a program that no user is waiting for.)
 
 The payment goes on the list as well. The server normally makes it itself while the buyer waits, but it may stop before it has the answer, and then somebody else has to finish.
 
@@ -56,7 +60,7 @@ Sending the job first does not help. If the server crashes after that, a worker 
 ```sql
 begin;
 update event_seats ...;   -- 14C held
-insert into orders ...;   -- pending
+insert into orders ...;   -- charging
 insert into jobs ...;     -- charge £60 for this order,
                           -- taken by this server for 30 seconds
 commit;
@@ -163,7 +167,7 @@ The workers take jobs in order of arrival. When the sale ends, they have finishe
 
 So there are two different times, and they answer different questions. The backlog divided by the rate of work is a forecast: how long will a job that joins now have to wait? The age of the oldest job is a fact about the past: how long has somebody waited already? An alarm on the age may still be getting worse when the cause is gone.
 
-**Watch the age of the oldest waiting job.** The number of jobs says little by itself. 16,800 jobs are 14 minutes of work for ten workers, and less than five for thirty-one. The age is what the buyer experiences, and it can be compared directly with what she was promised. In the figure, with a promise of five minutes, ten workers break it for about half of the hour's jobs, and 20 workers for none.
+**Watch the age of the oldest waiting job.** The number of jobs says little by itself. 16,800 jobs are 14 minutes of work for ten workers, and seven for twenty. The age is what the buyer experiences, and it can be compared directly with what she was promised. In the figure, with a promise of five minutes, ten workers break it for about half of the hour's jobs, and 20 workers for none.
 
 The age also shows a failure that a forecast misses. If all the workers have stopped, "backlog divided by the usual rate" still gives a comfortable number, while the age rises by one minute every minute.
 
