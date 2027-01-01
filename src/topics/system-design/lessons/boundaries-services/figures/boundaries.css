@@ -1,0 +1,58 @@
+/* WaysToCut */
+.bs-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 24px; margin: 4px 0 14px; }
+.bs-stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; } .bs-stats dt { font-size: 13.5px; line-height: 1.35; color: var(--ink-2); text-wrap: balance; }
+.bs-stats dd { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 680; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .bs-stats small { font-size: 16px; font-weight: 500; letter-spacing: 0; color: var(--ink-2); }
+.bs-matrix { position: relative; } .bs-matrix svg { position: absolute; inset: 0; overflow: visible; font-family: var(--sans); }
+.bs-matrix :is(rect, circle, .bs-fn) { transition: x .55s, width .55s, cx .55s, transform .55s, fill .35s; transition-timing-function: cubic-bezier(.3, .8, .3, 1); }
+.bs-band { fill: var(--sunken); } .bs-band.busy { fill: color-mix(in oklab, var(--ink-3) 30%, var(--sunken)); }
+.bs-pick { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
+.bs-fn { font-size: 13px; fill: var(--ink-2); } .bs-fn.on { fill: var(--ink); font-weight: 650; }
+.bs-row { --c: var(--s1); } .bs-row.spread { --c: var(--s2); } .bs-row circle { fill: var(--c); } .bs-tie { fill: color-mix(in oklab, var(--c) 65%, var(--surface)); }
+.bs-row { transition: opacity .3s; } .bs-matrix[data-moving] .bs-row:not(.picked) { opacity: .4; } .bs-row.picked .bs-tie { fill: var(--c); }
+.bs-row text { font-size: 14px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; } .bs-row.kept text { font-weight: 450; fill: var(--ink-2); }
+.bs-mod text { font-size: 13px; fill: var(--ink-2); } .bs-mod .n { font-size: 17px; font-weight: 600; } .bs-mod.busy text { fill: var(--ink); font-weight: 650; } .bs-mod.busy .n { font-size: 21px; font-weight: 700; }
+.bs-change { position: absolute; left: 0; width: 100%; padding: 0 8px; border: 0; background: none; text-align: left; font: inherit; font-size: 14px; line-height: 1.1; color: var(--ink); cursor: pointer; border-radius: 6px; display: flex; align-items: center; }
+.bs-change:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); } .bs-change[aria-pressed='true'] { font-weight: 650; }
+.figure .bs-say { margin: 12px 0 8px; font-size: 14.5px; min-height: 44px; color: var(--ink-2); } .bs-say b { color: var(--ink); }
+@media (max-width: 700px) { .bs-stats { gap: 6px 12px; } .bs-stats dd { font-size: 27px; } .bs-stats small { font-size: 13px; } .bs-stats dt { font-size: 12.5px; } .bs-change { align-items: flex-start; padding: 5px 4px 0; font-size: 13px; } .bs-matrix .bs-fn { font-size: 12px; } .bs-mod text { font-size: 12px; } .figure .bs-say { min-height: 66px; } }
+
+/* RoundTheWall */
+.bs-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 28px; margin-top: 4px; } .bs-two svg { width: 100%; display: block; font-family: var(--sans); font-size: 14px; }
+.bs-two h5 { margin: 0 0 8px; font-size: 15px; font-weight: 600; } .figure .bs-two p { margin: 10px 0 0; font-size: 14.5px; color: var(--ink-2); } .bs-two p b { display: block; font-size: 22px; line-height: 1.25; letter-spacing: -.02em; font-weight: 680; color: var(--ink); } .figure .bs-two b.bad { color: var(--bad); }
+.bs-table text { fill: var(--ink); font-size: 14px; } .bs-table .h { font-weight: 650; } .bs-table .v { fill: var(--ink-2); font-variant-numeric: tabular-nums; } .bs-table .body { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.5; } .bs-table line { stroke: var(--line); } .bs-table .new { fill: color-mix(in oklab, var(--s4) 24%, var(--surface)); }
+.bs-reader rect { fill: var(--surface); stroke: var(--line-2); stroke-width: 1.5; } .bs-reader text { fill: var(--ink); font-weight: 550; font-size: 13.5px; } .bs-reader.bad rect { stroke: var(--bad); fill: color-mix(in oklab, var(--bad) 9%, var(--surface)); }
+.bs-wire { fill: none; stroke: var(--ink-3); stroke-width: 1.75; } .bs-wire.gone { stroke: var(--bad); stroke-dasharray: 4 4; } .bs-wire.own { stroke: var(--accent); stroke-width: 1.5; } .bs-x { stroke: var(--bad); stroke-width: 2.25; fill: none; stroke-linecap: round; } .bs-end { fill: var(--ink-3); }
+.bs-own { fill: color-mix(in oklab, var(--accent) 12%, var(--surface)); } .bs-ownname { font-weight: 650; fill: var(--ink); } .bs-door { fill: var(--accent); } .bs-doort { fill: var(--surface); font-size: 14px; font-weight: 550; } .bs-doort.big { font-size: 17px; font-weight: 680; } .bs-answer { fill: var(--ink); font-size: 15px; font-weight: 680; }
+@media (max-width: 700px) { .bs-two { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+
+/* NineServices */
+.bs-net { position: relative; font-family: var(--sans); } .bs-net svg { position: absolute; inset: 0; }
+.bs-blob circle { fill: color-mix(in oklab, var(--accent) 20%, var(--surface)); } .bs-blob line { stroke: color-mix(in oklab, var(--accent) 20%, var(--surface)); }
+.hb { fill: var(--sunken); } .hl { fill: var(--neutral); } .bs-call { stroke: var(--ink-2); stroke-width: 2; stroke-dasharray: 5 5; }
+.bs-hub, .bs-part { position: absolute; width: var(--size); height: var(--size); translate: -50% -50%; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.2; padding: 4px; }
+.bs-part { background: var(--surface); border: 1.5px solid var(--accent); color: var(--ink); font-family: inherit; cursor: pointer; } .bs-part[data-apart] { border: 2px solid var(--ink-2); } .bs-part:hover { background: var(--sunken); }
+.bs-net b { font-size: 14px; font-weight: 650; } .bs-net em { font-style: normal; font-size: 12px; line-height: 1.1; color: var(--ink-2); } .bs-net span { font-size: 12.5px; color: var(--ink-2); }
+.bs-hub { background: var(--accent); } .bs-hub b { color: var(--surface); font-size: 17px; } .bs-hub span { color: var(--surface); } .bs-part[data-done] em { color: var(--ink); font-weight: 700; } .bs-part[data-now] { box-shadow: 0 0 0 5px color-mix(in oklab, var(--accent) 35%, transparent); }
+.bs-net[data-crash] .bs-blob circle { fill: var(--sunken); } .bs-net[data-crash] .bs-blob line { stroke: var(--sunken); } .bs-net[data-crash] .bs-hub { background: var(--ink-3); }
+.bs-part[data-down] { background: var(--sunken); border-color: var(--line-2); } .bs-part[data-down] b { color: var(--ink-2); }
+.bs-tx .o { stroke: var(--ink); } .bs-tx .f { stroke: color-mix(in oklab, var(--accent) 20%, var(--surface)); } .bs-net[data-crash] .bs-tx .o { stroke: var(--ink-3); } .bs-net[data-crash] .bs-tx .f { stroke: var(--sunken); }
+.bs-go { fill: var(--accent); animation: bs-go .36s ease-in-out both; } @keyframes bs-go { from { transform: translate(0, 0); } to { transform: translate(var(--dx), var(--dy)); } }
+.bs-crash { min-width: 262px; }
+.bs-part[data-hurt] { background: color-mix(in oklab, var(--bad) 16%, var(--surface)); border-color: var(--bad); } .bs-part[data-hurt] span { color: var(--ink); font-weight: 650; }
+.figure .bs-key { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0 16px; font-size: 13.5px; color: var(--ink-2); } .bs-key i { display: inline-block; width: 20px; height: 13px; border-radius: 3px; margin-right: 7px; vertical-align: -1px; } .bs-key .in { background: color-mix(in oklab, var(--accent) 20%, var(--surface)); } .bs-key .tx { border: 1.75px solid var(--ink); border-radius: 7px; } .bs-key .hatch { background: repeating-linear-gradient(135deg, var(--neutral) 0 2.5px, var(--sunken) 2.5px 7px); }
+.bs-after { font-size: 14.5px; line-height: 1.45; color: var(--ink-2); min-height: 92px; } .bs-after b { display: block; font-size: 27px; line-height: 1.25; letter-spacing: -.025em; font-weight: 680; color: var(--ink); } .bs-after.bad b { color: var(--bad); }
+.figure .bs-promises { list-style: none; margin: 4px 0 18px; padding: 0; } .bs-promises li { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 0; border-top: 1px solid var(--line); font-size: 15px; } .bs-promises li b { margin-left: auto; font-weight: 650; }
+.bs-promises i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--good); } .bs-promises [data-kept='false'] i { background: var(--bad); } .bs-promises [data-kept='false'] b { color: var(--bad); }
+.bs-foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 48px; padding-top: 14px; border-top: 1px solid var(--line); align-items: start; } .bs-foot dl { display: flex; gap: 32px; margin: 0; } .bs-foot dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; } .bs-foot dt { font-size: 13.5px; color: var(--ink-2); max-width: 15ch; line-height: 1.3; } .bs-foot dd { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; min-width: 4.4em; }
+.bs-assume { position: relative; } .bs-assume fieldset { border: 0; margin: 0; padding: 0; min-width: 0; position: relative; max-width: 340px; } .bs-assume fieldset:disabled .slider { opacity: .45; } .bs-assume fieldset:disabled input { cursor: default; }
+.figure .bs-tie-at { position: relative; max-width: 340px; height: 24px; margin: 0; font-size: 13px; color: var(--ink-2); } .bs-tie-at span { position: absolute; left: calc(9px + .421 * (100% - 18px)); transform: translateX(-50%); white-space: nowrap; top: 5px; } .bs-tie-at span::before { content: ''; position: absolute; left: 50%; top: -9px; height: 11px; width: 2px; background: var(--ink); }
+.figure .bs-assume p { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); min-height: 39px; }
+@media (max-width: 620px) { .bs-foot { grid-template-columns: minmax(0, 1fr); } .bs-net b { font-size: 12.5px; } .bs-net em { font-style: normal; font-size: 12px; line-height: 1.1; color: var(--ink-2); } .bs-net span { font-size: 12px; line-height: 1.1; } .bs-hub b { font-size: 15px; } .bs-after { min-height: 126px; } .bs-after b { font-size: 23px; } }
+
+/* OneDead */
+.figure .bs-steps { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 18px; font-size: 14px; color: var(--ink-2); } .bs-steps span { display: inline-flex; gap: 7px; align-items: center; }
+.bs-group + .bs-group { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); } .bs-group h5 { margin: 0 0 12px; font-size: 17px; font-weight: 600; display: flex; align-items: baseline; gap: 9px; } .bs-group h5 b { font-size: 32px; line-height: 1; font-weight: 680; letter-spacing: -.03em; } .bs-group h5 .bad { color: var(--bad); }
+.bs-group > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 26px; } .bs-dead h6 { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; } .bs-dead svg { width: 100%; max-width: 250px; display: block; overflow: visible; } .figure .bs-dead p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.35; color: var(--ink-2); }
+.bs-leg { fill: none; stroke: var(--s1); stroke-width: 3; } .bs-leg.off { stroke: var(--line-2); stroke-width: 2; stroke-dasharray: 3 4; } .bs-leg.late { stroke-dasharray: 5 4; }
+.bs-stop circle { fill: color-mix(in oklab, var(--s1) 20%, var(--surface)); } .bs-stop { color: var(--ink); } .bs-stop.dead circle { fill: var(--surface); stroke: var(--bad); stroke-width: 2; } .bs-stop.dead .cut { stroke: var(--bad); stroke-width: 2.5; } .bs-stop.never { color: var(--ink-3); } .bs-stop.never circle { fill: none; stroke: var(--line-2); stroke-width: 1.5; } .bs-stop.late circle { fill: var(--surface); stroke: var(--s1); stroke-width: 2; stroke-dasharray: 4 3; }
+@media (max-width: 700px) { .bs-group > div { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 18px; } }

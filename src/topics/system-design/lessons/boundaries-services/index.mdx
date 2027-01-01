@@ -1,0 +1,192 @@
+import { WaysToCut } from './figures/WaysToCut'
+import { RoundTheWall } from './figures/RoundTheWall'
+import { NineServices } from './figures/NineServices'
+import { OneDead } from './figures/OneDead'
+
+Balcony adds a booking fee of £4 to each ticket. Varley Hall negotiates a lower one, £1, and an engineer changes the code that prices an order. A £56 ticket for the hall now costs £57.
+
+The fee is also worked out in two other places. One is the report that tells an organizer how much to expect. The other is the refund, because Balcony keeps its fee when a ticket is returned. Both belong to another team. The report is updated, and the refund is forgotten, so it still keeps £4. For a week, buyers who paid £57 and return their ticket get £53 back, and should have had £56. No request fails and no alarm rings.
+
+The release itself went well: in stages, watched, ready to be taken back (<LessonLink id="safe-releases" />). The trouble is older than the release. One decision, how the fee works, had been spread over three pieces of code and two teams. Balcony now has eighty engineers, and agents write much of the code, so such a slip has many chances to happen.
+
+So where should a system be divided? And when should one of the dividing lines be a network, with a separate program on each side? (Balcony's figures are illustrative, as always.)
+
+## Count what has to change together
+
+<LessonLink id="timeouts" /> and <LessonLink id="redundancy" /> showed parts that fail together. Parts can also be tied so that they have to change together. Both are forms of coupling: two parts are <Term id="coupling">coupled</Term> when one cannot change, fail or slow down without the other noticing. This lesson is mostly about change, because a system is changed every day and the cost is easy to miss.
+
+Coupling of this kind can be counted. Take the changes a team has made, or expects to make, and for each one count the parts it touches. If most changes stay inside one part, one team can make them without asking anybody. If most touch three parts, three teams have to agree, and somebody can forget, as with the refund.
+
+Some coupling belongs to the product and no design removes it. Holding a seat and selling a seat are about the same seat, so they will often change together. Such things belong on the same side of a line.
+
+To try this on Balcony, take twelve of its functions and twenty changes that its teams expect. There are two ways of drawing the lines to compare.
+
+The first follows a purchase from beginning to end: browse, choose, pay, and whatever comes afterwards. This is how Balcony is divided when Varley Hall's fee goes wrong. The second asks which decisions are likely to change, and gives each one a home. How money is calculated goes in one part, whether that happens at the sale, at a refund or in a report. How a seat comes to belong to a buyer goes in another.
+
+In the figure, each row is a change and each dot is a function it touches. Move the lines, and the functions slide into their new groups.
+
+<WaysToCut />
+
+## Cut around decisions
+
+Divided by step, the twenty changes touch 1.65 parts each on average, and 8 of them stay in one part. Divided by decision, they touch 1.35, and 14 stay in one. The booking fee is among those 14.
+
+The reason is visible in the fee's row. A step is a moment in the purchase, and one decision can matter at several moments. The fee matters when Ana pays, when she wants her money back, and when the hall is paid. Each step has to know the rule, so each has to change with it.
+
+David Parnas made this argument in 1972, when many programmers began a design by drawing a flowchart and turning each box into a part. He took a small program, one that a good programmer could write in a week or two, and divided it twice. It read lines of text, rearranged their words and printed a sorted index. In the division by steps, every part read the lines directly from memory, so a change in how they were stored would alter [every part](https://www.cse.sc.edu/~mgv/csce590f20/ParnasCriteria.pdf). In the other division one part kept the lines and answered questions about them, and the same change would stay inside it. Both programs could do exactly the same work when run. They differed only for the people who had to change them.
+
+He concluded that starting from a flowchart is "almost always incorrect". Start instead from "a list of difficult design decisions or design decisions which are likely to change", and give each to one part that hides it from the others. He called this <Term id="information-hiding">information hiding</Term>. A part built this way is a <Term id="module">module</Term>: it says what others may ask of it, keeps to itself how it finds the answer, and owns the data it needs.
+
+**The count alone is not a goal.** One undivided program scores a perfect 1.00, since every change stays in the only part there is. But then all 20 changes, and all eighty engineers, meet in that part. By step, the busiest part sees 12 of the 20. By decision it sees 9. A good division keeps both numbers low.
+
+**The count can also flatter.** The twenty changes were known when the lines were drawn, so of course the lines fit them. Now Balcony decides to let buyers resell tickets, to sell several shows in one basket, and to offer season tickets. In the figure, switch to the eight changes nobody predicted. The division by decision now does *worse* than the division by step: 2.50 parts per change against 2.25, with none of the eight contained. All of them pass through "Seats and orders".
+
+Those lines rested on a belief, that a sale is one buyer, one show and one price. Resale and baskets end it. A boundary is a prediction about what will change, and predictions are sometimes wrong. The last section comes back to what that should cost.
+
+## Give each table one owner
+
+A module's tables have to be hidden as well as its code. Suppose the code for reports, refunds and emails each reads the `orders` table directly. It is convenient, and every query works. But the name and meaning of each column are now known in three more places, and a change to the table has to visit them all.
+
+So each table gets one module that may read and write it. The others ask that module, or keep a copy that follows its changes, as the search index does (<LessonLink id="event-logs" />).
+
+The figure makes one change to the table. Until now `total` held £57 for Ana's order. Reports need the fee by itself, so the column is split into `price` and `fee`.
+
+<RoundTheWall />
+
+Where only the owner reads the table, it adds the two columns together and still answers "what did this order cost?" with £57. Refunds and emails need no change. Reports get the fee by asking a new question, "what was the fee?", and still do not know how it is stored.
+
+A refund tests the rule, because it involves money, an order and a seat. The money module works out how much to return. It then asks the seats-and-orders module to cancel the order and free the seat, and the payment module to send the money. It never edits the order itself. The order and the seat have the same owner, so they still change in one transaction.
+
+Nothing here needs more than one program. The modules can be folders in the same code, calling each other as ordinary functions, released together and using one database. A program built like this is a <Term id="modular-monolith">modular monolith</Term>, and for most systems it is the sensible place to start.
+
+It can carry a lot. In 2019 Shopify, whose software runs online shops, had a main program that [more than a thousand developers](https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity) had worked on for over a decade. It had been sorted by kind of code, with everything that touches the database in one place and everything that draws pages in another. Shopify regrouped it by area of business, such as orders, shipping and billing, and kept it as one program. By September 2020 it had [37 such parts and 2.8 million lines of Ruby](https://shopify.engineering/shopify-monolith).
+
+The same report shows how such lines wear away. In Ruby on Rails, the framework Shopify is built with, code anywhere in the program can call code anywhere else, so nothing stops an engineer in a hurry, or an agent, from reaching straight into another module. Every part had come to depend on more than half of all the others. The company wrote a tool that checks for forbidden calls, and by 2020 about a third of the parts used it. A line between modules lasts only if something automatic refuses the change that crosses it.
+
+Often the tools can do this themselves. The Go language has [internal packages](https://go.dev/doc/go1.4#internalpackages), which code outside their own part of the program is not allowed to import. A database such as PostgreSQL can keep each module's tables in a separate area and [refuse access](https://www.postgresql.org/docs/current/ddl-schemas.html) to every other module's account. So a wish for firmer lines is not yet a reason to put a network there. A network does not guarantee them either, since two services that share a database can still read each other's tables.
+
+## What a network adds to a line
+
+The other way to draw a line is to make each module its own program, with its own database, reachable only over the network. Here is such a plan for Balcony.
+
+<Note kind="example" title="an agent's proposal (constructed)">
+
+Split Balcony into nine services: Events, Seats, Holds, Orders, Pricing, Payments, Notifications, Search and Activity. Each has its own database and is released by its own team. Each team can then move independently, and a failure stays inside one service.
+
+</Note>
+
+Systems built from many small programs like these are called <Term id="microservices">microservices</Term>. To judge the plan, follow one purchase through it. Ana pays for seat 14C, and the Orders service coordinates. It asks Events whether the show is on sale, Pricing for the amount, Holds whether the seat is still kept for her, and Payments to reserve the money. Then it tells Seats to mark 14C sold, and writes her order and ticket in its own database.
+
+<Check q="Seats has marked 14C sold in its database. Before Orders can write Ana's order in its own, the machine running Orders stops. What is left?">
+
+A sold seat with no order and no owner, and £57 reserved on Ana's card. The reservation could be left over in any design, because the payment provider is another company. The stranded seat is new. No ordinary transaction covers the two databases, so nothing undoes the first write. Something else has to notice the seat and repair it.
+
+</Check>
+
+**The transaction is gone.** This is the most serious fault in the plan, and better machines or more careful teams cannot reduce it. In one database, "mark the seat sold" and "write the order and ticket" happen together or not at all. In two databases they can come apart. Repairing that takes stored progress, limits and compensating actions, everything <LessonLink id="workflows" /> needed for the payment provider. There it was unavoidable, because the provider is another company. Here the plan takes a problem that was solved and opens it again. Holds has the same trouble. If it says "still Ana's" a moment before her ten minutes end, Ben can have the seat before Seats hears from Orders.
+
+Both databases belong to Balcony, so two-phase commit (<LessonLink id="sharding" />) could in principle span them: each promises first, and then both are told to commit. But from its promise until the final word, each service [keeps its rows locked](https://www.postgresql.org/docs/current/sql-prepare-transaction.html) and waits for the other. If the coordinator crashes in between, the rows stay locked until it is back. One service could then hold up another at any moment, and the plan was meant to make them independent. That is why separate services usually accept a workflow instead.
+
+**More programs must be up at once.** The purchase needs six of the nine at that moment: Orders and the five it calls. If each works 99.9% of the time, and they fail independently, all six work 0.999⁶ = 99.40% of the time. That is 259 minutes of failed purchases in 30 days. One program at 99.9% would lose 43.
+
+That comparison flatters the single program. It holds more code, it is released more often, and a bug in any module can stop all of it. If it managed only 99.40%, the two designs would tie. So this argument depends on numbers that a team has to measure. The first argument does not. The transaction is lost however reliable the services are.
+
+**Every call can go unanswered.** A function call inside a program returns, or the whole program has stopped. A call over a network can also vanish, and then the caller does not know whether the work was done. Each of the five calls needs a time limit, a decision about trying again, and protection against being carried out twice.
+
+**Somebody has to run each one.** Nine services mean nine release processes, nine sets of alarms, nine databases to back up, and someone to wake for each.
+
+**And each call takes time,** usually the smallest of these costs. A round trip inside one building takes about half a millisecond (<LessonLink id="request-path" />). Allow as much again for packing and unpacking the message. Five calls then add 5 ms to a purchase that waits 100 ms for the bank. It matters when a call sits inside a loop. A page that asks Pricing for each of 2,000 seats, one after another, spends 2 seconds on it. That is the "one query per item" mistake from <LessonLink id="indexes" />, now between programs.
+
+The figure draws the purchase. A part inside the shaded shape belongs to the main program; tap a part to move it in or out. Two promises are at stake: the seat and the order are written together, and the seat is sold only while Ana's hold lasts. Start from one main program and move only Pricing out. Both promises survive, and the failed minutes rise from 43 to 86. Bring Pricing back and move Seats out, and both promises are lost.
+
+<NineServices />
+
+<Deeper title="How much does “independently” matter in the 259 minutes?">
+
+Six services often share machines, a network and a release process, so they also share causes of failure. If one cause stops all six at the same moment, those minutes are counted once and not six times, and the total falls below 259. In the extreme case where the six only ever fail together, they lose 43 minutes, as one program would.
+
+There is an effect in the other direction as well. A slow service can occupy the workers of the services that call it (<LessonLink id="timeouts" />), so the separate failure rates may each be worse than 0.1% once the services depend on each other. The product 0.999⁶ is a reasonable first estimate and no more.
+
+</Deeper>
+
+## What a separate service has to earn
+
+These costs can be worth paying, when they buy one of four things.
+
+- **Independent release.** A team is often held up by other teams' changes in the shared program, and its own part rarely changes together with theirs.
+- **A very different load.** One part needs far more machines than the rest, or another kind.
+- **Sensitive data kept apart.** Fewer people and less code can then reach it.
+- **Contained failure.** One part can break while the others go on.
+
+The last is claimed most often and checked least. The test is a question: *can the rest carry on without it?*
+
+<Check q="Someone suggests moving only Pricing into a service of its own, “so that a pricing failure cannot take down the site”. Does it work?">
+
+Partly. People can still browse. But no order can be completed without a price, so sales stop, exactly as before. And the purchase can now also fail because the network call to Pricing fails.
+
+</Check>
+
+The figure puts this question to all nine services. In each small drawing one of them is dead, and a buyer tries to find a show, open its page, buy a ticket and get the confirmation.
+
+<OneDead />
+
+Six of the nine stop all sales when they fail, although each is a separate service. And Notifications does not need to be one. The email is already sent later by a worker, from the jobs table, so a slow email company holds nobody up (<LessonLink id="queues" />).
+
+The four gains and the test settle where each proposed service goes.
+
+| Proposed service | Where it goes | Why |
+|---|---|---|
+| Activity | **Stays separate** | 87,000 records a second at the daily peak, against 11,500 page requests. Its own store since <LessonLink id="sharding" />. No purchase needs it |
+| Search | **Stays separate** | Its own index, filled from the log. A link to a show works without it |
+| Seats, Holds, Orders | Module "Seats and orders" | One transaction, one promise about 14C |
+| Pricing | Module "Money", with refunds and reports | Every purchase needs it, and it changes together with refunds |
+| Payments | Module "Payment provider" | The provider already holds the card numbers, so little sensitive data is left to keep apart. The case for separating it: less code could then reach the secret key that lets Balcony move money |
+| Events | Module "Finding events" | Used by nearly every page, with no load of a different kind |
+| Notifications | Module "Messages" | Already runs later, through the jobs table |
+
+That makes one main program with five modules, and two separate services that were there already. It is Balcony's structure for the rest of the course. It has a price: a change to what people can search for touches both the "Finding events" module and the search service.
+
+It also does not give the teams independent release. The five modules still go out together, and eighty engineers share the same release stages. What the modules change is how many teams have to agree on a change before it gets there. If one team's finished work keeps waiting for other teams' releases, and its part shares no transaction with theirs, that part has a case for becoming a service.
+
+Shopify separated two parts for reasons on the same list. Its 2020 report names the two that were [taken out of the main program](https://shopify.engineering/shopify-monolith). One draws the shops' public pages: it only reads, and has very heavy traffic. The other stores credit card numbers. The first is a different load, the second is sensitive data.
+
+Segment, a company that passes its customers' data on to other firms' tools, [went the other way](https://www.twilio.com/en-us/blog/developers/best-practices/goodbye-microservices/). All the data had gone through one queue, and when one receiving tool was slow, everything behind it waited. So Segment gave each destination its own service and its own queue. A slow tool then delayed only its own data. That is contained failure, a real gain.
+
+Over time there were more than 140 of them. They shared some code, and every improvement to it had to be tested and released in dozens of services. People put that off, and the services drifted onto different versions. Three engineers spent most of their time keeping the system alive. So Segment built a new delivery system to replace the separate queues, and merged the services into one. By 2018 one engineer could release it in minutes. The company names the price: a bug in the code for one destination can now crash the service for all of them. But the slow tools, which had started it all, were dealt with by the new delivery system. Keeping them apart had needed separate queueing, and not separate programs. (That conclusion is this lesson's, not Segment's.)
+
+Services that still have to be changed or released together are a <Term id="distributed-monolith">distributed monolith</Term>. They have the costs of a network and not the independence it was meant to buy. The count from the beginning of this lesson finds them: if most changes touch several services, the lines are in the wrong places, and a network between them makes each change harder.
+
+## Make the first lines cheap to move
+
+Resale and baskets showed that good lines can turn out wrong. How much that hurts depends on what they are made of.
+
+Suppose the rule for resale prices, and the table of price caps it reads, sit in "Seats and orders" and ought to be in "Money". Between two modules, moving it is one change. It is reviewed once, released once, and taken back in one step if it goes wrong. Between two services, the table has to move from one database to another while both are in use. The old way of asking must go on working until every caller has changed, and the releases have to happen in the right order. That can take weeks. The next two lessons are about doing it safely.
+
+So a new line should begin inside the program, where being wrong is cheap. If it holds through a year of real changes, and one of the four gains appears, turning it into a network is a smaller step, because the calls across it are already few and named.
+
+This order is a judgement, and experts disagree about it. Martin Fowler argued for it in 2015, because most of the systems he had heard of that began as microservices had ["ended up in serious trouble"](https://martinfowler.com/bliki/MonolithFirst.html). He added that he did not have enough anecdotes to be firm, and gave the case against: keeping one program modular enough to be split easily later takes discipline, "perhaps too much". That is a doubt about the smaller step described above, and Shopify's tangle of dependencies suggests that it is fair. The step stays small only if the lines have been checked all along.
+
+**Teams and lines shape each other.** In 1968 Melvin Conway wrote that organizations produce designs that are [copies of their own communication structures](https://www.melconway.com/Home/Committees_Paper.html). He told of eight people who had to write two compilers (programs that translate code into machine instructions). Five were put on the COBOL compiler and three on the ALGOL one. The first compiler ended up working in five stages, and the second in three. The number of stages had followed the number of people. Modules follow teams in the same way. If one team owns half of "Money" and half of "Seats and orders", a shortcut between the halves costs it nothing, and the line wears away. So draw both at once: each module belongs to one team, and a team may own several.
+
+<Note kind="contested" title="Do clear boundaries help coding agents?">
+
+It sounds likely. An agent working inside one module needs to read less, and an automatic check can refuse what crosses the line. There is little direct evidence so far. [A study from 2024](https://arxiv.org/abs/2407.11406) found that modularity was not a core factor in how well language models generate code. The problems came from programming contests and job interviews, not from agents working in a large system, so it bears on the question only indirectly. [An analysis from 2026](https://arxiv.org/abs/2605.02741) reports that more capable models produce increasingly bloated and coupled code. That is a reason to keep the checks. It does not show that good boundaries make agents better.
+
+</Note>
+
+<Note kind="key">
+
+Put things that change together on the same side of a line, and let one side own the data. Keep the line inside one program until a separate service would buy something you can name.
+
+</Note>
+
+Each part of Balcony now has an owner, and the others have to ask. What they may ask, and what they can count on in the answer, has not been settled. Inside the company a mistake in that agreement can be fixed by changing both sides. But outside venues are about to connect their own programs to Balcony, and those it cannot change. <LessonLink id="api-design">The next lesson</LessonLink> is about promises of that kind.
+
+<Sources items={[
+  { title: 'On the Criteria To Be Used in Decomposing Systems into Modules', by: 'D. L. Parnas', year: 1972, url: 'https://dl.acm.org/doi/10.1145/361598.361623', note: 'One small program divided by steps and by decisions. The link in the text leads to a readable copy.' },
+  { title: 'Deconstructing the Monolith', by: 'Kirsten Westeinde, Shopify', year: 2019, url: 'https://shopify.engineering/deconstructing-monolith-designing-software-maximizes-developer-productivity', note: 'Why a very large program was regrouped by area of business and not split into services.' },
+  { title: 'Under Deconstruction: The State of Shopify’s Monolith', by: 'Philip Müller, Shopify', year: 2020, url: 'https://shopify.engineering/shopify-monolith', note: 'The follow-up, frank about what had not worked yet, and the two parts that were taken out.' },
+  { title: 'Goodbye Microservices', by: 'Alexandra Noonan, Segment', year: 2018, url: 'https://www.twilio.com/en-us/blog/developers/best-practices/goodbye-microservices/', note: 'From one service to more than 140 and back, with the losses in both directions. One company’s own account.' },
+  { title: 'Monolith First', by: 'Martin Fowler', year: 2015, url: 'https://martinfowler.com/bliki/MonolithFirst.html', note: 'The case for starting with one program, and the case against.' },
+  { title: 'How Do Committees Invent?', by: 'Melvin E. Conway', year: 1968, url: 'https://www.melconway.com/Home/Committees_Paper.html', note: 'The origin of Conway’s law.' },
+]} />

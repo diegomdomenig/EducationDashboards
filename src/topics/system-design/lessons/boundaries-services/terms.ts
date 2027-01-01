@@ -5,15 +5,15 @@ export default {
   },
   "module": {
     "term": "Module",
-    "def": "A part of a program with a stated interface that hides how it works and owns its own data."
+    "def": "A part of a program that states what others may ask of it, hides how it works and owns its own data."
   },
   "information-hiding": {
     "term": "Information hiding",
-    "def": "Giving each decision that may change to one module, so that the others do not depend on it."
+    "def": "Giving each decision that is likely to change to one part of a program, so that the other parts do not depend on it."
   },
   "modular-monolith": {
     "term": "Modular monolith",
-    "def": "One program, released as a unit, divided inside into modules with enforced boundaries."
+    "def": "One program, released as a unit and divided inside into modules whose boundaries are enforced."
   },
   "microservices": {
     "term": "Microservices",
