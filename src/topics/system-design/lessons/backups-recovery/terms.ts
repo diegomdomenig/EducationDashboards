@@ -8,11 +8,11 @@ export default {
     "def": "Restoring a snapshot and replaying the saved log up to a chosen moment."
   },
   "rpo": {
-    "term": "Recovery point",
-    "def": "The most recent data you accept losing, measured as time."
+    "term": "Recovery point objective (RPO)",
+    "def": "How much recent data you accept losing, measured as time: a day, an hour, a minute."
   },
   "rto": {
-    "term": "Recovery time",
+    "term": "Recovery time objective (RTO)",
     "def": "How long you accept being without the data or the service."
   },
   "soft-delete": {

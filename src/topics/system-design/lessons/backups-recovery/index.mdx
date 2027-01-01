@@ -1,0 +1,190 @@
+import { ReturnTo } from './figures/ReturnTo'
+import { CopyTime } from './figures/CopyTime'
+import { FourBadDays } from './figures/FourBadDays'
+import { SixAndEighteen } from './figures/SixAndEighteen'
+
+At 14:31 a concert organizer writes to Balcony: where are this week's orders? Her list is almost empty. So is everybody's. The orders table holds 3,300 orders, all made in the last 24 minutes.
+
+At 14:07 a clean-up script, written for a test system, ran against the real one. It deleted every order, and the tickets with them. The leader wrote the deletion to its log, and both followers carried it out within a second. The table is still there, so new purchases go on succeeding, and no alarm has rung. Every machine is healthy and all three copies agree. About 140 million orders are missing from each of them. (Balcony's numbers are illustrative.)
+
+Whether they come back in two hours, in days or never was settled before 14:07. This lesson is about what settles it.
+
+## A replica copies the mistake
+
+To the database, this deletion was a valid write. Nothing in it says that nobody wanted it. A follower's job is to repeat every valid write exactly, so the better replication works, the sooner the mistake is everywhere.
+
+<Check q="The followers run one second behind the leader, and the deletion is noticed after 24 minutes. Can a follower help?">
+
+No. It applied the deletion 23 minutes and 59 seconds ago. A lag of a second would only help somebody who noticed within that second and stopped the follower in time.
+
+</Check>
+
+Having more replicas does not change this. In February 2011 some Gmail users, 0.02% of them, opened their accounts and found them empty. Google kept several copies of every mailbox in several data centres. A software update contained a bug that [deleted mail from more than one copy](https://gmail.googleblog.com/2011/02/gmail-back-soon-for-everyone.html). The mail came back from tape. The tapes were offline, so the bug could not reach them.
+
+This is the common case. Google's engineers looked at [19 occasions when they had to recover data](https://sre.google/sre-book/data-integrity/). What users most often saw was data deleted, or links between records broken, by a bug in software. The same chapter says it in one line: "replication and redundancy are not recoverability."
+
+The three copies differ in place. What is needed now is a copy that differs in time.
+
+## A copy from another time
+
+A copy of data from an earlier time, kept where a mistake in the live system cannot change it, is a <Term id="backup">backup</Term>. The simplest kind is a snapshot of the whole database, taken every night at 03:00 and stored elsewhere.
+
+Restoring it gives the orders as they were at 03:00. Everything since then is missing: 46,000 orders on this day, among them Ana's, who bought a ticket at 14:03. A snapshot returns only to its own moment.
+
+The rest is in the write-ahead log. The database writes every change there, in order, before it touches the tables (<LessonLink id="storage-engines" />). It normally throws old pieces of this log away. Suppose each piece is first copied to other storage. Then Balcony can restore the snapshot of 03:00, replay the log from there, and stop at the last entry before the deletion. The result is the database as it stood at the end of 14:06:59, with Ana's order in it. This is <Term id="point-in-time-recovery">point-in-time recovery</Term>. In PostgreSQL's words, the database can be restored to its state ["at any time since your base backup was taken"](https://www.postgresql.org/docs/current/continuous-archiving.html).
+
+The same log has now done three jobs. It repaired the tables after a crash, it kept the followers up to date, and it makes the past available.
+
+The snapshot has to be a copy of the database's files. Some backup tools write out an export of the rows instead, and the log [cannot be replayed onto that](https://www.postgresql.org/docs/current/continuous-archiving.html).
+
+The two parts fail in different ways. If one nightly snapshot is missing, start from an older one and replay for longer. If one piece of the log is missing, the replay has to stop there, because later changes build on earlier ones.
+
+### Life went on for 24 minutes
+
+Ben bought a ticket at 14:15. His order is in the live system and not in the restored copy. Ana's is in the restored copy and not in the live system. Neither copy is complete.
+
+Balcony can put the restored copy in place of the live database. Then Ben's order is gone, with all the other 3,300 or so made since 14:07. Or it can restore the copy on a separate machine, beside the live one, and move the missing rows across. That keeps both, and it is the usual choice when one part of the data is damaged and the rest has moved on.
+
+It takes longer and needs care, because the live system has gone on changing. Suppose a buyer wanted her money back at 14:20 for a ticket bought that morning. Her order could not be found, so the refund was made directly at the payment provider. The restored copy says that the order is paid, and the provider says that it was refunded. Somebody has to decide which one wins before the row is moved.
+
+Drag the line in the figure to the moment you want to return to. It opens at 14:10. The replay then runs past 14:07 and carries out the deletion again, so the old orders are missing from the restored copy too.
+
+<ReturnTo />
+
+### The outside world does not go back
+
+If Balcony replaces everything, the database forgets Ben. His card is still charged, and he still has the email with his ticket. The search index and the reports have counted a sale that the orders table knows nothing about. Worst, his seat was marked as sold at 14:15, so in the restored copy it is free and can be sold again.
+
+So after any restore that loses orders, sales have to stay closed until the gap is filled. Balcony compares its orders with the payment provider's list of charges (<LessonLink id="idempotency" />) and with its own event log (<LessonLink id="event-logs" />). Each charge without an order is either put back or refunded. Then sales reopen.
+
+Even a good recovery needs this comparison. If a disk was lost along with the data, the last piece of the log may not have been saved yet.
+
+### A slow mistake has no good moment
+
+Deleting everything at once leaves a clear line between before and after. Suppose that a new version of a program had instead written wrong prices into some orders from 08:00 to 14:00. Returning to 07:59 would remove the wrong prices together with 37,000 real orders. At every later moment, right and wrong rows are mixed.
+
+A restored copy still helps here, as something to compare with. Finding which rows are wrong and correcting them is work on the data itself, and takes far longer than copying it. Kept history makes it easier: if each change of price was added as a new record and not written over the old one (<LessonLink id="data-models" />), the right value is still there to be found. Google's study calls this the hardest kind, slow damage that is discovered weeks or months after the bug was released.
+
+## How much loss, and how much waiting
+
+Two questions have been mixed together so far. How much recent data is gone for good? And how long until the service works again? They have separate answers and are paid for separately.
+
+**Loss** is measured backwards from the failure, to the latest state that can be restored. The most that a business accepts is its <Term id="rpo">recovery point objective</Term>, or RPO. With a nightly snapshot alone, the worst case is a whole day, 200,000 orders. If the log is saved as well, it is the part not yet saved. PostgreSQL saves a piece of the log when the piece is full, and can be told to do so [every minute or so](https://www.postgresql.org/docs/current/continuous-archiving.html). The worst case is then a minute, about 700 orders at Balcony's peak.
+
+**Waiting** is measured forwards, from the failure to a working service. The most that a business accepts is its <Term id="rto">recovery time objective</Term>, or RTO. Here the size of the data matters. Balcony's 140 million orders, 700 days at about 1 GB a day, make a database of 700 GB.
+
+- Copying it back at 200 MB a second takes 58 minutes. (<LessonLink id="sharding" /> assumed 1 GB a second between running machines. Backups usually sit on cheaper, slower storage.)
+- The snapshot is from 03:00, so 11 hours of log have to be replayed. If that goes ten times as fast as the log was written, it takes another 67 minutes.
+
+That makes two hours and five minutes, before anybody has checked the result or moved a single row. A snapshot every six hours would limit the replay to 36 minutes. It would do nothing about the 58.
+
+So once the log is saved, the two are bought separately. Saving it more often reduces the loss. More frequent snapshots, faster storage or less data shorten the wait. (Without a saved log, a more recent snapshot does both.) A system can be good at one and bad at the other. Neither number is for engineers to choose alone. Somebody has to say what an hour without sales costs, and what it costs to lose a minute of orders (<LessonLink id="requirements" />).
+
+Now the same sum for Balcony's other large store, the stream of seat-map activity. A year of it is 270 TB, divided into 100 shards of 2.7 TB each (<LessonLink id="sharding" />).
+
+<CopyTime />
+
+One shard after another, at 200 MB a second, the copying takes almost 16 days. If the business depended on this data, such a backup would be close to useless, although it was complete and correct. Restored side by side, each shard needs under four hours, and so do all hundred. But the backup storage and the network then have to deliver 20 GB a second in total. Whether they can is something to find out before the disaster.
+
+So the wait depends less on the total size than on how much each machine has to take back, and on how many can be filled at once. The orders sit in one database, and dividing the work does not come as easily there.
+
+Balcony does not pay for such speed. It uses the activity for live demand and for spotting bots, so losing some of it is acceptable. After a disaster the last few days would be restored first, and the rest later or never.
+
+The cache, the search index and the reports need no backup at all. They are built from the orders and the event log and can be built again. That also takes time, and the time should be known.
+
+## Out of reach of the same mistake
+
+A backup protects only against what cannot touch it.
+
+Code Spaces was a company that stored programmers' source code. In June 2014 somebody got into the control panel of its Amazon account and demanded money. When the company began to change its passwords, the intruder used extra logins prepared earlier and started deleting. Twelve hours after it began, ["most of our data, backups, machine configurations and offsite backups"](https://web.archive.org/web/20140618120000/http://www.codespaces.com/) had been partly or completely deleted. The same notice announced that the company was closing. It had backups, some of them in another location. One login could reach them all.
+
+It does not take an attacker. In April 2026 a coding agent was working for a customer of Railway, a company that hosts other people's programs and databases. Railway [tells what happened](https://blog.railway.com/p/your-ai-wants-to-nuke-your-database). The agent found a key stored on the user's machine and used it to delete the disk that held the customer's production database. The same call also reached the disk's backups, which no longer appeared on the customer's page. Railway keeps a further set of copies elsewhere for its own disasters, and it recovered all the data.
+
+On Railway's web page, a deleted disk could be brought back for 48 hours. The agent had used the programming interface, which deleted at once. Railway has since given the interface the same 48 hours, for backups too.
+
+Two protections follow from these cases.
+
+**Keep one copy under another account.** The live system gets permission to add backups there, and none to change or remove them. Whoever takes over the live system, or runs the wrong script in it, then finds nothing to delete. How such permissions are drawn is the subject of <LessonLink id="login-permissions" /> and <LessonLink id="security" />.
+
+**Make deletion slow.** The item is marked as deleted and hidden, and it is erased only after a waiting period. This is <Term id="soft-delete">delayed deletion</Term>, or soft delete. Undoing it takes minutes at most and loses nothing, and there is nothing to copy back. Google's chapter gives 15, 30, 45 or 60 days as common periods, and reports that most such problems are noticed within 60.
+
+Delayed deletion works only at the level where it is built in. Railway's 48 hours apply to whole disks. They would not have helped Balcony, whose script removed rows from a table on a disk that stayed where it was. To cover that, the program would have to mark orders as deleted, and a script that goes straight to the database could ignore the mark.
+
+Both protections cost storage for things that nobody wants. They also get in the way of a promise. When a buyer asks for her personal data to be erased, it stays in the hidden rows and the old backups for a while. So these need an end date as well, and the buyer should be told what it is.
+
+The figure puts the protections against four bad days. It opens with the followers alone.
+
+<FourBadDays />
+
+A follower is the only protection that answers a dead disk within minutes, and it does nothing on the other three days. That is why Balcony needs both replicas and backups. Nothing in the figure repairs the wrong prices by itself.
+
+## Four safeguards and one lucky copy
+
+On paper, the company in the next case had nearly everything. GitLab.com hosts source code. On the night of 31 January 2017 its follower had fallen too far behind the leader and had to be rebuilt: empty its data directory, then copy everything from the leader again. The directory was emptied, but the copying would not start. At about 23:30 UTC an engineer, suspecting leftover files, went to empty it a second time. The command ran on the leader, the live database. It was stopped after a second or two, and about 300 GB were gone.
+
+<Check q="The live database is gone, and the follower had been emptied for the rebuild. The company makes a backup every 24 hours. What would you want to know before feeling safe?">
+
+Whether anybody has recently restored one. That the backup is scheduled says only that a program was told to run.
+
+</Check>
+
+GitLab then reached for its safeguards, [one after another](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/).
+
+<SixAndEighteen />
+
+The best copy was there by accident. An engineer had wanted fresh data for an experiment in the test system and had taken a snapshot by hand at 17:20. Changes made in the six hours after that were lost: by GitLab's estimate, at least 5,000 projects, 5,000 comments and about 700 new accounts.
+
+GitLab [did not save its log](https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/) elsewhere. With a saved log, the 17:20 copy could probably have been replayed to shortly before 23:30, and those six hours kept. The missing log also explains the rebuild. The leader had already thrown away pieces that the follower still needed, so the follower could not catch up by itself.
+
+Having a copy did not end the night. It sat on the test system's cheap disks, which were limited to about 60 megabits a second, and copying it back took around 18 hours. (Choose that speed in the earlier figure to see what it would mean for Balcony.)
+
+The company had written down a way to make backups, and did not know that the daily one was empty. The report asks why the backup had not been tested regularly, and answers that nobody was responsible for it.
+
+### Restore before you have to
+
+"No one really wants to make backups; what people really want are restores." Google's chapter quotes this as a common saying, and it leads to three habits.
+
+- **Restore regularly** to a separate machine. Compare the result with the live data, and time the whole procedure. Only this shows that the copy is complete, that somebody can find it, and how long the wait will be.
+- **Raise an alarm when a good backup is missing**, and do not rely on messages about failures. GitLab's backup program did report its failure, by email, and the receiving server rejected the emails. A job that never starts sends nothing at all.
+- **Watch one number:** the age of the last backup that was restored successfully.
+
+Practice also shows what a restore will meet. In March 2012 Google Music discovered that a faulty clean-up program, first run about a month before, had [removed about 600,000 audio tracks](https://sre.google/sre-book/data-integrity/) of 21,000 users. A few weeks earlier, in its yearly disaster exercise, the company had tried a new tool for finding files on tape, and the team used it now. Even so, the recovery took longer than the two days they had estimated, partly because the first delivery left out 1,862 of the 5,337 tapes. And about 161,000 tracks were on no tape at all, because they had been deleted before they were backed up.
+
+## Reading a company's account of its own failure
+
+Most of what is publicly known about failures like these was written by the companies that failed. That shapes what the accounts contain.
+
+They are strong on sequence and mechanism, because the authors had the logs. They are weaker on what was known beforehand, on the harm to customers, and on causes that embarrass. GitLab's account is unusually open: it lists the safeguards that did not work and names the lack of an owner. Railway's answers a public complaint and gives only the company's side. It does not say how long the recovery took, and a good part of it presents the company's own products.
+
+It helps to look for decisions behind the events. In GitLab's account, the copy made by hand at 17:20 reads as luck. That so much depended on luck goes back to something earlier: nobody had been made responsible for testing the backups. Here the report says so itself. Where a report leaves out a cause, leave the gap open and do not fill it with a likely story.
+
+<Note kind="key" title="three questions for such a report">
+
+- Which of these facts could an outsider check?
+- What is described as bad luck that was somebody's decision earlier?
+- Which promised change could be seen from outside a year later?
+
+</Note>
+
+## What was decided before 14:07
+
+Return to Balcony at 14:31. If all it has is replicas, no copy of the orders is left. The event log keeps a few days and the provider has the charges, so some orders can be pieced together and most of the 140 million cannot. With last night's snapshot, 46,000 orders are missing and the rest are back in about an hour. With the snapshot and the saved log, every order can return in a little over two hours, plus the time to check and merge.
+
+If the copy sits on storage as slow as GitLab's, two hours become more than a day. If one login can delete the database, the snapshot and the log together, a stolen password can make the loss permanent. And if nobody has tried a restore, Balcony does not know which of these cases it is in.
+
+<Note kind="key">
+
+Replicas protect against losing a machine. Backups protect against a mistake, because they hold the data as it was before. The saved log decides how much is lost, and the amount each machine has to copy and replay decides how long it takes. A backup counts once it is out of reach of the same mistake and a restore from it has been timed.
+
+</Note>
+
+More protection is always for sale: a second region, a snapshot every hour, a rehearsal every week. Each makes a loss smaller or a wait shorter, and each costs something every month. How much is enough, and how would Balcony find out whether its users are getting it? <LessonLink id="reliability-targets">The next lesson</LessonLink> puts a number on it.
+
+<Sources items={[
+  { title: 'Postmortem of database outage of January 31', by: 'GitLab', year: 2017, url: 'https://about.gitlab.com/blog/postmortem-of-database-outage-of-january-31/', note: 'The safeguards in the order they were tried. The section of repeated "why" questions is worth reading in full.' },
+  { title: 'Data Integrity: What You Read Is What You Wrote', by: 'Google SRE book', year: 2016, url: 'https://sre.google/sre-book/data-integrity/', note: 'The 19 recoveries, delayed deletion and its periods, and the full Google Music story.' },
+  { title: 'Gmail back soon for everyone', by: 'Ben Treynor, Google', year: 2011, url: 'https://gmail.googleblog.com/2011/02/gmail-back-soon-for-everyone.html', note: 'A bug that reached several copies, and the tapes it could not reach.' },
+  { title: 'Code Spaces: Is Down!', by: 'Code Spaces, archived by the Wayback Machine', year: 2014, url: 'https://web.archive.org/web/20140618120000/http://www.codespaces.com/', note: 'The company’s last notice to its customers.' },
+  { title: 'Your AI wants to nuke your database', by: 'Mahmoud Abdelwahab, Railway', year: 2026, url: 'https://blog.railway.com/p/your-ai-wants-to-nuke-your-database', note: 'The platform’s own account of the deleted disk and of what it changed.' },
+  { title: 'Continuous Archiving and Point-in-Time Recovery', by: 'PostgreSQL 19 documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/continuous-archiving.html', note: 'How a snapshot and the saved log work together in one database.' },
+]} />
