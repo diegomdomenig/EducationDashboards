@@ -5,7 +5,7 @@ export default {
   },
   "expand-contract": {
     "term": "Expand, migrate, contract",
-    "def": "Adding the new form beside the old, moving users over step by step, then removing the old."
+    "def": "Adding the new form beside the old, moving everything that uses it over step by step, then removing the old."
   },
   "backfill": {
     "term": "Backfill",

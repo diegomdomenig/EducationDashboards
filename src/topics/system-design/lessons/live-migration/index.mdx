@@ -1,0 +1,218 @@
+import { MovableWall } from './figures/MovableWall'
+import { FivePlans } from './figures/FivePlans'
+import { RareFault } from './figures/RareFault'
+import { OnePercent } from './figures/OnePercent'
+import { WayBack } from './figures/WayBack'
+
+The first version of the plan has two lines. Copy the orders into a new database. Then point the program at it.
+
+Balcony has about 140 million orders. With their seats and tickets they fill 700 GB, and copying that at 200 MB a second takes 58 minutes. People go on buying tickets meanwhile, about 140 orders a minute. When the copy is finished, more than 8,000 orders are already missing from it.
+
+Balcony could close the shop for an hour. That would use up more than the 43 minutes of failure that a promise of 99.9% allows in a month (<LessonLink id="requirements" />), for a move that no buyer will ever notice. So the copying has to happen while tickets are sold, and the two-line plan says nothing about how. This lesson fills in the missing lines. (Balcony's numbers are illustrative, as always.)
+
+## Why move at all
+
+Inside the main program the orders already have an owner, the module "Seats and orders" (<LessonLink id="boundaries-services" />). But a line between modules does not divide the database underneath, and three things still cross it.
+
+- **Restoring.** When a script deleted the orders at 14:07 (<LessonLink id="backups-recovery" />), putting the whole database back to 14:06 would also have rewound everyone else's work: new events, changed passwords, seating plans.
+- **Load.** A heavy query over events uses the same processor and disks as a ticket sale.
+- **Upgrades.** A new version of the database software interrupts everybody at once.
+
+So Balcony wants the purchase to have a database that can be restored, loaded and upgraded by itself. The main program stays one program. It will talk to two databases.
+
+## Every state in between has to work
+
+In a system that keeps running, there is hardly ever one moment at which everything switches. <LessonLink id="safe-releases" /> showed it for programs: during a release, old and new run side by side for hours. With data the overlap is longer, because copying takes hours or days, and checking the copy takes weeks.
+
+A <Term id="live-migration">live migration</Term> accepts this and plans the time in between. It is a chain of states. Each one is a working system that could stay as it is for a while, and each step to the next is small. <LessonLink id="workflows" /> treated "halfway" as a state with a name and a way out. Here a whole system is left halfway on purpose, for weeks.
+
+The chain has three parts, often called <Term id="expand-contract">expand, migrate, contract</Term>. Add the new beside the old. Move everything that uses the old across, a little at a time. Then remove the old. <LessonLink id="api-design" /> did the first part when it put a new field beside an old one.
+
+Even renaming a column is such a move. Add a column with the new name, write to both, fill in the old rows, read from the new one, stop writing the old one, and delete it. Six small steps replace one, and after each of them the site works.
+
+For the orders the same steps are harder, because the new column is in another database. The first question is what has to go there.
+
+## Move a promise, with every table it needs
+
+Suppose only the `orders` table moves. Selling 14C means marking the seat sold and writing the order, and a transaction made the two inseparable (<LessonLink id="transactions" />). They would now lie in two databases, and no ordinary transaction covers both. A crash between the two writes leaves a sold seat without an order. Two-phase commit could span them, but it would tie the two databases together again (<LessonLink id="boundaries-services" />).
+
+So the unit that moves is the purchase transaction, with everything it touches. For Balcony that means the orders and tickets, the seats, the holds, the <Term id="idempotency-key">idempotency keys</Term>, the <Term id="outbox">outbox</Term> and the saved state of purchases in progress.
+
+One promise is easy to forget, because none of these tables keeps it. A buyer may have at most four tickets for a show, and the purchase keeps to this by first locking the buyer's own row (<LessonLink id="concurrency" />). That row belongs to the buyer's account. The accounts serve logins all over the site, and they stay behind. A lock in one database does nothing for a transaction in the other. So the new database gets a small table of its own, with one row for each buyer and show, and the purchase will lock that row.
+
+In the figure, the wall between the databases runs down the middle. Tap a table to put it on the other side. At first only the orders have moved, and every promise that ties another table to them is broken.
+
+<MovableWall />
+
+With the whole purchase moved, all six promises hold. There is still a price. "My tickets" used to be one query that joined orders to events. Now the program asks one database for the orders and the other for the events they name. If it does so one order at a time, 20 orders cost 20 extra queries. Asked for in one batch, they cost one (<LessonLink id="indexes" />).
+
+Two protections are lost as well. The database used to refuse an order for an event that does not exist, and now the program has to check. And if one of the two databases is ever restored to an earlier moment, they may disagree and have to be compared.
+
+One preparation comes before any data is copied. Every read and write of these tables must go through the module that owns them. If a forgotten report still queries `orders` directly, it will go on reading the old table after the move, and nobody will be told. Only when there is a single way in is there a single place to switch.
+
+## Follow first, copy second
+
+The new database needs two things: the history, and every change made while the history is being copied. Copying existing rows while new changes already flow in is called a <Term id="backfill">backfill</Term>. The history is read from a <Term id="snapshot">snapshot</Term>, the tables exactly as they stood at one moment. Which should start first?
+
+<Check q="The snapshot is taken at 14:00. At 15:10 Balcony starts to pass new changes on to the new database. What is missing there?">
+
+Everything that was created or changed between 14:00 and 15:10. At Balcony's average rate that is about 9,700 new orders, plus every refund and every released hold from those 70 minutes.
+
+</Check>
+
+**So passing on the changes must start first,** no later than the moment of the snapshot. From then on, each change in the old database is also sent to the new one. We call this *following*. What is sent is the whole row as it now stands, so it can be stored even if the copier has not brought that row yet. Whatever happens during the copy arrives this way, and the copier brings the rest.
+
+It also means that the copy may take its time. The 58 minutes from the opening are a lower limit. A copier that reads from the database in which tickets are being sold is slowed down on purpose, so that buyers do not notice it, and it can need days. The order of the steps works whatever the duration. The example below uses one hour.
+
+Now the two streams can collide. Order 3 was paid before 14:00. At 14:20 it is refunded, and the refund reaches the new database at once. At 14:30 the copier arrives at order 3. It is working from the snapshot of 14:00, and there the order is "paid". It writes "paid" over "refunded", and no error is raised.
+
+**So the copier must not replace anything newer.** Each row carries a version number that goes up with every change. The copier comes with version 1, finds version 2 already there, and leaves it alone. This is the reasoning of <Term id="fencing">fencing</Term> from <LessonLink id="failover" />: the place that stores the data compares the numbers and refuses the older one.
+
+One case still gets through. The organizer of a show had held seat 14C for a guest. At 14:25 the guest cancels and the hold is released, which deletes its row. At 15:05 the copier comes to that hold. The new database has no row for it, so there is no newer version to find, and the copier writes the hold back. An ordinary buyer's hold would at least run out after ten minutes. This one has no end, so 14C can never be sold.
+
+**So a deletion has to leave a trace.** Instead of removing the row, following writes a marker in the new database: "deleted, version 2". The copier finds the marker and leaves it alone. The markers can be cleared away once the copy has ended.
+
+One mistake is left, and it concerns the switch. Until the copier has finished, some old orders are not in the new database yet. A program that switches too early cannot find them. **So the switch has to wait until the copy has ended.**
+
+The figure replays the same afternoon under five plans. Plan A starts following only after the copy. Each later plan corrects the mistake of the one before it. Plan D keeps the first three rules and switches at 14:35, while the copier is still working. Plan E follows all four rules.
+
+<FivePlans />
+
+Plans A, B and C raise no error at any point. Their damage is done long before the switch, which is the step that everybody watches.
+
+Discord met deletion markers from another side. In 2022 it moved trillions of chat messages from one database to another, at up to [3.2 million messages a second](https://discord.com/blog/how-discord-stores-trillions-of-messages). After several days the copier stopped at 99.9999%. The last stretches of the old database were full of markers for deleted messages that had never been cleared away, and reading through them took so long that the copier gave up each time. Clearing them took seconds, and the copy was complete.
+
+### How the changes should travel
+
+The program could write each change to both databases itself. If it crashes between the two writes, they differ from then on, and nothing notices. This is the <Term id="dual-write">two-writes problem</Term> from <LessonLink id="event-logs" />, and the remedy is the same. Commit once, in the old database. Then pass the change on from that database's log, where it cannot be forgotten. The new database becomes a copy that runs a moment behind.
+
+<Deeper title="When writing to both is good enough">
+
+Stripe moved hundreds of millions of subscriptions within its database by [writing each new one to both the old and the new table](https://stripe.com/blog/online-migrations), then filling in the rest. It calls this a common pattern. The approach needs no machinery for reading the log.
+
+It is acceptable when a failed second write can safely be repeated, and when a complete comparison of the two sides runs anyway. Differences are then expected, and finding and repairing them is part of the daily routine.
+
+Stripe's post adds a practical detail. The costly part of a backfill was finding the rows to be copied, so Stripe searched an offline snapshot and spared the live database that work.
+
+</Deeper>
+
+## Compare before you trust
+
+All rows are now in the new database, and changes follow within moments. Are they right? The copy has passed through new code, since the new tables have a slightly different shape and every row is translated on its way. The only convincing test is to ask both databases the same questions and compare the answers.
+
+This is a <Term id="shadow-read">shadow read</Term>. The program answers the visitor from the old database as before. In the background it puts the same question to the new one and reports any difference. Visitors notice nothing, and the questions are real ones, including those that no tester would think of. Stripe compared its two tables in this way and alerted an engineer at each mismatch. Discord sent [a small percentage of its reads](https://discord.com/blog/how-discord-stores-trillions-of-messages) to both databases. Figma, when it divided its tables, could [send all of its live reads](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/) through the new path and compared speed as well as answers.
+
+Because changes arrive a moment late, a difference that is gone a few seconds later is only lag. One that stays is a fault.
+
+A fault that touches many rows shows itself within minutes. A rare one can hide. Suppose the translation goes wrong for one order in 100,000, those with an unusual mix of discount and tax. That makes 2 wrong orders a day and 60 in a month. Balcony compares 1% of reads, and an order is read about five times. The chance that at least one of those five reads is compared is $1 - 0.99^5$, or 4.9%.
+
+After a month Balcony has very probably found a wrong order: the chance of at least one is 95%. But of the 60 it has found about three. A sample is good at telling you *that* something is wrong. To learn how much, a job has to walk through every row and compare it.
+
+The figure shows one such month. Each circle is one of the 60 wrong orders.
+
+<RareFault />
+
+With "check every row nightly" no wrong order is left, because each night they are found and repaired. But two new ones appear the next day. A repair job can run for months over a fault that nobody has understood, and its report says "2 repaired, 0 remaining". So when a comparison finds something, look for the cause before you go on.
+
+## Each decision in one place
+
+Reading can now move. Pages that only show orders are sent to the new database step by step, 1% of them, then 10%, then all, and can be sent back at once. It is an ordinary staged release (<LessonLink id="safe-releases" />). Such a page may be a moment behind, as with any replica.
+
+Selling looks like the next thing to move in the same way.
+
+<Check q="Why not let 1% of buyers purchase through the new database, and raise the share each day?">
+
+Ana may be in the 1% and Ben not. Each database sees 14C free and sells it. Neither learns of the other's sale until both are done.
+
+</Check>
+
+Showing a seat can tolerate a copy that is a moment late. Selling it cannot, because the sale reads the seat and decides on what it finds. With two databases deciding about one seat, Balcony would have built the two leaders of <LessonLink id="failover" /> on purpose.
+
+So the move needs a unit within which every promise holds. For Balcony that is one show. Its seats, holds and orders, and the limit of four tickets per buyer, never involve another show. All purchases for show 812 are decided in one database, whoever the buyer is.
+
+<OnePercent />
+
+Both sides of the figure move 1%. What matters is whether the group that moves can contain a whole decision. This depends on the product. If Balcony let people buy several shows in one basket, a single purchase could involve a show that has moved and one that has not, and this way of dividing the work would fail.
+
+### The switch for one show
+
+The step at which the new system takes over from the old as the one that decides is the <Term id="cutover">cutover</Term>. For one show it goes like this.
+
+1. Mark the show as moved, in the old database. From now on the old database refuses every change to this show: purchases, refunds, releases of holds. Transactions that are already open, which last milliseconds, are allowed to finish.
+2. Wait until the last of its changes has reached the new database, and compare the show's rows once more.
+3. Start passing changes back from the new database to the old one. The next section explains why.
+4. Let the new database sell.
+
+For a few seconds nobody can buy a ticket for this one show. Then sales go on, and all others never stopped.
+
+The mark has to be in the old database. If the servers were only told "show 812 has moved", one of them might get the news late and sell a seat in the old database after the new one had begun. This is fencing again: the refusal comes from the place where the data is.
+
+Reading the mark is not enough, though. A purchase could read "not moved", the mark could be set a moment later, and the purchase could still commit after the new database has begun to sell. This is the gap between checking and writing from <LessonLink id="concurrency" />, and a <Term id="lock">lock</Term> closes it. Every transaction that changes a show first takes a *shared* lock on the show's row. Many transactions can hold such a lock at the same time, but the mark cannot be set while any of them does ([PostgreSQL's manual](https://www.postgresql.org/docs/current/applevel-consistency.html) asks for a lock like this whenever a row that was read must still be valid at the write). So setting the mark waits for all changes that saw "not moved". Once it is set, nothing more for this show can commit in the old database, and step 2 knows which change is the last.
+
+A whole purchase takes longer than one transaction, and some will be between two steps at the switch. They move with their show. Ana may be waiting for her bank at that moment. Her hold, the state of her purchase and its idempotency key are in the new database when the answer comes, so the purchase continues there. If her browser repeats the request, it finds the same key and does not start a second purchase.
+
+Background programs need the same rule as buyers. The outbox and the saved purchases are lists of work, and each list now exists in both databases. A program that announces orders or ends old holds may act only on shows that its own database decides. Otherwise the work is done twice. Announcements keep their ids across the move, so if one is sent twice around the switch, its readers recognize it (<LessonLink id="idempotency" />).
+
+Begin with a small, quiet show. Then move 1% of shows, then more, and keep well away from the day of a big on-sale.
+
+Figma separated the change in its software from the move of its data. When it first divided a table over several machines, the software began to behave as if the table were already divided, while all the data was still on one machine. That was released by percentage and could be taken back [within seconds](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/). When the data itself moved, in September 2023, the new paths had long been in use, and the switch cost ten seconds of partial availability. Figma kept a way back even after that.
+
+## The last way back
+
+After its switch, show 812 sells in the new database. Suppose that a week later the new database turns out to be too slow under load. Can Balcony go back?
+
+The old database is still there, with all its tables. It is also a week old. Returning to it would lose every sale since the switch, unless somebody had kept it up to date.
+
+So the direction of following is reversed. For each show that has moved, the new database decides and passes its changes back to the old one. For some weeks, changes flow one way for some shows and the other way for the rest. Each database passes on only what it has decided itself, never what it has received, or a change would circle between the two for ever. Stripe reversed its order of writing in the same way: first to the new table, [then to the old one as an archive](https://stripe.com/blog/online-migrations).
+
+The figure continues the afternoon of plan E. After the switch two orders are bought and one is refunded, and at 16:00 Balcony goes back.
+
+<WayBack />
+
+Two details decide whether this way back can be used. During these weeks both databases create orders. If each counted on from the same last number, they would give one number to two different orders, and a copied row would collide with an order that has nothing to do with it. So before the first show moves, the numbers are divided, for example even ones for the old database and odd ones for the new. And the backward copy passes through translation code too, so it deserves the same distrust as the first one. The comparison goes on after the switch, with the roles exchanged.
+
+One day the backward copy has to stop, or Balcony will run two databases for ever. That is the <Term id="point-of-no-return">point of no return</Term>. Nothing visible happens at that moment. The old tables are still there, and deleting them comes later. But an hour afterwards more than 8,000 orders exist only in the new database, and going back means losing them or migrating again in the other direction.
+
+It should therefore come as late as is reasonable. A good rule is to wait for one full round of the slowest process that uses the data. At Balcony that is the monthly payout to organizers. If the new tables get a sum wrong, it may be the first to show it.
+
+### Finish
+
+Then the rest is removed: the backward copy, the comparisons, the switches in the code, and finally the old tables, after a backup that has been restored once as a test.
+
+This last part is the easiest to put off, since everything works and nobody is waiting for it. But a migration that stops at 95% leaves two databases to run, secure and upgrade. Every new engineer has to learn which of them to believe. Danilo Sato, who described the three phases, warns that without the last one [you may end up worse off than when you started](https://martinfowler.com/bliki/ParallelChange.html). Give the last step a date and an owner before you take the first.
+
+## When to do something simpler
+
+Figma needed [about nine months](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/) to divide its first table. Before taking on work of this kind, look at the other choices.
+
+**Pause.** A table of 2 GB copies in 10 seconds at the speed assumed in the opening. If the users can wait, a planned minute at night is safer than weeks with two databases, because there is so much less to get wrong.
+
+**Copy faster.** The speed of the copy can change the plan. Discord's first tool would have needed [three months](https://discord.com/blog/how-discord-stores-trillions-of-messages), so the team planned to use the new database for new messages from a certain date and bring the history in behind them. Then it wrote a faster copier, estimated at nine days, and dropped that plan. It copied everything first and then switched all messages in one step. The service kept running, and the long state in between was no longer needed.
+
+**Leave it alone.** An old part that works and troubles nobody can stay. "It is old" is no reason to take on this risk. Balcony's shared database fails the second condition, because other teams' queries, upgrades and restores keep reaching ticket sales.
+
+**Rewrite everything,** and switch on the day the new system is ready. This one usually looks simpler than it is, because the old system does not stand still. Say it has 100 features, and a new team rebuilds 10 a month. If nothing is added to the old system meanwhile, they are done after 10 months. If it gains 4 a month, the gap closes by only 6, and it takes 17 months. If it gains 8, it takes 50. During all that time, users get nothing from the new system.
+
+Martin Fowler writes that he and his colleagues have seen such plans fail ["most of the time"](https://martinfowler.com/bliki/StranglerFigApplication.html). That is experience, and not a measured rate. He prefers to replace one piece at a time. It means writing temporary code that lets old and new live together, like everything in this lesson. In return each piece brings its benefit as soon as it is finished, and the work can stop after any of them.
+
+The moves described in this lesson are successes, told by the teams that did them. Abandoned ones are seldom written up, so it is hard to say how common they are.
+
+<Note kind="key">
+
+Follow changes before copying history, and compare before trusting. Keep each decision in one place at a time. Keep the old side up to date until you are willing to lose the way back, and then finish.
+
+</Note>
+
+## What the purchase has gained
+
+The purchase now has its own database. If a script damages the orders again, they can be restored without touching anyone else's data. The partners who connected to the API in the last lesson noticed nothing, apart from a few seconds in which one show could not be sold.
+
+There are many such partners by now, and door staff, and agents that work for organizers. Each of them logs in correctly. So far Balcony has asked nothing more of them, and it will hand any order to anyone who names it. <LessonLink id="login-permissions">The next lesson</LessonLink> asks what each of them should be allowed to do.
+
+<Sources items={[
+  { title: 'Online migrations at scale', by: 'Jacqueline Xu, Stripe', year: 2017, url: 'https://stripe.com/blog/online-migrations', note: 'The four steps with diagrams and code: write both, move reads, move writes, remove the old data.' },
+  { title: 'How Figma’s databases team lived to tell the scale', by: 'Sammy Steele, Figma', year: 2024, url: 'https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/', note: 'Changing the behaviour first and moving the data afterwards, with a way back kept throughout.' },
+  { title: 'How Discord stores trillions of messages', by: 'Bo Ingram, Discord', year: 2023, url: 'https://discord.com/blog/how-discord-stores-trillions-of-messages', note: 'The fast copier, the plan it made unnecessary, and the last 0.0001%.' },
+  { title: 'Parallel change', by: 'Danilo Sato', year: 2014, url: 'https://martinfowler.com/bliki/ParallelChange.html', note: 'Expand, migrate, contract on one page, with the warning about stopping before the end.' },
+  { title: 'Strangler fig', by: 'Martin Fowler', year: 2024, url: 'https://martinfowler.com/bliki/StranglerFigApplication.html', note: 'The case for replacing a system piece by piece. The name comes from a vine that grows around a tree and in time takes its place.' },
+]} />
