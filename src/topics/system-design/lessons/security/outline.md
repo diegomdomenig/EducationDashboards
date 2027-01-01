@@ -107,7 +107,7 @@ The permission rules of the previous lesson are intact, and nobody asked them an
    | Search service | search index | destroy | change |
    | Search service | event log | read | read |
    | Search service | orders DB, main DB | destroy (needs open network) | none; with the old password left in: destroy (needs open network) |
-   | Release pipeline | main program | control | control |
+   | Release pipeline | main program, collector, search service | control | control |
    | Release pipeline | hosting account | control | none |
    | Engineer's laptop | hosting account, release pipeline | control | none (a second person approves) |
    | Support login | orders DB | change | read |
@@ -129,7 +129,7 @@ The permission rules of the previous lesson are intact, and nobody asked them an
    | Laptop | narrow rights, or all three | 0 | none (it can still propose code; say so on the figure) |
    | Library | none, or separated networks only | 10; 0/2/8 | all six |
    | Library | delayed deletes only | 9; 0/2/7 | all but "for good" |
-   | Library | narrow rights, or all three | 8; 1/7/0 | read buyers, refund money, change payout accounts, email every customer |
+   | Library | narrow rights, or all three | 9; 0/9/0 | read buyers, refund money, change payout accounts, email every customer |
    | Search service | none | 4; 1/0/3 | read buyers, change payout accounts, delete orders |
    | Search service | separated networks only | 2; 1/0/1 | none |
    | Search service | narrow rights, or all three | 2; 1/1/0 | none |
