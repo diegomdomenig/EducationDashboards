@@ -9,11 +9,11 @@ export default {
   },
   "passkey": {
     "term": "Passkey",
-    "def": "A login credential kept on a person's device that works only with the real site, so it cannot be typed into a false one."
+    "def": "A login key kept on a person's devices that works only for the site it was made for, so a false page cannot collect it."
   },
   "identity-provider": {
     "term": "Login provider",
-    "def": "A service that proves who a user is on behalf of other sites."
+    "def": "A service that establishes who a user is and tells other sites the result."
   },
   "object-permission": {
     "term": "Object-level permission",
@@ -30,5 +30,9 @@ export default {
   "revocation": {
     "term": "Revocation",
     "def": "Taking back access that has been granted, before it would have expired."
+  },
+  "confused-deputy": {
+    "term": "Confused deputy",
+    "def": "A program that uses its own wide rights to do something for a caller who has no right to it."
   }
 }

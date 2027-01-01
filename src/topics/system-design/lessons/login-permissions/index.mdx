@@ -1,0 +1,245 @@
+import { OrderByNumber } from './figures/OrderByNumber'
+import { IsThereAPath } from './figures/IsThereAPath'
+import { ForgottenFilter } from './figures/ForgottenFilter'
+import { StillInside } from './figures/StillInside'
+
+Within one second, three programs ask Balcony's API for order 1003. The first is the website of Harbour Hall, a partner venue. The second is the phone of Dev, who scans tickets at Harbour Hall's door. The third is an agent that handles refunds for Blue Door, a company that puts on folk concerts.
+
+All three have logged in properly, and none of them has any business with order 1003. It is Ben's, for Friday's show at Varley Hall: another hall, and a show by another organizer. Balcony sends each of them the whole order, with Ben's name, email address and phone number.
+
+No password was stolen. Balcony made sure that each caller was who it claimed to be, and asked nothing further. What should it have asked, where would the answer come from, and how long does an answer stay true? (Balcony and its people are illustrative, as always. Facts about real systems were last checked on 31 December 2026.)
+
+## A login answers a different question
+
+Establishing who is making a request is <Term id="authentication">authentication</Term>. Deciding whether that caller may do this thing is <Term id="authorization">authorization</Term>. The words look alike, and the two are easily merged into one check at the entrance.
+
+They behave differently. Who you are is settled once, when you log in, and stays the same for the whole visit. What you may do depends on what you ask for, so it has to be decided again with every request.
+
+In 2018 the United States Postal Service had only the first. Anyone with a free account at usps.com could [look up the details of some 60 million other users](https://krebsonsecurity.com/2018/11/usps-site-exposed-data-on-60-million-users/), such as email address, street address and phone number. No special tools were needed beyond an ordinary browser. A researcher who reviewed the fault said that the only access control seemed to be "that you were logged in at all".
+
+**Proving who someone is** is a well-studied problem, and a product can buy the answer. A password is a secret that can be guessed, used again on another site, or typed into a false page. A <Term id="passkey">passkey</Term> avoids this. The person's device holds a secret key and proves that it has it without sending it, and it does so [only for the site the key was made for](https://fidoalliance.org/passkeys/). A false page gets nothing it can use. Better still is to store no login secrets at all and use a <Term id="identity-provider">login provider</Term>, a service such as "Sign in with Google" that does the proving and tells Balcony the result.
+
+Providers also hand out permissions of the kind "this program may read Ana's calendar". A site may take such a permission as a login: the program can read her calendar, so she must be here. But the permission [does not show that Ana is present](https://oauth.net/articles/authentication/), since it can be used while she is asleep. A login needs the provider's sign-in feature, which is made to say who has just logged in.
+
+From here on, we know who is asking.
+
+## The check has to name the order
+
+Ana has bought seat 14C for Friday, and her order is number 1001. Her browser shows it at an address that ends in `/orders/1001`. She changes the last digit.
+
+<Check q="Balcony checks that a caller is logged in, and that the account is of a kind that may view orders. Ana asks for order 1002, which is Ben's. What happens?">
+
+She gets it. She is logged in, and buyers may view orders. Both checks are true of Ana, and neither of them mentions order 1002.
+
+</Check>
+
+A permission involves three things: this caller, this action, and this object. Leave out the object, and the check gives the same answer for Ana's order and for Ben's. A check that includes it is an <Term id="object-permission">object-level permission</Term>.
+
+In the figure, each question is put to the same request. Choose which of them Balcony asks before it replies.
+
+<OrderByNumber />
+
+The Open Worldwide Application Security Project (OWASP), a non-profit that publishes security guidance, puts a missing object check [first in its list of risks for APIs](https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization). One of its examples is a car maker whose app can start the engine and lock the doors remotely. The request names a vehicle number. The API never checks that the vehicle belongs to the person who is logged in.
+
+The fault is so common because nothing shows it. The code that loads an order is correct, and tests use the customer's own order. The check also has to be present on every path that leads to an order: the page, the API, the spreadsheet export, the button that sends the receipt again. So put it in the one function that loads orders, and give the other code no way round it. Hiding the refund button from people who may not refund protects nothing, because a program can send the request without the page.
+
+### An unguessable number is not a permission
+
+If Ana had seen `ord_7Kq2xV` in place of 1001, she could not have guessed Ben's. Random identifiers are worth having for this reason. But an identifier is made to be passed around. It stands in links, emails, browser histories and logs, and whoever has it can use it. In the figure above, switch on random identifiers and ask only the first two questions. Ben has forwarded his confirmation email to Ana, and the link in it opens his order.
+
+First American, a large title insurer in the United States, had been sending customers links to their documents. In 2019 it turned out that [no login was needed to open them](https://krebsonsecurity.com/2019/05/first-american-financial-corp-leaked-hundreds-of-millions-of-title-insurance-records/), and that changing one digit in a link opened somebody else's. About 885 million files could be read this way. Random numbers would have stopped the counting. They would not have stopped a forwarded link from opening for anyone who received it.
+
+### What to say when the answer is no
+
+Ana asks for 1002 and may not see it. "You are not allowed to see this order" tells her that the order exists. For an order that is a small leak. For the page of a show that has not been announced, the same reply confirms that the show is coming. So for an object the caller may not know about, the better reply is the one she would get for a number that was never used: not found.
+
+## The answer is a path through facts
+
+So every request needs an answer to "may this caller do this to this order?". Somebody could write a list of who may see what, but Balcony gains 200,000 orders a day. The answer has to follow from facts that the system keeps anyway.
+
+**Ownership** is the first such fact. Ben bought order 1003, so Ben may see it. That serves the buyers. It gives nothing to the people who work in the halls, because they own no orders.
+
+**Roles** cover them. A <Term id="role">role</Term> is a named set of actions for people who do the same job: a box-office manager may view and refund orders, door staff may scan tickets. Mina is the box-office manager at Varley Hall. If Balcony stores only "Mina: manager", she may refund any order in the country, including those for Harbour Hall. A role says what somebody may do. It does not say where.
+
+**Relationships** supply the missing part. Mina is manager *of Varley Hall*. Order 1002 is *for* Sunday Folk, a concert that Blue Door puts on *at* Harbour Hall. To decide on a refund, start from Mina and follow the facts about her. Start from the order and follow the facts about it. If the two meet, and the role found on the way allows the action, the answer is yes. If they do not meet, it is no.
+
+The figure follows the facts in this way, and opens with Mina asking to refund 1002. Two more names appear in it. Olu is the administrator of Blue Door. Night Owl is the organizer of Friday's show. The refund agent works for Olu, so it needs two things: Olu may do what is asked, and Olu has handed that task to the agent.
+
+<IsThereAPath />
+
+Two things follow from working this way. Each yes can be explained, because the path is the explanation. And little has to be tidied up afterwards. When Olu stops working for Blue Door, one fact is removed, and everything that depended on it stops working, the agent's refunds included.
+
+Her grant to the agent is still stored, though, without effect. If Olu is made administrator again, the agent can refund again, and nobody has decided that it should. So a grant to an agent should end with the task, or carry an end date.
+
+"No path, no access" also settles the cases nobody thought of. This is called denying by default, and [OWASP's guide to permissions](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) recommends it. A rule that somebody forgot to write then causes a complaint, which is easier to recover from than a leak. The same guide prefers relationships, and attributes (properties such as an order's date or status), to roles alone, partly because roles do badly when several customers share one system.
+
+### How far this scales
+
+Google keeps the permissions of Drive, YouTube, Calendar and hundreds of other services in one system, called Zanzibar, and stores them as facts of this kind: "user 11 is a member of the group eng", "members of eng may view this document". In 2019 it held [more than two trillion of them](https://www.usenix.org/system/files/atc19-pang.pdf) and answered millions of questions a second, 95% of them within 10 milliseconds.
+
+Balcony needs nothing of the sort. One function, `may(caller, action, order)`, reads four or five small tables and gives the same answers. A separate permission system starts to pay when many services need the same answers and can no longer share one function.
+
+### When the caller is a program
+
+A partner's website logs in with a secret key issued to that partner alone, so it is a caller like any other. The fact stored about Harbour Hall's website is that it belongs to Harbour Hall. It may ask about orders for shows there, and about no others.
+
+An agent is different, because it acts *for* somebody. If Blue Door's agent could do everything Olu can, a mistake by the agent could touch every show and every order that she can. That is why both conditions have to hold. In the figure Olu has handed over refunds for Sunday Folk and nothing else. Ask for a *view* of 1002 by the agent, and the answer is no, although Olu herself may see it.
+
+<Deeper title="How Zanzibar writes a fact">
+
+The paper writes each fact on one line, as object, relation and user:
+
+`group:eng#member@11` means that user 11 is a member of the group eng.
+
+`doc:readme#viewer@group:eng#member` means that the members of eng are viewers of the document readme.
+
+The second line has a group where the first has a person. Groups can contain groups, so chains of any length can be built from such lines, and a check becomes a search for a path. Our figure is a drawing of fifteen of them.
+
+</Deeper>
+
+## A list has no order to check
+
+Olu opens a report: this month's sales. The request names no order, so the check on orders has nothing to look at. What protects the other organizers now is a condition in the query, "only Blue Door's rows". If whoever writes the query leaves it out, the query still runs and returns everyone's sales.
+
+Blue Door and its competitors are <Term id="tenant">tenants</Term> of Balcony: separate customers whose data lies in the same tables. Keeping them apart should not depend on somebody remembering a condition in every query ever written.
+
+The remedy has two parts. Every row carries the identifier of the organizer it belongs to. And the condition is added in one place that all queries pass through. Many databases can be that place. At the start of each request the program states which organizer it is acting for, and the database adds the condition to every query by itself. In PostgreSQL this is called [row-level security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html).
+
+<ForgottenFilter />
+
+The second column is the dangerous one. It raises no error, and it looks like a good month. In the fourth, the program has made a second mistake as well: it never said for whom it was asking. The report comes back empty, or fails with an error if the rule is written that way. Somebody complains, and nothing has leaked. With a good protection, a mistake shows up as missing data.
+
+Two details decide whether the protection is real. A program connects to the database under an account, and some accounts are exempt. In PostgreSQL these are administrator accounts and, normally, the account that created the table. So the website should connect as an ordinary account that is neither. Also, programs reuse their connections to the database from one request to the next. The statement "acting for Blue Door" has to end with the request, or the next organizer inherits it.
+
+Some products go further and give each customer a separate database. That is a stronger wall, and the cost is one more database to upgrade and repair per customer. It suits a few large customers better than thousands of small theatres.
+
+Copies need the same care as the original. A cached report must have the organizer in its <Term id="cache-key">key</Term>, or it repeats the leak from <LessonLink id="cdn" />, where one visitor was shown another's page. A search index must store who may see each entry.
+
+## What has been handed out is hard to call back
+
+So far each answer was worked out from the present facts. Facts change, and the change has to reach every place that gives answers.
+
+In October 2021 an employee resigned from Cash App Investing, the share-trading arm of a payment service. He had built one of its databases, which ran outside the company's own network and had a separate login. The company closed his access to its other systems, but its routine for people who leave [did not cover this database](https://infobytes.orrick.com/wp-content/uploads/2395000-2395382-cashapp-2.pdf). In December he downloaded reports from it with the names and account numbers of about 8.2 million customers. The company noticed in March. (These are a regulator's findings, which the company neither admitted nor denied.)
+
+Here nobody took the access back. But even when somebody does, and at once, what the person already carries may go on working. Taking access back before it would have run out is called <Term id="revocation">revocation</Term>, and how quickly it works depends on what the caller is carrying.
+
+<LessonLink id="stateless-servers" /> compared two designs. With a <Term id="session">session</Term>, the browser holds a meaningless identifier, and each request looks up the record behind it. Delete the record, and the next request fails. With a <Term id="signed-token">signed token</Term>, the facts themselves are in the caller's hands, and any server can verify the signature without asking anyone. That makes it fast, and for the same reason nobody can take it back. It stays good until the time written in it.
+
+### Carry the identity, look up the permission
+
+Dev's last shift at Harbour Hall ends at 18:00. His phone holds a token issued a few minutes earlier and valid for 24 hours. Two versions of it are possible.
+
+- It says "this is Dev, door staff at Harbour Hall". Servers believe it, and Dev can go on scanning tickets until about 18:00 tomorrow.
+- It says "this is Dev". Each request then looks up what Dev may do. Harbour Hall removes one fact at 18:00, and his next request fails, although the token is still valid.
+
+The first token carries a copy of a decision. Like every copy it can be out of date, and this one is stored on somebody's phone where Balcony cannot correct it. Who Dev is will still be true tomorrow. What he may do can change at any moment. So let the token carry what stays true, and look up what changes.
+
+The lookup has a cost. If every request asks the database what Dev may do, much of the saving that made tokens attractive is gone.
+
+### A stolen token is a different problem
+
+Now suppose Dev was not dismissed. Someone copied the token from his phone, and nobody has noticed. Looking up Dev's permissions does not help, because Dev still has them. The thief is Dev, as far as any server can tell.
+
+<Check q="Dev suspects something and changes his password. His token is valid for another 20 hours. Is the thief out?">
+
+Not by that alone. The token was issued after a correct login, and no server asks about the password again. The thief is out when the token expires, or when something that the servers consult says that it is no longer accepted.
+
+</Check>
+
+Three remedies are in use, each with its price. They also speed up a removal when the token itself says what Dev may do. Only the first works against a theft that nobody has noticed.
+
+**Give the token a short life.** It is valid for 15 minutes, and the program then fetches a new one, which Balcony issues only after checking that Dev is still welcome. To renew, the program shows a second secret, which it sends to the login service and never with ordinary requests. A thief who copied only the token cannot renew it, and is out within 15 minutes.
+
+A thief who copied both can go on. So the login service can replace the second secret at every renewal. If Dev's phone and the thief both hold a copy, one of them will sooner or later show a secret that has been used before, and the service then [stops renewing for both](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14). Dev can log in again, and the thief, who has no password, cannot.
+
+The price is that every program has to handle renewal, and that a removal can take up to 15 minutes if the token carries the permission. The extra load is small. If 2,000 staff are at work at the same time, that is 2,000 renewals every 900 seconds, or 2.2 a second.
+
+**Keep a list of refused tokens.** Each server holds a copy of the list and looks at it for every request. This ends one token within seconds. The price is shared state that every server needs, which tokens were meant to avoid. And somebody has to know which token to put on the list.
+
+**Go back to sessions.** The record can be deleted at any time, and the next request fails. The price is a lookup in a shared store for every request. A stolen session identifier works for the thief as well, until somebody notices and deletes the record, or the session ends.
+
+The figure shows how long access can survive under each design. Look at it with Dev removed, then with his token stolen.
+
+<StillInside />
+
+Where the permission is looked up, removal works however long the token lives. Against a theft that nobody has noticed, a short life limits the damage, provided the thief cannot renew the token.
+
+A stricter defence makes the copy useless. The token is tied to a secret key that stays on Dev's phone, and each request has to prove that the sender holds that key. The [security guidance for OAuth](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.2.1), the standard behind many of these tokens, recommends this.
+
+Microsoft has tried several of these at the scale of its office programs. Its tokens normally last one hour. It experimented with shorter lives and found that they made the programs worse to use and less reliable ["without eliminating risks"](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation). So for mail and documents it went the other way. The login service now tells the mail service when a user has been removed or has changed the password, and the mail service refuses that user's tokens. Such news can take up to 15 minutes to arrive. In exchange the tokens may live for up to 28 hours, because their expiry is no longer what protects anyone.
+
+Facebook needed the same ability in a hurry. In September 2018 it found that attackers had been taking users' tokens. It [cancelled those of almost 50 million accounts](https://about.fb.com/news/2018/09/security-update/) that it believed were affected, and of 40 million more as a precaution. Later it found that [about 30 million](https://about.fb.com/news/2018/10/update-on-security-issue/) had really been stolen. People had to log in again, and nobody needed a new password, since passwords were not what had been taken.
+
+**For an ordinary website, choose sessions.** OWASP [gives the same advice](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html), unless something in the architecture needs signed tokens. Balcony already keeps its sessions in a fast shared store (<LessonLink id="caching" />), so one lookup finds the person and a second finds what they may do. Teams that choose signed tokens for a website save the first lookup, and accept that a server that asks nobody cannot learn that something has changed.
+
+## One part asks another on your behalf
+
+Signed tokens do have a good use inside a system. Olu opens the demand chart for Sunday Folk. The main program does not have the numbers, so it asks the activity service, which is a separate program with its own data (<LessonLink id="boundaries-services" />).
+
+If the main program asks in its own name, the activity service sees a caller that is trusted with every organizer's data. It answers. Whether *Olu* may see this chart is a question that got lost on the way. If the main program forgot to ask it, nobody will.
+
+This mistake is older than the web. In the 1970s the computing company Tymshare had a compiler, a program that translates other programs, which many customers used on one shared machine. The compiler was allowed to write in its own folder, because it kept statistics there. Customers could also name a file for it to write its debugging output into. One of them named a file in the compiler's folder. [It held the billing records](https://css.csail.mit.edu/6.566/2011/readings/confused-deputy.html). The customer had no right to touch it. The compiler did, and wrote over it.
+
+Norm Hardy, who told the story in 1988, called the compiler a <Term id="confused-deputy">confused deputy</Term>. It held two sets of rights, its own and those of the customer it was working for, and it could not say which it was using. Balcony's main program is in the same position. It may read every organizer's data, and it is asking for Olu.
+
+So a request between parts should carry two identities: the program that is calling, and the person it is calling for. The activity service checks that the main program is allowed to ask at all, and that Olu may see this show. A signed token that says "Olu, valid for one minute" suits this well. The services do not have to share a session store, and after a minute there is nothing left to take back.
+
+In a small system the activity service may rely on a check made by the main program. Then that has to be written down as a promise of the main program, so that the next caller does not assume it too.
+
+## How old may a permission be?
+
+Balcony looks permissions up. To save work, such lookups are soon cached, or sent to a follower, a second copy of the database that can lag a little (<LessonLink id="replication" />). Then a permission is once more a copy that may be out of date, and large systems live with this. At Microsoft, a change of group membership can take [up to a day](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation) to reach the mail and document services, unless an administrator ends the person's sessions.
+
+Often a short delay does no harm. Tess leaves the Blue Door team, and for another minute she can open a sales report that she saw yesterday. It is different when something new has been added. Blue Door removes Tess *and then* uploads the name of its secret headliner. A permission copied a minute ago still lists her, and shows her something that was never meant for her.
+
+So decide for each action how old the permission may be.
+
+| Action | How old the permission may be | Because |
+|---|---|---|
+| See a public event page | no permission needed | Everybody may see it |
+| Scan tickets at the door | minutes old | The phone keeps a copy so that it works with a bad signal, and a mistake does little harm |
+| See a buyer's details or an unannounced show | seconds old; read fresh if the content was added after the permission was copied | Once seen, it cannot be unseen |
+| Refund, change where money is paid, delete | read fresh from the main database | It moves money or cannot be undone |
+
+The second row relaxes what was said about Dev. With a copy on his phone, he could go on scanning for a few minutes after 18:00. Balcony accepts that at the door and would not accept it for refunds.
+
+The last row costs a few milliseconds on actions that are rare. That is cheap next to one wrong payout.
+
+If the permissions cannot be read at all, the answer for the sensitive rows has to be no. Refunds can then be no more available than the store that holds the permissions, which is the arithmetic of <LessonLink id="reliability-targets" />. Google's services have to turn users away when Zanzibar cannot answer, and the paper gives this as a reason for aiming high. Over three years it was available more than 99.999% of the time.
+
+<Deeper title="How Google keeps an old permission from meeting new content">
+
+Say Tess is removed at 12:00:00. The headliner is uploaded at 12:00:20, and she asks at 12:00:40. A copy of the permissions that is more than 40 seconds old still lists her.
+
+The authors of Zanzibar call this the "new enemy" problem. Reading the newest permissions every time would prevent it, but would be slow across the world. Instead, each new version of the content is stored with a marker for its time, here 12:00:20. A later check may use any copy of the permissions that is at least as recent as the marker. All such copies know that Tess has gone.
+
+It is the promise of <Term id="causal-consistency">cause before effect</Term> from <LessonLink id="consistency" />, kept for one piece of content at a time.
+
+</Deeper>
+
+<Note kind="key">
+
+A login says who is asking. A permission needs the caller, the action and the particular object, worked out from facts that are true now. Whatever you hand out is a copy, and you can take it back only as fast as somebody checks.
+
+</Note>
+
+## Order 1003 again
+
+With these rules, Harbour Hall's website, Dev and the agent ask for order 1003 once more. Harbour Hall has no connection to a show at Varley Hall. Dev's role covers scanning, and only at his own door. The agent holds a grant for refunds on one show, and this is a different one. All three are told that there is no such order. Ben and Mina can still open it.
+
+One assumption runs through all of this: callers come in by the doors that were built for them, and ask. A harmful program on an engineer's laptop, or inside a library that Balcony uses, does not ask. It finds a key and uses it. <LessonLink id="security">The next lesson</LessonLink> looks at how far it would get.
+
+<Sources items={[
+  { title: 'API1:2023 Broken Object Level Authorization', by: 'OWASP', year: 2023, url: 'https://api-security.owasp.org/editions/2023/en/0xa1-broken-object-level-authorization', note: 'The missing object check, with three short scenarios. The order of OWASP’s lists is informed judgement, not a measured frequency.' },
+  { title: 'USPS Site Exposed Data on 60 Million Users', by: 'Brian Krebs', year: 2018, url: 'https://krebsonsecurity.com/2018/11/usps-site-exposed-data-on-60-million-users/', note: 'A login check with nothing behind it.' },
+  { title: 'First American Financial Corp. Leaked Hundreds of Millions of Title Insurance Records', by: 'Brian Krebs', year: 2019, url: 'https://krebsonsecurity.com/2019/05/first-american-financial-corp-leaked-hundreds-of-millions-of-title-insurance-records/', note: 'Document numbers that served as permission.' },
+  { title: 'Authorization Cheat Sheet', by: 'OWASP', url: 'https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html', note: 'Deny by default, check every request, and why roles alone fall short.' },
+  { title: 'Zanzibar: Google’s Consistent, Global Authorization System', by: 'Pang et al.', year: 2019, url: 'https://www.usenix.org/system/files/atc19-pang.pdf', note: 'Permissions as facts, and the “new enemy” problem. Sections 1 and 2 are readable without special knowledge.' },
+  { title: 'Row Security Policies', by: 'PostgreSQL documentation', year: 2026, url: 'https://www.postgresql.org/docs/current/ddl-rowsecurity.html', note: 'How the database adds the condition, and who bypasses it.' },
+  { title: 'Letter of Acceptance, Waiver, and Consent: Cash App Investing', by: 'FINRA', year: 2025, url: 'https://infobytes.orrick.com/wp-content/uploads/2395000-2395382-cashapp-2.pdf', note: 'The regulator’s account of an access that the leavers’ routine missed.' },
+  { title: 'Best Current Practice for OAuth 2.0 Security (RFC 9700)', by: 'Lodderstedt et al.', year: 2025, url: 'https://www.rfc-editor.org/rfc/rfc9700.html', note: 'Section 4.14 explains how renewal secrets are replaced at each use, and how reuse reveals a theft.' },
+  { title: 'Continuous access evaluation', by: 'Microsoft', year: 2026, url: 'https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-continuous-access-evaluation', note: 'A large system’s account of short tokens, long tokens and the delays that remain.' },
+  { title: 'JSON Web Token Cheat Sheet', by: 'OWASP', url: 'https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html', note: 'When to prefer sessions, and how lists of refused tokens work.' },
+  { title: 'The Confused Deputy', by: 'Norm Hardy', year: 1988, url: 'https://css.csail.mit.edu/6.566/2011/readings/confused-deputy.html', note: 'Two pages. The author calls it “a nearly true story”, with inessential details changed.' },
+  { title: 'User Authentication with OAuth 2.0', by: 'Justin Richer and others', url: 'https://oauth.net/articles/authentication/', note: 'Why a permission to act for someone is no proof that they are there.' },
+]} />
