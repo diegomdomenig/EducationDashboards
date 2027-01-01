@@ -1,0 +1,235 @@
+import { HardToUndo } from './figures/HardToUndo'
+import { PointsTable } from './figures/PointsTable'
+import { TwoBills } from './figures/TwoBills'
+import { WhoWins } from './figures/WhoWins'
+import { OneOrder } from './figures/OneOrder'
+
+Zoë Maréchal is playing in Leeds. Ben types "zoe marechel" into Balcony's search box and is told that there are no such events.
+
+Three engineers each have a remedy. The first would improve the word search that Balcony's main database already does. The second would run a separate <Term id="search-engine">search engine</Term>, built for this kind of thing. The third would pay a company that offers search over the internet, and have it working next week. All three can be built, and none of them is foolish. They argue about which one is best, and get nowhere, because nobody has said best at what.
+
+Balcony took the second way, and <LessonLink id="event-logs" /> has already shown it running. Here we go back to the moment of the choice and make it properly: how much effort it deserves, which options to drop, what the others really cost, and which guess is worth checking.
+
+(Balcony, its work estimates and its loads are illustrative. Prices and wages are real US figures, last checked on 31 December 2026.)
+
+## Two options that belong on every list
+
+People propose what they would like to build. So two options are often missing from the list: do nothing, and do the smallest thing that could work.
+
+**Doing nothing has a cost, and it can be estimated.** How often do people misspell an artist? Google once [published its own count](https://archive.google/jobs/britney.html) for one singer. Over three months, 488,941 users typed "britney spears" correctly. Another 146,258 typed one of 592 other spellings, from "brittany" to "prietny", which Google's system corrected. That is 23% of them.
+
+At the moment of the choice, Balcony has a million visits a day and sells 20,000 orders. Suppose that one order in a hundred is lost because a search found nothing, and that Balcony keeps \$5 of each order. Doing nothing then costs \$1,000 a day, or \$30,000 a month. Both inputs are guesses. They are enough to show that the problem deserves some money, and they set the amount that any other option has to beat.
+
+**The smallest thing** is found by asking how you would solve the problem without adding anything new, the question from Dan McKinley in <LessonLink id="choosing-database" />. At Balcony somebody did propose it. The first engineer wants to tune the <Term id="inverted-index">inverted index</Term> in the database that Balcony already has. Even if it loses, it shows what the larger options have to improve on.
+
+That leaves three candidates to compare with each other.
+
+| | Database query | Own search engine | Hosted service |
+|---|---|---|---|
+| What it is | A better word index in the main database | A separate program and store | The same, run by another company |
+| Finds misspelled names | No (assumed) | Yes | Yes |
+| Setting up | 5 days | 30 days | 8 days |
+| Upkeep, a month | Half a day | 4 days | Half a day |
+| Machines | None extra | 3 small servers | None |
+| Fee | None | None | \$0.50 per 1,000 searches |
+| If overloaded | Ticket sales slow down too | Search stops, sales go on | Search stops, sales go on |
+
+The days of work are invented for the example. The fee is the [list price of Algolia](https://www.algolia.com/pricing/grow-plan), a company that sells search. The first 10,000 searches a month are free. Its service tolerates misspellings unless you turn that off: by default, [one wrong letter in a word of four letters or more, and two from eight](https://www.algolia.com/doc/guides/managing-results/optimize-search-results/typo-tolerance/in-depth/configuring-typo-tolerance/). "Marechel" has one wrong letter in eight.
+
+The "No" in the first column is an assumption about a plain word index, which looks up words as they are spelled. PostgreSQL also has [an extension that finds similar words](https://www.postgresql.org/docs/current/pgtrgm.html), by comparing the groups of three letters they contain. It might well be good enough, and before the decision is final we will test it.
+
+One cost is missing from the table on purpose. Both the engine and the hosted service hold a copy of the events, so both must be told of every change through the <Term id="event-log">event log</Term>. That work is the same on both sides and cannot decide between them.
+
+## First ask what it would take to undo
+
+How long should the team spend on this? An afternoon or a month? That depends on what happens if they choose wrong.
+
+Amazon's 2016 letter to shareholders puts it in terms of doors. ["Many decisions are reversible, two-way doors"](https://www.aboutamazon.com/news/company-news/2016-letter-to-shareholders): if the room is bad, you walk back out. Those can be made quickly, and most decisions should be made with about 70% of the information you wish you had. The number is one executive's rule of thumb. The reasoning holds without it. Waiting for more information costs time, and that is worth paying only when a mistake would be expensive.
+
+So the first property to establish is a choice's <Term id="reversibility">reversibility</Term>: the time, work and loss it would take to undo. Here are twelve choices from this course.
+
+<HardToUndo />
+
+The first three rest on nothing but code or a setting. From there down, something else holds each choice in place, and there are three kinds of hold.
+
+- **Data has been written in its form.** Every row in a sharded database sits where the <Term id="shard-key">shard key</Term> put it. To change the key is to move them all while people are using them.
+- **Other people rely on it.** Once an organizer's program reads a field of the public API, its removal breaks something Balcony cannot repair.
+- **It has had an effect outside the system.** No release takes back an email.
+
+Code by itself is seldom what makes a choice permanent.
+
+**Reversibility can be bought.** Figma needed [about nine months](https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/) to divide its first table among machines. It did the work in two stages. In the first, the application treated the table as divided while all the rows were still on one machine. Faults in that new logic could then be found while undoing it was, in Figma's words, "a simple configuration change". Only after that did the rows move. A feature flag, a module boundary and an old database kept in step during a move all buy the same thing. Each costs something, so buy it where going back would otherwise be expensive.
+
+The question also works under pressure. In 2018 a network fault left two of GitHub's data centers, on opposite coasts of the US, each holding writes that the other lacked (<LessonLink id="failover" />). GitHub could recover quickly and throw some of them away, or keep them all and [stay degraded for a day](https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/). It kept them. A slow recovery ends, and discarded user data may never come back.
+
+Now apply it to search. The index is a copy, and the event log can fill another. Replacing the engine with the hosted service means building the second copy beside the first and switching over, which takes weeks. Balcony can afford that mistake, so the choice deserves an afternoon of arithmetic and one or two cheap measurements. The rest of this lesson does them.
+
+## Remove options before giving points
+
+<Check q="One option has the best total score and fails one requirement. What should happen to it?">
+
+It leaves the table, or the requirement is openly changed. The total cannot settle the matter, because it was never told that one of its columns was compulsory.
+
+</Check>
+
+Many teams compare options in a table of points. <LessonLink id="choosing-database" /> showed what can go wrong: points for convenience paid for a broken rule. Our search options fall into the same trap.
+
+Balcony has one requirement here: a search must find an artist whose name is slightly misspelled. In the figure, this requirement is hidden inside "search quality", which has the same weight as every other quality. Look at who leads, and at what it scores on the one thing people complained about.
+
+<PointsTable />
+
+The database query wins with 16 points and fails the requirement. Ben is still told that Zoë Maréchal is not playing. Turn on the switch and it goes.
+
+Two columns go with it. Search quality matters as much as ever, but both survivors have it in full, so it can no longer tell them apart. They are also equally easy to leave. Either way the index is a copy that can be filled again from the event log. **Compare the survivors only on what differs between them.**
+
+Then a second weakness appears. The engine leads by 6 to 5. Give running effort a weight of 2, and the hosted service leads by 9 to 8. Nobody has learned anything new about either option. Someone has changed their mind about effort, and the total reports it back as a result. A table like this is useful for finding out where people disagree. It does not resolve the disagreement.
+
+Here it also counts one thing twice. "Running effort" and "monthly cost" stand in separate columns, yet the effort is done by people who are paid. Turn the effort into money, and one question is left: which of the two costs less? That can be calculated, provided that everything is counted.
+
+## The invoice is the small part
+
+Start at one million visits a day, with one search per visit. The engine needs three small servers, at about \$131 a month each. Three is the least we would run, so that search survives the loss of one. By our estimate they could carry ten times this traffic.
+
+The hosted service charges for 30 million searches a month. This assumes that the box sends one request, when the visitor presses Enter. Many search boxes show results while you type, and then [every keystroke is a request](https://www.algolia.com/doc/guides/building-search-ui/going-further/optimize-search-request-usage/js) that is paid for. A name of eleven letters could cost ten times as much. So before multiplying by a price, find out what it counts. In this lesson a search is one request on the bill.
+
+| A month, at 1 million visits a day | Own engine | Hosted service |
+|---|---|---|
+| Machines | \$393 | |
+| Fee | | \$14,995 |
+| People | \$3,923 | \$623 |
+| **Total** | **\$4,316** | **\$15,618** |
+
+"People" is work, at about \$750 for an engineer's day. We spread the setting up over two years, a guess at how long the choice will stand. For the engine, 30 days over 24 months is 1.25 days a month. With 4 days of upkeep that makes 5.25 days, or \$3,923. That is ten times the cost of the machines. At this traffic the mistake of leaving it out does no harm, because the engine wins either way.
+
+Go back to Balcony's launch, with 50,000 visits a day, and the same mistake picks the wrong option. The invoices say \$393 for the engine and \$745 for the hosted service. With people included it is \$4,316 against \$1,368, and the engine costs more than three times as much.
+
+<TwoBills />
+
+The fee is a list price. At Growth a company would negotiate, and the fee would have to fall by about three quarters before the hosted service won there.
+
+The <Term id="full-cost">full cost</Term> of an option is everything it takes over its life: machines, including the time they stand idle; data sent out; the people who build it, run it and are woken by it at night; and the work of replacing it one day. To see which of these matters, it helps to know a few prices by their rough size.
+
+| Item | Price | Source |
+|---|---|---|
+| One hour of a server with 16 virtual cores | \$0.72 | [Amazon, on demand](https://aws.amazon.com/ec2/pricing/on-demand/) (m8g.4xlarge) |
+| One GB kept for a month in object storage | \$0.023 | [Amazon S3](https://aws.amazon.com/s3/pricing/), first 50 TB |
+| One GB sent out to the internet | \$0.09, falling to \$0.05 in bulk | [Amazon](https://aws.amazon.com/ec2/pricing/on-demand/) |
+| One million tokens, the pieces of text that a language model works in | \$2 read, \$10 written | [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), Claude Sonnet 5.6. Its other current models cost from a twentieth of this to five times as much |
+| One day of an engineer | about \$750 | US median [wage](https://www.bls.gov/ooh/computer-and-information-technology/software-developers.htm) plus [benefits](https://www.bls.gov/news.release/ecec.nr0.htm) |
+
+These are list prices for the eastern United States. Long commitments are cheaper, and an engineer's cost differs widely between countries.
+
+The first and last rows give a comparison worth remembering. **One engineer costs as much as about 31 of those servers running day and night, all year.** (An engineer costs about \$194,000 a year, which is 260 paid days at \$750. One server costs \$6,290 a year.) At Balcony's size, a saving in servers that needs somebody's continuing attention is usually a loss.
+
+<Check q="A plan would save four of these servers and take up a quarter of one engineer's time, for good. Is it a saving?">
+
+No. Four servers cost about \$25,000 a year, and a quarter of an engineer about \$49,000.
+
+</Check>
+
+<Deeper title="Where the $750 comes from">
+
+The median wage of a software developer in the US was \$135,980 in May 2025. Employers also pay for insurance, pensions, paid leave and taxes. Across all private industry, wages were 70.0% of what an employee cost in September 2026. So the full amount is roughly 135,980 ÷ 0.70 = \$194,257 a year. Divided by 260 paid days, that is \$747.
+
+The 70% is an average over all industries and may not fit software companies. Offices and equipment are left out, and so are holidays and meetings, which make a day of actual work dearer. The figure is good enough to tell a factor of ten from a factor of two.
+
+</Deeper>
+
+**A real bill shows the same gap between the invoice and the whole.** Dropbox began by keeping its users' files on rented storage. In 2015 and 2016 it moved most of them to machines of its own. In 2016 its payments to the outside provider [fell by \$92.5 million](https://www.sec.gov/Archives/edgar/data/1467623/000119312518055809/d451946ds1.htm). Its spending on its own equipment, buildings and support rose by \$53.0 million. So its infrastructure costs fell by \$39.5 million that year, less than half of what the vanished invoice suggested.
+
+Even that is not the return on the move. It leaves out the engineers who built the new storage system. And files had been kept in both places during the move, so part of the fall is the end of paying twice.
+
+People can also drop out of the sum, for the same reason as the event log did. When the software company 37signals left the cloud, [the same people](https://world.hey.com/dhh/the-big-cloud-exit-faq-20274010) who had looked after its programs there went on to look after them on its own machines. Their pay was equal on both sides, and the \$3.2 million it had been spending on the cloud in a year could be compared with the price of servers directly. So ask who would do different work under each option, and count that.
+
+## Find the border, then see which guess could cross it
+
+The hosted service wins at 50,000 visits a day and the engine at a million. Somewhere between them the winner changes. Such a point is called a <Term id="crossover">crossover</Term>, and here it can be worked out in one line. The engine costs \$4,316 whatever the traffic. The hosted service costs \$623 in work plus its fee. The two are equal when the fee reaches the difference, \$3,693. At \$0.50 per 1,000, that is about 7.4 million searches a month, or 250,000 visits a day.
+
+The crossover exists because the two costs are shaped differently. A fee grows with every search. The engine's three servers and the people who look after them cost the same whether it is busy or not. So paying per use tends to suit the small and the growing, and owning suits the large and steady. Dropbox started on one side of such a border and ended on the other.
+
+The border depends on guesses, though, and two of them are weak. Does the engine really take four days a month? It could be two, or ten. And does every visit really include one search? Many people follow a link straight to one event and never see the search box.
+
+The map shows every combination of traffic and effort, colored by the cheapest option that meets the requirement. Each pole is Balcony at one size: at its launch, in its growth to a million visits a day, and at national scale with ten million. The pole covers the range of effort that seems likely. Change the number of searches per visit and watch the border.
+
+<WhoWins />
+
+**The first guess is harmless.** At a million visits a day the whole pole stands in the engine's territory. The hosted service costs about \$11,300 a month more, which would pay for 15 further days of an engineer. So the engine would have to take more than 19 days a month, and not 4, before the hosted service became cheaper. Nobody knows whether it is two or ten, and nobody needs to know. A month of careful study would improve the number without changing the decision.
+
+**The second guess can change the answer.** At half a search per visit the border already cuts through the pole. At a quarter it passes through four days, our best guess for the effort, and below that the hosted service wins. The likely range of this input contains the border, so this is the number to find out.
+
+It is also cheap to find out. The servers' logs record every request. Counting visits and billable searches over one day takes an hour or two. Suppose the count comes to one search per visit, as we assumed. Then the engine is cheaper, at this traffic.
+
+The same log can test something more important. Turn off the requirement in the figure, and the database query covers the whole map. It was removed because we assumed that it cannot cope with misspellings. So take a few hundred real searches from the log, run them against the tuned database, and read the results. Do it once with the plain word index and once with the extension for similar words. If either is good enough, the cheapest option wins at every level of traffic.
+
+Suppose the plain index misses most of the misspelled names. The extension finds many of them, but it has a setting for how similar two words must be. Loose enough to catch the short names, it also returns many other artists. Stricter, it misses them. Then the database query stays out, and this time for a reason that somebody has seen. With other names in the log the test could have gone the other way. An assumption that removed an option deserves a test at least as much as a number in a sum.
+
+How likely a guess is to cross the border is half of the matter. The other half is what a wrong choice would cost. Close to the border, where the color on the map is faintest, the two options cost nearly the same, and choosing the wrong one loses little. Far from it, a wrong choice is expensive.
+
+The general rule: **measure what could change the decision, starting where a wrong choice is likely and expensive and the measurement is cheap. Leave the rest as guesses.**
+
+<Note kind="contested" title="how much work does running software take?">
+
+Hardly anyone publishes the hours it takes to run a given system, so the days here are assumptions. People who plan a system tend to think of building it and forget the years afterwards. How far coding agents change the sum is unsettled. If they make building much cheaper and running only a little cheaper, the border moves towards owning, but what remains is mostly the part that people forget.
+
+</Note>
+
+## Divide by something the business sells
+
+Is \$4,316 a month a lot? By itself the number says nothing. Balcony sells 600,000 orders in that month, so search on its own engine costs 0.7 cents per order, and the hosted service would cost 2.6. This is the <Term id="cost-per-order">cost per order</Term>, and it can be judged. If Balcony keeps \$5 of each order, the engine pays for itself once it rescues 29 orders a day. We guessed that 200 a day are being lost. That guess could be several times too high, and the engine would still be better than doing nothing.
+
+The same division works for a feature that does not exist yet. Someone suggests passing every search through a language model. With 1,000 tokens read and 100 written, each search costs 0.3 cents, which sounds like nothing. But only 2% of visits end in an order, so there are 50 searches behind each one. That makes 15 cents per order, twenty times the cost of the engine.
+
+It works for the whole site as well. In the figure every small square is one cent. (Each visit is assumed to send 1 MB to the visitor.)
+
+<OneOrder />
+
+From launch to national scale the number of orders grew 200 times and the team from 2 people to 15, so the cost of people for each order fell from 106 cents to 4. Servers are bought in proportion to load, so from Growth to National their cost per order stayed at about half a cent.
+
+Then the number of orders stayed the same while the team grew to 80, and people came to 21 cents. Balcony also bought half as many servers again, to survive the loss of a building (<LessonLink id="redundancy" />), which raised their share from 0.5 to 0.7 cents. The 80 people are not a waste. They build what will be sold next year, and the measure sets their pay against this year's orders only.
+
+Now move the slider. Planning for busier servers is risky (<LessonLink id="queueing" />), and it saves a fraction of a cent. Balcony's 84 servers are about 9% busy on average. They are there for the daily peak and for the day a building is lost. That readiness is most of the server bill, and the whole bill is less than one square. A company that spent more on machines than on people would find the opposite.
+
+The last block is there for scale. Stripe's [standard fee](https://stripe.com/pricing) for an online card payment in the US is 2.9% plus 30 cents, which is \$2.04 on a \$60 ticket. That is more than servers, data and people together at every stage, and it depends on a contract and not on a design. Look at the sizes before deciding where to save.
+
+<Deeper title="What would perfect scaling save?">
+
+At national scale the busy cores average about 116 over the day. If servers could follow the load exactly, always 65% busy, an average of 12 would do where Balcony runs 56 for the peak. The 44 saved are worth about \$760 a day, or 0.4 cents per order.
+
+Only part of that can be had. New servers take minutes to start and to warm up (<LessonLink id="stateless-servers" />), so some must be ready before they are needed, and the spare ones for a lost building must be there all the time. Over a year it is still \$277,000, more than one engineer costs. At this size it begins to be worth somebody's time. At the size before, with six servers, it was not.
+
+</Deeper>
+
+## Decide, and say what would change your mind
+
+Here is the whole decision, as Balcony might write it down.
+
+<Note kind="example" title="a decision (illustrative)">
+
+**Balcony runs its own search engine.** At one million visits a day and one search per visit, which we counted, it costs about \$4,300 a month, work included. The hosted service would cost about \$15,600. We left out the database query because, in a sample of real searches, it missed most misspelled names or buried them among other artists.
+
+**We would look at this again if** searches fell below about 7.4 million a month (we now have 30 million), if the engine took more than about 19 days of work a month, or if nobody on the team could be on call for it. We would go back to the database if a later version passed the same test.
+
+</Note>
+
+The second paragraph lists <Term id="decision-trigger">reopening conditions</Term>. Each names something that can be observed, and the first two are borders on the map. The first covers both fewer visits and fewer searches per visit, because the fee depends only on the number of searches.
+
+The third condition is a different kind of thing. Four days a month is 3% of the working time of a team of six, but those days need someone who knows the engine, at whatever hour it stops. If there is no such person, the cost in the table was never the real one.
+
+<Note kind="key">
+
+Ask first what undoing the choice would take, and spend effort accordingly. Let requirements remove options, and compare the rest by full cost, people included. Find where the winner changes, measure the guess that could cross that line at a real cost, and write down what would reopen the decision.
+
+</Note>
+
+All this fits on half a page, and it protects Balcony only as long as someone can find the page. In two years the three engineers may have left. The next team will find a search engine, and no reason for it. They may keep it because they are afraid to touch it, or replace it and repeat all this work, because nothing tells them what was learned. Search is a small matter. The sale of 20,000 seats to half a million people rests on a dozen choices like it. <LessonLink id="explaining-design">The next lesson</LessonLink> writes them down so that a stranger can check them.
+
+<Sources items={[
+  { title: '2016 Letter to Shareholders', by: 'Jeff Bezos, Amazon', year: 2017, url: 'https://www.aboutamazon.com/news/company-news/2016-letter-to-shareholders', note: 'Reversible decisions, and the 70% rule of thumb.' },
+  { title: 'Choose Boring Technology', by: 'Dan McKinley', year: 2015, url: 'https://mcfunley.com/choose-boring-technology', note: 'Why to begin with what you already run.' },
+  { title: 'How Figma’s databases team lived to tell the scale', by: 'Figma', year: 2024, url: 'https://www.figma.com/blog/how-figmas-databases-team-lived-to-tell-the-scale/', note: 'Nine months to divide one table, arranged so that the risky part could be undone.' },
+  { title: 'Form S-1', by: 'Dropbox', year: 2018, url: 'https://www.sec.gov/Archives/edgar/data/1467623/000119312518055809/d451946ds1.htm', note: 'The fall in payments to an outside provider and the rise in its own costs are in the discussion of 2016.' },
+  { title: 'The Big Cloud Exit FAQ', by: 'David Heinemeier Hansson, 37signals', year: 2023, url: 'https://world.hey.com/dhh/the-big-cloud-exit-faq-20274010', note: 'One company’s account of leaving rented machines with the same team. The author argues strongly for doing so.' },
+  { title: 'Britney Spears spelling correction', by: 'Google', url: 'https://archive.google/jobs/britney.html', note: 'All 593 spellings with their counts. The share quoted here is their sum.' },
+  { title: 'October 21 post-incident analysis', by: 'GitHub', year: 2018, url: 'https://blog.github.com/news-insights/company-news/oct21-post-incident-analysis/', note: 'A choice of data over speed, made during an outage.' },
+  { title: 'Software Developers, Occupational Outlook Handbook', by: 'US Bureau of Labor Statistics', year: 2026, url: 'https://www.bls.gov/ooh/computer-and-information-technology/software-developers.htm', note: 'The median wage behind the engineer’s day.' },
+]} />
