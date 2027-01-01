@@ -1,0 +1,234 @@
+import { MonthlyBudget } from './figures/MonthlyBudget'
+import { FourAlarms } from './figures/FourAlarms'
+import { EveryServerGreen } from './figures/EveryServerGreen'
+import { ComesAndGoes } from './figures/ComesAndGoes'
+
+At 14:20 on a Tuesday, all 84 of Balcony's servers are healthy. Their processors are 9% busy, as on most afternoons. No machine has restarted, and no alarm has gone off.
+
+At the same minute an email arrives from Northlight, a concert organizer that sells about 15% of Balcony's tickets. Some of its customers cannot buy. They choose a seat, press the button and get an error page.
+
+Both reports are correct. This lesson follows that email through the afternoon. Why did a customer notice before Balcony did? How does somebody get from "some people cannot buy" to one line in one program? And when it is over, was it a disaster or an ordinary Tuesday? The answers depend on a decision that has to be made long before such an afternoon: what counts as a failure, and how many are acceptable. The lesson starts there and then returns to the email. (Balcony, Northlight and their numbers are illustrative.)
+
+## A healthy server can give a useless answer
+
+"Healthy" here means that the program is running, has memory to spare and replies when the balancer asks. An error page passes all of these tests. It is even quick to produce, so a server that fails every purchase can look better than one that sells tickets.
+
+Researchers at Microsoft looked at faults of this kind in Azure, its cloud service, and said that they are [behind most of its incidents](https://www.microsoft.com/en-us/research/wp-content/uploads/2017/06/paper-1.pdf). What they have in common is that the one who suffers sees the fault, and the one who should detect it does not. Here the buyer sees an error page, and the balancer sees a server that replied promptly.
+
+The remedy is to measure what the user gets. Balcony already has a sentence for this, from <LessonLink id="requirements" />: a buyer who asks for a free seat, and can pay, gets it in at least 99.9% of attempts. To turn the sentence into a number, somebody has to decide what counts as a success:
+
+- A ticket is a success. So is "this seat has just been sold", if it is true. The buyer got a correct answer.
+- An error page is a failure. So is a page that still says "we are checking your payment" when the browser gives up, because the buyer does not know whether she has a seat.
+- A card refused by the bank counts as a success here, since Balcony did its part. That is a decision, and it has a blind spot: if a fault in Balcony causes the refusals, this measure will not show it. So the share of refused cards is worth a separate look.
+
+Divide the successes by all attempts, and the result is a <Term id="sli">service level indicator</Term>. It is best counted at the balancer or in the browser. A program that has crashed does not count its own failures.
+
+One or two such measures are enough for each thing that people come to do. Purchases have this one and a second for speed: the share that are finished within 5 seconds. Browsing has its own: the share of event pages that are complete within a second. This is a share and not an average time, for the reason given in <LessonLink id="latency-throughput" />.
+
+## A target below 100% permits a number of failures
+
+The target for such a measure, over a stated period, is a <Term id="slo">service level objective</Term>. Balcony's is 99.9% of purchase attempts over 30 days.
+
+Read it from the other side. Balcony takes 200,000 orders a day, which is 6 million in 30 days. If 99.9% must succeed, 0.1% may fail, and that is 6,000 purchases. This permitted amount is the <Term id="error-budget">error budget</Term>.
+
+The budget can also be read as time. Averaged over the day, Balcony takes 139 orders a minute. At that rate 6,000 failures are 43 minutes in which every purchase fails, or 430 minutes in which one in ten does. In the evening, when more people buy, the same 6,000 are used up sooner. The minutes in this lesson assume the average rate.
+
+Why permit any? Partly because the buyer cannot tell. Between Balcony and the buyer are a phone, a home network and an internet provider. Google once measured how often requests fail on the provider's part of that path and found [between 0.01% and 1%](https://sre.google/sre-book/embracing-risk/), depending on the provider. If Balcony improved from 99.99% to 99.999%, the gain would disappear among those failures.
+
+The other reason is cost. The same chapter gives an example of the sum. For a service that earns a million dollars, going from 99.9% to 99.99% means that 0.09% more requests succeed, and that is worth $900. If the improvement costs more, it is not worth buying. It usually costs more than money as well. The surest way to avoid failures is to change nothing, so each further nine (the step from 99.9% to 99.99%, for example) makes a team slower.
+
+That is why the first book on Google's practice says that 100% is [the wrong target "for basically everything"](https://sre.google/sre-book/introduction/). It names pacemakers and car brakes as exceptions. Balcony has an exception too. "A seat is sold at most once" is a statement that must never be false, and it gets no budget.
+
+## The budget settles an argument in advance
+
+In most companies some people want to release new things quickly, and others are woken when a release goes wrong. Each time something fails they argue about whether to slow down. Both are right about their own part, and the argument has no natural end.
+
+A budget gives it one. While enough is left, the team releases as usual and may take risks. When it is gone, risky changes stop and the time goes into repairs until the count is back within the target. The rule is agreed on a quiet day, by both groups, before anybody knows whom it will annoy.
+
+Google has published [an example of such a rule](https://sre.google/workbook/error-budget-policy/). If the budget of the last four weeks is spent, all changes halt except urgent repairs and security fixes. If one incident uses more than a fifth of the budget, the team must write an analysis with at least one repair of the highest priority. If people disagree about the count, a named executive decides.
+
+In the figure, Balcony's rule has three steps: release as usual, careful changes only once half the budget is gone, and repairs only once all of it is. At the start the month stays on the first step, with a little less than half the budget gone. Add the two-minute database restart and it moves to the second. Add the 50 minutes with everything down and it moves to the third.
+
+<MonthlyBudget />
+
+The two failures shown at the start are of different kinds. In one, the payment provider was down for 20 minutes and every purchase failed. In the other, a faulty release lasted longer, 35 minutes, but only 1.5% of purchases failed. Multiply the time by the share that failed, and the release cost about half a minute, against 20 for the provider. **A fault is as large as the number of people it reaches, for as long as it lasts.** So there are two ways to make one smaller: end it sooner, or let it reach fewer people.
+
+A rule like this works only if the people who want speed really do stop. How often companies keep to it when the budget runs out is not well documented.
+
+<Deeper title="Choosing the number">
+
+Google's advice is not to [start from what the system happened to achieve last month](https://sre.google/sre-book/service-level-objectives/). That may commit a team to a level that takes heroic effort to hold. Ask what a failure costs the user, and what the next step up would cost to build. Begin with a loose target and tighten it later, since loosening one looks like a broken promise.
+
+A target that customers hold you to, with a refund or a penalty when it is missed, is a <Term id="sla">service level agreement</Term>. It should be looser than the internal target, so that the team is already repairing before anybody is owed money.
+
+The unit matters too. A fault at four in the morning takes as many minutes from a budget counted in time as one at eight in the evening. From a budget counted in purchases it takes far fewer. Balcony counts purchases, because it is buyers who are harmed.
+
+</Deeper>
+
+## A purchase cannot be more reliable than the parts it needs
+
+Every purchase needs the payment provider. Suppose the provider promises 99.9% as well, and delivers exactly that. Then it may fail for 43 minutes in 30 days, and Balcony's whole budget is gone before Balcony has made a single mistake.
+
+There are three ways out. Balcony can lower its own target. It can find a provider that fails less, or a second one to switch to. Or it can arrange purchases so that they survive the provider's absence: keep the seat, record the order and take the money later (<LessonLink id="workflows" />). The third removes the provider from the list of things that must work at that moment.
+
+Google's engineers have a rule of thumb for this: a part that you cannot do without should have [one more nine than you promise](https://sre.google/static/pdf/calculus_of.pdf). For a target of 99.9% that means 99.99%. A provider at that level uses about 4 of the 43 minutes and leaves room for several other parts and for Balcony's own faults.
+
+A part can also be too reliable for the good of those who use it. Google's lock service, Chubby, failed so rarely that other teams built on it as if it never would. When it did fail, their services failed too. So if Chubby has had no real outage that pushed it down to its target in a quarter, its operators [take it down on purpose](https://sre.google/sre-book/service-level-objectives/), and whoever had come to depend on it finds out.
+
+## Wake somebody when the budget is going fast
+
+The budget says how much failure is acceptable, and so it can say when a person has to act.
+
+Compare it with two more obvious alarms. An alarm on busy processors reports a possible cause. It rings in a busy hour when everybody gets a ticket, and it is silent while Northlight's customers get error pages. An alarm on any failed purchase reports real harm, but at 200,000 orders a day a few fail for reasons that nobody can or should chase. It would ring all day. People who are woken for nothing stop reacting, and Google's engineers write that they can respond with urgency only [a few times a day](https://sre.google/sre-book/monitoring-distributed-systems/) before they tire.
+
+What matters is speed. The <Term id="burn-rate">burn rate</Term> is the share of purchases failing now, divided by the share that the target permits. If 0.1% fail, the burn rate is 1, and the budget lasts exactly the 30 days. If 1% fail it is 10, and the budget is gone in three days. If everything fails it is 1,000, and at the average rate of sales the budget lasts 43 minutes.
+
+Google's workbook suggests [waking somebody at a burn rate of 14.4, measured over an hour](https://sre.google/workbook/alerting-on-slos/). The odd number comes from a round one. The authors first decided that losing 2% of a month's budget within an hour is worth waking somebody for. Thirty days are 720 hours, so at a burn rate of 1 each hour uses 1/720 of the budget. To use 2% in an hour, the rate must be 720 × 2%, which is 14.4. A slower fault can wait a little: a rate of 6 over six hours also wakes somebody, and a rate of 1 over three days only opens a task for the next working day.
+
+Now apply the one-hour rule to the email. Since 13:50, 1.5% of all purchases have failed. That is 15 times what the target permits, and more than 14.4. But the rule looks at the last 60 minutes, and at 14:20 the first 30 of those were fine. The average is 0.75%, a burn rate of 7.5. If the fault went on, the average would pass 14.4 only when about 58 of the 60 minutes were bad, at about 14:48.
+
+So the alarm did what it was designed to do. It watches the total, and the total was only slightly hurt.
+
+<Check q="In total, 1.5% of purchases fail. Suppose all of them belong to Northlight, which has 15% of the sales. What does Northlight see?">
+
+One purchase in ten failing. The other 85% of sales are fine, and in the total they dilute Northlight's failures.
+
+</Check>
+
+Among Northlight's own purchases 10% fail, which is 100 times the permitted 0.1%, so its burn rate is 100. An alarm on Northlight's own purchases, with the same rule, would have rung at about 13:58, some 17 failures after the start and 22 minutes before the email. The figure places Northlight's fault in an invented day that is much worse than this Tuesday, together with three other events.
+
+<FourAlarms />
+
+Lowering the level does not solve this. Averaged over an hour, B and C look almost the same. In B 1.5% of all purchases fail for 35 minutes, and in C 20% fail for three minutes. Each comes to about 1% of an hour's purchases. A level low enough to catch B also rings for C, which is over before anybody could act. Only a separate count can tell them apart. **A total needs a companion that looks at the customer who is served worst.**
+
+This has a price, since every extra alarm must be maintained. It also has a limit. A small venue may sell four tickets a day. If one of them fails, its failure rate for that hour is 100%, and that says almost nothing. So count separately only for customers with enough sales to have a rate. For the rest, use longer periods, or let a program buy a test ticket every few minutes. Test purchases have a weakness of their own: they find only the faults that the test happens to touch.
+
+<Deeper title="Why the workbook checks two periods at once">
+
+An hourly average is slow to forget. In the figure, the alarm for the morning fault goes on ringing after the fault has been repaired, because the bad minutes are still inside the hour. The person who made the repair cannot tell whether it worked.
+
+The workbook therefore adds a second condition. The burn rate must be above the level both over the last hour and over a short period, a twelfth as long: five minutes. The long period ensures that enough budget has gone to matter. The short one ensures that it is still going. The alarm then stops about five minutes after the failures do.
+
+</Deeper>
+
+## Divide the failures until they are all in one place
+
+It is 14:20 and somebody has opened Northlight's email. What to do first?
+
+Reading the program is hopeless at this point. It has far too many lines, and nothing says which of them matter. The failures themselves hold better evidence. If they have something in common that the successes do not, that points to the cause. So divide all recent purchases into groups in one way after another, and compare how often each group fails.
+
+The figure has every purchase since 13:50, one dot each. Work in it takes time, as it does in life: a minute for each new way of grouping, longer for looking inside a purchase. (Combining two groupings that you have already seen takes no extra time.) Meanwhile people go on buying, and about two a minute fail.
+
+<EveryServerGreen />
+
+Here is the path through it.
+
+**How bad is it?** The figure begins with one number, 1.5% since 13:50. A number recorded over time is a <Term id="metric">metric</Term>. It is cheap to keep, and it shows at once that the email is right and when the trouble began. It cannot say who is affected.
+
+**Is it a place?** By building, the three rates are all close to 1.5%. This division has not separated the failures from the rest, so the building is not involved. That is worth a minute, because a building is a common suspect.
+
+**Is it a customer?** By organizer, 10% of Northlight's purchases fail and none of the others do. Now the search is much smaller. But 90% of Northlight's purchases still work, so being Northlight's is not enough to fail.
+
+**What else do they share?** At 13:48 Balcony began to put a new version of its program on a tenth of the servers, and by 13:50 they were taking visitors. By version, the new one fails for 15% and the old one never. Again one group holds all the failures, and again most of that group is fine.
+
+Put the two together and every failure falls into one cell, in which nothing succeeds. Purchases for Northlight on the new version always fail. No other purchase does. The sizes agree as well: 15% of the sales times 10% of the servers is 1.5%, the number at the start.
+
+**Where does it stop?** Pick one failed purchase. A <Term id="trace">trace</Term> is the record of one request on its way through all the parts, with the time spent in each. This one holds the seat in 12 ms, begins to compute the price, and ends 3 ms later with an error. The payment step is missing, so this buyer was not charged. Northlight will want to know that about all of them, and one trace cannot prove it. Comparing the other failed purchases with the payment provider's list of charges can.
+
+**Why there?** The step that failed left a <Term id="log-entry">log entry</Term>, a line that the program wrote about what had happened to it. (This is neither the database's write-ahead log nor the event log. The three share only the name.) It says that a discount rule of type "member" is not known. The new version expects discount rules in a new form. Northlight is the only organizer whose rules are still stored in the old one.
+
+Each kind of record answered the question that the one before had left open. Metrics show that something is wrong and how much. Breaking them down shows whom it affects. A trace shows where one request went wrong, and a log entry what the program knew at that point. In the opposite order this would have been very slow: at 14:20 there were 4,170 traces, and only 63 of them showed the fault.
+
+## Stop the harm before you explain it
+
+<Check q="It is 14:23. You know that every failure is on the new version. You do not know why. What do you do?">
+
+Take the new version back. That ends the failures whatever the reason is. Keep one of its servers, without visitors, so that the fault can still be studied.
+
+</Check>
+
+At 14:23 the cause was still unknown, but what to do was already clear. All failures were on the new version, and the old one was known to work. Going back takes two minutes, so the last failure is at 14:25, after 73 in total.
+
+The trace and the log entry took 25 minutes more. If somebody had first wanted to understand the fault, it would have lasted until 14:50, with 125 failures. The explanation is needed, because the fault has to be repaired before the version can go out again. But waiting for it before acting would have cost 52 more failed purchases.
+
+During an incident there are two jobs, ending the harm and finding the cause, and the first often needs much less knowledge.
+
+There are exceptions. Going back can be risky in itself, for example when the new version has already written data that the old one cannot read. Or the step might destroy the only evidence. Then a few minutes of thought are well spent. And changing something at random, in the hope that it helps, is not a way of ending the harm. It adds a second change to explain.
+
+## The questions were possible because the answers had been recorded
+
+The search divided purchases by building, organizer and version. That worked because each purchase had been recorded with its building, its organizer and its version. It also carried an identifier that every part passed on to the next, which is what allows the steps of one purchase to be put together afterwards. None of this can be added at 14:20.
+
+The difficulty is that nobody knows beforehand which detail will matter. Recording more helps, and every detail is stored for every request. Two large companies have described how they deal with this:
+
+- Google's tracing system, Dapper, at first kept [one request in 1,024](https://research.google.com/archive/papers/dapper-2010-1.pdf). In a very busy service that is enough, its authors argue, because a pattern that matters will appear thousands of times. Even sampled, the traces came to more than a terabyte a day in 2010. Quieter services could miss important events at that rate. The authors write that a service with dozens of requests a second can afford to trace every one, and Google was moving to rates that depend on the traffic.
+- At Amazon, David Yanacek [describes writing one entry for every piece of work](https://builder.aws.com/content/3EuxPBdIiiUhB5IK47p3O3fxhy7/instrumenting-distributed-systems-for-operational-visibility), with who asked and for what. It is expensive, he writes, and without it they could not answer a customer who asks about one particular failure.
+
+Balcony takes two or three orders a second, so it can keep the record of every purchase. Sampling would have failed it that afternoon: one in 1,024 of its 4,170 purchases is four, and most likely none of them had failed. Larger systems often compromise and keep every failure with a sample of the successes. That means deciding after the request has ended, when its result is known.
+
+## Numbers about the parts belong on a screen
+
+The alarms above count harm to buyers. Earlier lessons each named a number of another kind, which shows one part getting into trouble. They are not good alarms for the middle of the night, because each describes a possible cause and most of the time nobody is being hurt yet. They belong on a page that somebody looks at during the day, and again during an incident.
+
+| Part | Watch | What it warns of |
+|---|---|---|
+| Servers (<LessonLink id="queueing">queueing</LessonLink>) | How busy they are, and how many processes are occupied | Pages become slow |
+| Database connections (<LessonLink id="stateless-servers">stateless servers</LessonLink>) | Connections in use against the limit, and the wait to get one | Every page that needs data stands still |
+| Cache (<LessonLink id="caching">caching</LessonLink>) | Misses a second, with the hit rate beside it | The database is asked more than it can answer |
+| Follower (<LessonLink id="replication">replication</LessonLink>) | How far it is behind | Buyers do not see their own orders |
+| Shards (<LessonLink id="hot-spots">hot spots</LessonLink>) | The busiest shard divided by the average | One popular event fails while the average looks idle |
+| Queue (<LessonLink id="queues">queues</LessonLink>) | Age of the oldest waiting job | Tickets arrive late, with no error anywhere |
+| Purchases in several steps (<LessonLink id="workflows">workflows</LessonLink>) | Age of the oldest unfinished one in each state | Somebody paid and has no ticket |
+| Outside services (<LessonLink id="timeouts">timeouts</LessonLink>) | Calls in progress to each | One slow service occupies all the servers |
+| Retries (<LessonLink id="retry-storms">retry storms</LessonLink>) | Attempts for each original request | The system begins to make its own load |
+| Refusals (<LessonLink id="overload">overload</LessonLink>) | What kind of request is refused | Buyers at the checkout are turned away |
+
+The last row has an exception built in. A refused checkout is harm, not a cause, and should wake somebody.
+
+## The instruments can fail with the system
+
+On 12 June 2025, a fault brought down a large part of Google Cloud worldwide. The first public notice appeared [about an hour after it began](https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW), because the system that publishes such notices was down as well, for the same reason. Some customers were worse off. They ran their own monitoring on Google Cloud, so it failed along with everything it was meant to watch, and they had no sign that anything was wrong.
+
+A silent monitor looks exactly like a quiet day. Two precautions follow. Something that shares no parts with your system should buy a ticket from outside every minute or so. And a monitor should report regularly that it is alive, to a second one that raises the alarm when those reports stop.
+
+Instruments can also work correctly and still suggest a wrong story. On 18 November 2025, sites behind Cloudflare, a company that passes on the traffic of a large part of the web, began to return errors. Then they recovered. Then they failed again. Cloudflare's engineers [first suspected an attack](https://blog.cloudflare.com/18-november-2025-outage/), since a fault inside one's own system rarely heals itself and returns.
+
+<ComesAndGoes />
+
+The file that was at fault was built anew every five minutes, by a query to a group of database machines. Those machines were being changed a few at a time. A query that reached a changed one produced a bad file, and a query that reached an unchanged one produced a good one. As more were changed the good files became rarer, until every file was bad and the errors stayed. (What was in the file, and why it could reach every machine so quickly, is a subject for <LessonLink id="safe-releases" />.)
+
+Cloudflare's status page went down at the same time. It is hosted elsewhere and depends on nothing of Cloudflare's, and the company says that this was a coincidence. To some of the people searching, it looked like proof that somebody was attacking both.
+
+An explanation that fits everything seen in the first few minutes is still a guess. Ask what else it predicts, and check that. An attack by sheer volume would show as a rise in traffic. A file built every five minutes would make the errors start and stop in five-minute steps.
+
+## Was it a disaster?
+
+Back to the Tuesday. From 13:50 to 14:25, 73 purchases failed. The month permits 6,000, so the afternoon used about 1.2% of the budget. Balcony releases as usual on Wednesday. By the agreed measure it was an ordinary day, and the target did its job by saying so.
+
+Northlight counts differently. It has about 900,000 purchases in 30 days, and a target of 99.9% for those alone would permit 900 failures. The same 73 are 8% of that, used in 35 minutes in which one attempt in ten failed. Both views are correct.
+
+Neither number says how many people were harmed, because an attempt is not a buyer. The balancer chooses a server for each attempt, and nine servers in ten had the old version, so most people who pressed the button again got their ticket. The ones who matter most to Northlight are those who never did: buyers with a failed attempt and no later success. Balcony should answer the email with an apology, that number, and a new alarm that counts Northlight's purchases separately.
+
+<Note kind="key">
+
+Decide how much failure is acceptable, in terms of what users receive. Wake somebody when it is being used up fast, for everybody together or for one large customer. Then divide the failures until they are all in one group, end the harm as soon as you know how, and look for the reason afterwards.
+
+</Note>
+
+What stands out about this afternoon is where the fault came from. No machine broke. The fault arrived at 13:48 inside a new version that Balcony released on purpose, as an improvement. That is the usual case: Google's engineers found that [roughly 70% of their outages](https://sre.google/sre-book/introduction/) came from changes to a running system. (They give the figure from experience, without the data.) And the harm stayed small for one reason, which was that only a tenth of the servers had the new version. <LessonLink id="safe-releases">The next lesson</LessonLink> turns that piece of luck into a method.
+
+(Statements about companies' practices and incidents were last checked on 31 December 2026.)
+
+<Sources items={[
+  { title: 'Service Level Objectives', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/service-level-objectives/', note: 'What to measure, how to choose a target, and the planned outages of Chubby.' },
+  { title: 'Embracing Risk', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/embracing-risk/', note: 'Why more reliability can be worse, the $900 example, and the failure rates of internet providers.' },
+  { title: 'Example Error Budget Policy', by: 'The Site Reliability Workbook, Google', year: 2018, url: 'https://sre.google/workbook/error-budget-policy/', note: 'One page that says who stops what, and when.' },
+  { title: 'Alerting on SLOs', by: 'The Site Reliability Workbook, Google', year: 2018, url: 'https://sre.google/workbook/alerting-on-slos/', note: 'Six ways to build an alarm, each repairing a fault of the one before. Also covers services with little traffic.' },
+  { title: 'The Calculus of Service Availability', by: 'Treynor, Dahlin, Rau and Beyer, Google', year: 2017, url: 'https://sre.google/static/pdf/calculus_of.pdf', note: 'How the parts you depend on limit what you can promise.' },
+  { title: 'Monitoring Distributed Systems', by: 'Site Reliability Engineering, Google', year: 2016, url: 'https://sre.google/sre-book/monitoring-distributed-systems/', note: 'Alarms on symptoms and not on causes, and the cost of waking people.' },
+  { title: 'Gray Failure: The Achilles’ Heel of Cloud-Scale Systems', by: 'Huang et al., Microsoft', year: 2017, url: 'https://www.microsoft.com/en-us/research/wp-content/uploads/2017/06/paper-1.pdf', note: 'Six pages on systems that look healthy to themselves and broken to their users.' },
+  { title: 'Dapper, a Large-Scale Distributed Systems Tracing Infrastructure', by: 'Sigelman et al., Google', year: 2010, url: 'https://research.google.com/archive/papers/dapper-2010-1.pdf', note: 'How a request is followed through many programs, and what sampling loses.' },
+  { title: 'Instrumenting distributed systems for operational visibility', by: 'David Yanacek, Amazon', url: 'https://builder.aws.com/content/3EuxPBdIiiUhB5IK47p3O3fxhy7/instrumenting-distributed-systems-for-operational-visibility', note: 'What to record about each request, from somebody who has had to answer customers with it.' },
+  { title: 'Cloudflare outage on November 18, 2025', by: 'Cloudflare', year: 2025, url: 'https://blog.cloudflare.com/18-november-2025-outage/', note: 'Includes the errors that came and went, and the suspicion of an attack.' },
+  { title: 'Incident report, 12 June 2025', by: 'Google Cloud', year: 2025, url: 'https://status.cloud.google.com/incidents/ow5i3PPK96RduMcb1SsW', note: 'See the part on communication for the notice that could not be published.' },
+]} />

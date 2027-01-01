@@ -13,11 +13,11 @@ export default {
   },
   "error-budget": {
     "term": "Error budget",
-    "def": "The amount of failure the target permits in the period."
+    "def": "The amount of failure that a target permits in its period. A target of 99.9% permits 0.1%."
   },
   "burn-rate": {
     "term": "Burn rate",
-    "def": "How fast the budget is being spent, relative to a pace that would use it up exactly at the end of the period."
+    "def": "How fast the error budget is being used: the share of requests failing now, divided by the share the target permits. At 1, the budget lasts exactly the whole period."
   },
   "metric": {
     "term": "Metric",
@@ -25,7 +25,7 @@ export default {
   },
   "trace": {
     "term": "Trace",
-    "def": "The record of one request through every part, with the time spent in each."
+    "def": "The record of one request on its way through all the parts of a system, with the time spent in each."
   },
   "log-entry": {
     "term": "Log entry",
